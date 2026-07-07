@@ -1,0 +1,14 @@
+{
+  "name": "design-ide-example",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite"
+  },
+  "dependencies": {
+    "@kevinliu/design-ide": "file:../.."
+  },
+  "devDependencies": {
+    "vite": "^5.4.0"
+  }
+}

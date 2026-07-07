@@ -1,0 +1,16 @@
+export type { TokenDefinition, DesignSystemConfig, UIElementAudit, AuditViolation, ComponentSuggestion, UIStateSnapshot, DrawingAnnotation, DrawingSnapshot, AgentInstruction, DesignIDEState, DesignSystemEvaluationResult } from './types.js';
+export { ComponentLibrary } from './types.js';
+export { DesignSystemEvaluator } from './designSystemEvaluator.js';
+export { COMPONENT_LIBRARY_INDEX, COMPONENT_CATEGORIES, getComponentLibraryByNeed, getComponentsByCategory, type ComponentLibraryEntry } from './componentLibrary.js';
+export { startDaemon, daemonAlive, type DaemonOptions, type Daemon } from './daemon.js';
+export { designIDE, type DesignIDEPluginOptions } from './vite-plugin.js';
+export { ClaudeCodeAdapter, type ClaudeCodeAdapterOptions } from './claudeCodeAdapter.js';
+export { DEFAULT_DAEMON_PORT, type ClientMessage, type ServerMessage, type VersionRecord } from './protocol.js';
+import type { DesignSystemConfig } from './types.js';
+/** Inject the overlay into any running page by loading the daemon's bundle. */
+export declare function injectOverlay(options?: {
+    port?: number;
+}): void;
+/** Parse a DESIGN.md-style token table into a DesignSystemConfig. */
+export declare function parseDesignSystemMarkdown(markdown: string): DesignSystemConfig;
+//# sourceMappingURL=index.d.ts.map

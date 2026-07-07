@@ -1,0 +1,33 @@
+import { jsx as _jsx } from "react/jsx-runtime";
+import { createRoot } from 'react-dom/client';
+import { DEFAULT_DAEMON_PORT } from '../protocol.js';
+import { OverlayClient } from './client.js';
+import { IntegratedPanel } from './IntegratedPanel.js';
+async function boot() {
+    if (window.__designIde)
+        return; // already mounted (HMR / double inject)
+    const port = window.__DESIGN_IDE_PORT__ ?? DEFAULT_DAEMON_PORT;
+    let designSystem;
+    try {
+        const res = await fetch(`http://localhost:${port}/api/design-system`);
+        designSystem = await res.json();
+    }
+    catch (e) {
+        console.warn('[design-ide] daemon unreachable, overlay not mounted:', e);
+        return;
+    }
+    const container = document.createElement('div');
+    container.setAttribute('data-design-ide', 'container');
+    document.body.appendChild(container);
+    const client = new OverlayClient(port);
+    window.__designIde = { client, port };
+    createRoot(container).render(_jsx(IntegratedPanel, { designSystem: designSystem, client: client, port: port }));
+    console.log(`[design-ide] overlay mounted (daemon :${port})`);
+}
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => void boot());
+}
+else {
+    void boot();
+}
+//# sourceMappingURL=entry.js.map
