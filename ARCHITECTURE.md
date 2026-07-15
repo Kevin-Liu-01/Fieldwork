@@ -1,414 +1,151 @@
-# Design IDE - Architecture Document
+# Design IDE Architecture
 
-## System Overview
+## Boundary
 
-Design IDE is a design system iteration tool composed of:
+Design IDE is a local development harness around a running web application. It owns visual context, design-system evaluation, agent routing, evidence, and iteration state. It does not own the host framework, production runtime, source repository, or coding-agent credentials.
 
-1. **Server** (Express + WebSocket) - runs on port 9999
-2. **Evaluator Engine** (TypeScript) - audits DOM against design tokens
-3. **Component Library Index** - curated sources (50+)
-4. **React Overlay Panel** - UI for chat, audit, versioning, drawing
-5. **Client Injector** - script that injects overlay into any localhost app
+## Runtime topology
 
-## Component Architecture
-
-### 1. Server Layer (`cli.ts`)
-
-```
-Express Server (port 9999)
-├── REST API
-│   ├── GET /api/design-system       → Load config
-│   ├── GET /inject                  → Inject overlay script
-│   └── GET /__design-ide__/*        → Serve overlay assets
-├── WebSocket Server (ws://localhost:9999)
-│   ├── audit              → Receive page audit requests
-│   ├── agent-message      → Forward to coding agent
-│   ├── drawing-snapshot   → Store annotated screenshots
-│   └── capture-ui-state   → Store UI versions
-└── Session State (Map)
-    ├── sessionId → { messages, snapshots }
-    └── Persists across connections
+```mermaid
+flowchart LR
+  APP["Running application"] --> OVERLAY["Injected Design IDE studio"]
+  OVERLAY --> DOM["DOM picker and evaluator"]
+  OVERLAY --> MEDIA["Screenshot and annotation capture"]
+  OVERLAY <--> WS["Typed WebSocket protocol"]
+  WS <--> DAEMON["Local Hono daemon"]
+  DAEMON --> AGENT["Codex or Claude adapter"]
+  DAEMON --> STATE[".design-ide evidence store"]
+  DAEMON --> CONFIG["design-ide.config.json"]
+  AGENT --> SOURCE["Project source tree"]
+  SOURCE --> APP
 ```
 
-**Responsibilities:**
-- Serve overlay to localhost apps
-- Manage WebSocket connections
-- Forward agent messages to Claude Code / Hermes
-- Store UI snapshots and drawings
-- Load/serve design system configuration
+### Browser studio
 
-### 2. Evaluator Engine (`designSystemEvaluator.ts`)
+`src/overlay/DesignIDEPanel.tsx` is the single product entry point. It owns:
 
-```
-DesignSystemEvaluator
-├── auditElement(element, selector)
-│   ├── checkColors()
-│   ├── checkSpacing()
-│   ├── checkRadius()
-│   ├── checkTypography()
-│   ├── checkMotion()
-│   └── checkShadows()
-├── suggestComponents(element, violations)
-│   └── Maps element to libraries via getComponentLibraryByNeed()
-└── evaluateViewport()
-    ├── Run auditElement on all visible elements
-    ├── Aggregate violations
-    ├── Calculate health score (0-100)
-    ├── Analyze color palette
-    └── Return DesignSystemEvaluationResult
-```
+- dock/collapse/resizing and viewport constraints;
+- DOM selection through `ElementPicker`;
+- element/page audit presentation;
+- persistent agent thread projection;
+- annotation canvas and screenshot composition;
+- iteration history and comparison controls;
+- Design Board fixtures and component-source routes;
+- token preview/writeback controls;
+- command routing and keyboard behavior.
 
-**Input:** `DesignSystemConfig` (tokens + rules)
+The overlay is marked with `data-design-ide` and all capture/audit code must exclude those nodes. It is bundled as a single browser IIFE by esbuild.
 
-**Output:** `DesignSystemEvaluationResult`
-```typescript
-{
-  health: number              // 0-100 score
-  tokenCoverage: number       // % of properties using tokens
-  violations: Violation[]     // Sorted by severity
-  insights: string[]          // Human-readable findings
-  recommendations: Suggestion[] // Components to use
-  palette: { primary, semantic, missing }
+### Local daemon
+
+`src/daemon.ts` owns privileged local work:
+
+- serving the overlay and design-system configuration;
+- WebSocket coordination;
+- coding-agent process execution;
+- persisted conversation history;
+- screenshots, drawings, version metadata, and source snapshots;
+- token configuration writeback;
+- approval status and explicit restore/delete requests.
+
+The browser never receives filesystem authority directly.
+
+### Agent adapters
+
+`AgentAdapter` is the provider boundary:
+
+```ts
+interface AgentAdapter {
+  provider: 'codex' | 'claude';
+  isAvailable(): boolean;
+  busy: boolean;
+  send(prompt: string, handlers: StreamHandlers): void;
+  abort(): void;
 }
 ```
 
-**Violation Severity:**
-- `error` - breaks design system rules (e.g., hardcoded colors)
-- `warning` - suboptimal but not a failure (e.g., arbitrary spacing)
-- `info` - suggestion for improvement (e.g., overly large radius)
+The prompt pack includes only requested context: page URL, selected selector, element audit, page audit, or annotated screenshot path. Codex uses workspace-write by default. Claude uses its edit-accepting permission mode. The CLI exposes the chosen provider instead of silently falling back between agents.
 
-### 3. Component Library Index (`componentLibrary.ts`)
+## Data contracts
 
-```
-COMPONENT_LIBRARY_INDEX
-├── radix-ui
-├── shadcn-ui
-├── base-ui
-├── blocks-so
-├── crafter
-├── ... (40+ total)
-└── Each entry contains:
-    ├── name, url, npm
-    ├── bestFor: string[]     // ["animated", "dashboard", "form"]
-    ├── categories: string[]
-    ├── framework: string
-    ├── license: string
-    └── designSystemFit: "high" | "medium" | "low"
+`src/protocol.ts` contains discriminated client/server messages. Major flows:
 
-Search Functions:
-├── getComponentLibraryByNeed(need: string)
-│   └── Returns matching libraries sorted by fit
-└── getComponentsByCategory(category: string)
-    └── Returns all libraries in category
+```text
+agent-message → agent-chunk* → agent-done | agent-error
+capture-version → version-saved
+update-version → version-updated
+restore-version(confirm:true) → version-restored
+token-update → token-updated
+drawing-snapshot → drawing-saved (+ optional agent stream)
 ```
 
-**Design System Fit Score:**
-- `high` - fully token-compatible (shadcn, Radix, Cult, Chanh Dai)
-- `medium` - mostly tokenizable (Blocks, Origin, Skiper)
-- `low` - custom or library-specific (Magic UI, Shaders, Framer Motion)
+Conversation and version messages have durable IDs and timestamps. Version records can include audit health, token coverage, decision status, and whether a workspace snapshot exists.
 
-### 4. React Overlay Panel (`DesignIDEPanel.tsx`)
+## Iteration model
 
-```
-DesignIDEPanel (React Component)
-├── Tab: "💬 Chat"
-│   ├── Message history (scrollable)
-│   ├── Input field (send on Enter)
-│   └── WebSocket → agent-message
-├── Tab: "📊 Audit"
-│   ├── "Run Audit" button
-│   ├── Health score display (large)
-│   ├── Token coverage %
-│   └── Violations list (top 5)
-├── Tab: "📦 Versions"
-│   ├── "Capture State" button
-│   └── Snapshot list (clickable, compare)
-└── Tab: "✏️ Draw"
-    ├── "Start Drawing" button
-    ├── Canvas overlay (when active)
-    └── "Stop Drawing" → send to agent
+An iteration is proof-carrying:
+
+```text
+visual state
+  + optional page audit
+  + human note
+  + screenshot
+  + source-tree snapshot
+  + approval status
 ```
 
-**State Management:**
-```typescript
-const [tab, setTab] = useState<'chat' | 'audit' | 'versions' | 'draw'>()
-const [messages, setMessages] = useState<AgentMessage[]>()
-const [audit, setAudit] = useState<DesignSystemEvaluationResult>()
-const [snapshots, setSnapshots] = useState<UIStateSnapshot[]>()
-const [isDrawing, setIsDrawing] = useState<boolean>()
-const wsRef = useRef<WebSocket>()  // Persistent connection
-```
+The source snapshot copies the project while excluding dependency, build, VCS, and Design IDE state directories. Restore first creates a rescue snapshot, then overlays captured files. It intentionally leaves newer files in place. This is safer than claiming a perfect destructive rollback.
 
-**WebSocket Event Loop:**
-```
-User action → Component handler → ws.send() 
-  ↓
-Server receives → processes → ws.broadcast()
-  ↓
-Component receives (onmessage) → setState() → re-render
-```
+## Design-system model
 
-### 5. Type System (`types.ts`)
+Design tokens have category and tier:
 
-**Core Types:**
-```typescript
-TokenDefinition
-├── name: string         // "color.primary"
-├── value: string        // "#0066ff"
-├── category: "color" | "space" | "radius" | ...
-├── tier: "primitive" | "semantic" | "component"
-└── description?: string
+- primitive: raw ramps and values;
+- semantic: role/intent;
+- component: narrow local override.
 
-DesignSystemConfig
-├── name, version
-├── tokens: Record<name, TokenDefinition>
-├── presets: Record<name, Record<string, string>>
-└── enforceRules: { banColors, banSpacing, ... }
+The browser evaluator compares computed styles with configured values. Token coverage is the percentage of audited visible elements that match at least one token. The page audit excludes Design IDE nodes, document chrome, hidden elements, and elements outside the viewport.
 
-UIElementAudit
-├── selector: string
-├── tag: string
-├── computedStyles: Record<string, string>
-├── appliedTokens: string[]
-├── violations: AuditViolation[]
-├── score: 0-100
-└── suggestions: ComponentSuggestion[]
+Token edits update a browser CSS variable and the local configuration. The application chooses whether those variables are already canonical or require later agent promotion into its token compiler.
 
-UIStateSnapshot
-├── id, timestamp, name
-├── url, screenshot (base64), dom (HTML)
-├── computedStyles, auditResults
-└── tags: string[]
+## Fixture model
 
-DrawingSnapshot
-├── id, timestamp
-├── baseScreenshot: string (base64)
-├── annotations: DrawingAnnotation[]
-```
+`src/designFixtures.ts` seeds the board with Kevin-selected examples. Every fixture declares:
 
-## Data Flow Diagrams
+- stable fixture ID;
+- source and URL;
+- type and tags;
+- the exact reason it matters.
 
-### Audit Flow
-```
-User clicks "Run Audit"
-    ↓
-Panel calls evaluator.evaluateViewport()
-    ↓
-Evaluator scans all elements on page
-    ├─ Extract computed styles
-    ├─ Match against token definitions
-    ├─ Generate violations
-    └─ Suggest components
-    ↓
-Return DesignSystemEvaluationResult
-    ↓
-Panel displays: health score, coverage %, violations list
-    ↓
-User clicks violation → Jump to component library suggestion
-```
+This allows visual examples to become testable product expectations instead of an unstructured inspiration feed.
 
-### Agent Message Flow
-```
-User types message in Chat tab
-    ↓
-Panel sends WebSocket message:
-  { type: 'agent-message', content: '...' }
-    ↓
-Server forwards to connected coding agent
-  (Claude Code → RPC, Hermes → REST, Cursor → MCP)
-    ↓
-Agent receives full context:
-  ├─ Message text
-  ├─ Current page audit results
-  ├─ Selected element info
-  ├─ Design system violations
-  ├─ Component suggestions
-  └─ Screenshot (if drawing sent)
-    ↓
-Agent responds with code/design changes
-    ↓
-Server broadcasts: { type: 'agent-response', content: '...' }
-    ↓
-Panel displays response in Chat, user implements
-```
+## Safety and authority
 
-### Drawing + Annotation Flow
-```
-User clicks "Start Drawing"
-    ↓
-Canvas overlay appears (position: fixed, z-index: 9999)
-    ↓
-User draws with mouse (canvas2D context)
-    ↓
-User clicks "Stop Drawing"
-    ↓
-Canvas → PNG (canvas.toDataURL)
-    ↓
-Send WebSocket: { type: 'drawing-snapshot', drawing: 'data:...' }
-    ↓
-Server stores: { id, timestamp, baseScreenshot, annotations }
-    ↓
-Optional: Send to agent with context
-    ↓
-Agent sees screenshot, suggests fixes
-```
+- Agent context is opt-in in the composer.
+- The daemon never serializes agent credentials.
+- Restore and delete require explicit UI confirmation.
+- Restore creates a rescue snapshot.
+- Auto-approved agent execution is an explicit dangerous option.
+- The package applies only during development when used as a Vite plugin.
+- `.design-ide` state is local and gitignored.
 
-### Version Comparison Flow
-```
-User clicks "Capture State"
-    ↓
-Evaluator collects:
-  ├─ HTML snapshot
-  ├─ Computed styles (all elements)
-  ├─ Screenshot (headless browser or canvas)
-  ├─ Current audit results
-  └─ Metadata (URL, tags, timestamp)
-    ↓
-Store in snapshots array with id
-    ↓
-User makes design changes
-    ↓
-Capture State again (v2)
-    ↓
-User clicks between snapshot[0] and snapshot[1]
-    ↓
-Compare side-by-side:
-  ├─ Screenshots
-  ├─ Violations deltas
-  └─ Health score change
-```
+## Verification contract
 
-## Interaction Patterns
+Before release:
 
-### The Audit → Suggest → Implement Loop
-```
-1. Run Audit → See violations
-2. Click violation → See suggested component libraries
-3. Click "View Component" → Jump to library URL
-4. Copy component code
-5. Go to Chat tab → "I copied the Button from shadcn. Set it up in my app"
-6. Agent implements, suggests token mapping
-7. Capture new state
-8. Compare health score before/after
-```
+1. `npm run type-check`
+2. `npm test`
+3. `npm run build`
+4. Run the example application.
+5. Exercise Studio, Inspect, Agent readiness, History, Board, Tokens, commands, docking, and responsive states in a graphical browser.
+6. Confirm the browser console contains no application errors.
 
-### The Annotate → Refine Loop
-```
-1. Go to Draw tab → Start Drawing
-2. Highlight problem areas on the page
-3. Stop Drawing → Snapshot taken
-4. Go to Chat tab
-5. "Here's what I marked (see attachment). Can you fix these?"
-6. Agent sees screenshot + violations + suggestions
-7. Agent implements changes
-8. You verify in the page
-```
+## Extension points
 
-### The Multi-Iteration Loop
-```
-1. Design decision v1 → Capture State
-2. Try alternative → Capture State
-3. Review both versions → Click between them
-4. Send winning version to agent: "Go with version 2, but with these tweaks"
-5. Agent refines → Test
-6. Capture State (final)
-7. Deploy
-```
-
-## Technology Stack
-
-**Backend:**
-- Node.js 18+
-- Express.js - HTTP server
-- ws - WebSocket library
-- TypeScript - type safety
-
-**Frontend/Client:**
-- React 18+ - UI components
-- Canvas API - drawing
-- Fetch API - HTTP client
-- WebSocket API - real-time communication
-
-**Design System:**
-- CSS Custom Properties (`var(--s-*)`)
-- Tailwind v4 `@theme` support
-- W3C JSON Token Format (optional)
-
-## Security Considerations
-
-1. **Port Binding** - Default localhost:9999 (not exposed by default)
-2. **CORS** - WebSocket same-origin (localhost only)
-3. **No Auth** - Trust local development environment
-4. **Screenshot Data** - Stays in-memory or localStorage only
-5. **Agent Integration** - Authenticate via existing Claude Code / Hermes auth
-
-## Extensibility Points
-
-### 1. Add Custom Design System
-```typescript
-injectOverlay({
-  designSystem: myCustomConfig
-})
-```
-
-### 2. Add Component Library
-```typescript
-COMPONENT_LIBRARY_INDEX['my-library'] = {
-  name: 'My Components',
-  url: 'https://...',
-  bestFor: ['custom'],
-  categories: ['blocks'],
-  // ...
-}
-```
-
-### 3. Custom Evaluator Rules
-```typescript
-class CustomEvaluator extends DesignSystemEvaluator {
-  checkBrandConsistency(element) {
-    // Custom audit logic
-  }
-}
-```
-
-### 4. Agent Integration
-```typescript
-injectOverlay({
-  onAgentMessage: async (msg, context) => {
-    // Send to Claude Code, Hermes, Cursor, etc.
-    const response = await yourAgent.send(msg, context);
-    return response;
-  }
-})
-```
-
-## Performance Considerations
-
-1. **DOM Auditing** - Only runs on-demand (button click)
-2. **Snapshot Storage** - Keep in memory or IndexedDB (limit to last 10)
-3. **WebSocket Throttling** - Debounce rapid audit requests
-4. **Component Library Index** - Pre-computed at build time
-5. **Canvas Drawing** - RequestAnimationFrame for smooth interaction
-
-## Testing Strategy
-
-- **Unit tests** - DesignSystemEvaluator, color matching, token parsing
-- **Integration tests** - WebSocket communication, audit → suggestion flow
-- **E2E tests** - Full user workflows (audit → chat → implement)
-- **Visual tests** - Panel rendering at different breakpoints
-- **Design system tests** - Verify audit against real DESIGN.md files
-
-## Future Enhancements
-
-1. **Figma Plugin** - Two-way sync with Figma tokens
-2. **Style Dictionary Integration** - Auto-load tokens from build
-3. **CI/CD Integration** - Design audit in PR checks
-4. **Hotswap Config** - Change design system without restart
-5. **Export Audit Report** - PDF/HTML design health report
-6. **Theme Switching** - Light/dark mode toggle on the fly
-7. **Component Usage Audit** - Track which libraries are actually used
-8. **AI Art Direction** - Agent suggests design direction (color, motion, spacing)
-
----
-
-**Design IDE Architecture** — Modular, extensible, agent-aware design tooling.
+- framework injection adapters beyond Vite;
+- source-map/component-owner lookup;
+- native browser/CDP multi-viewport screenshots;
+- diff overlays and perceptual metrics;
+- workflow/doctor registry integration;
+- team/shared evidence stores;
+- Sigil `DESIGN.md` compiler integration.
