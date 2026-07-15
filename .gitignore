@@ -1,0 +1,10 @@
+node_modules/
+examples/*/node_modules/
+examples/*/dist/
+.design-ide/
+examples/*/.design-ide/
+coverage/
+.DS_Store
+*.log
+*.tgz
+*.tsbuildinfo
