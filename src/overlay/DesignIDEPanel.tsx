@@ -8,6 +8,7 @@ import {
   CheckCircle,
   ChevronRight,
   Command,
+  Compass,
   ExternalLink,
   History,
   Info,
@@ -35,7 +36,7 @@ import { COMPONENT_LIBRARIES, getComponentLibrariesFor } from '../componentLibra
 import { DESIGN_FIXTURES } from '../designFixtures.js';
 import { DesignSystemEvaluator } from '../designSystemEvaluator.js';
 import type { AgentProvider } from '../agentAdapter.js';
-import type { ConversationMessage, VersionRecord } from '../protocol.js';
+import type { ConversationMessage, DesignBrief, VersionRecord } from '../protocol.js';
 import type { DesignSystemConfig, DesignSystemEvaluationResult, UIElementAudit } from '../types.js';
 import { OverlayClient, type ConnectionState } from './client.js';
 import { CREAM_CSS } from './cream-theme.css.js';
@@ -49,14 +50,15 @@ interface DesignIDEPanelProps {
   port: number;
 }
 
-type Tab = 'overview' | 'inspect' | 'agent' | 'versions' | 'board' | 'tokens';
+type Tab = 'overview' | 'brief' | 'inspect' | 'agent' | 'versions' | 'board' | 'tokens';
 type Viewport = 'desktop' | 'tablet' | 'mobile';
-type FixtureFilter = 'all' | 'workflow' | 'interface' | 'typography' | 'system' | 'favorites';
+type FixtureFilter = 'all' | 'workflow' | 'interface' | 'motion' | 'typography' | 'system' | 'favorites';
 
 const DRAW_COLORS = ['#ef4f32', '#2364ff', '#171512', '#f3b61f', '#ffffff'];
 
 const TAB_ITEMS: Array<[Tab, string, LucideIcon]> = [
   ['overview', 'Studio', Sparkles],
+  ['brief', 'Brief', Compass],
   ['inspect', 'Inspect', MousePointer2],
   ['agent', 'Agent', MessageSquare],
   ['versions', 'History', History],
@@ -89,6 +91,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
   const [panelWidth, setPanelWidth] = useState(() => Number(localStorage.getItem('design-ide:width') ?? 468));
   const [commandOpen, setCommandOpen] = useState(false);
   const [commandQuery, setCommandQuery] = useState('');
+  const commandDialogRef = useRef<HTMLDialogElement>(null);
 
   const [picking, setPicking] = useState(false);
   const [selectedSelector, setSelectedSelector] = useState<string | null>(null);
@@ -110,6 +113,13 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
   const [drawColor, setDrawColor] = useState(DRAW_COLORS[0]);
   const [drawNote, setDrawNote] = useState('');
   const [sendingDrawing, setSendingDrawing] = useState(false);
+  const [lastDrawingPath, setLastDrawingPath] = useState<string | undefined>();
+
+  const [brief, setBrief] = useState<DesignBrief>({
+    id: `brief-${Date.now()}`,
+    objective: '', audience: '', direction: '', tension: '', forbidden: '',
+    acceptanceCriteria: [], fixtureIds: [], status: 'draft', updatedAt: Date.now()
+  });
 
   const [designSystem, setDesignSystem] = useState(initialDesignSystem);
   const [tokenCategory, setTokenCategory] = useState<string>('all');
@@ -124,7 +134,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
   const chatEndRef = useRef<HTMLDivElement>(null);
   const evaluator = useMemo(() => new DesignSystemEvaluator(designSystem), [designSystem]);
   const picker = useMemo(() => new ElementPicker(), []);
-  const daemonBase = `http://localhost:${port}`;
+  const daemonBase = `http://127.0.0.1:${port}`;
 
   useEffect(() => {
     if (!document.querySelector('style[data-design-ide="css"]')) {
@@ -204,10 +214,15 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
         case 'agent-error':
           setStreaming(false);
           setSendingDrawing(false);
+          setCapturing(false);
           setMessages((current) => [...current, { id: `error-${Date.now()}`, role: 'system', content: message.message, timestamp: Date.now(), status: 'error' }]);
           break;
         case 'drawing-saved':
           setSendingDrawing(false);
+          setLastDrawingPath(message.path);
+          break;
+        case 'brief':
+          setBrief(message.brief);
           break;
         case 'token-updated':
           setDesignSystem((current) => ({ ...current, tokens: { ...current.tokens, [message.name]: { ...current.tokens[message.name], value: message.value } } }));
@@ -220,6 +235,13 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
   }, [client]);
 
   useEffect(() => { chatEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages]);
+
+  useEffect(() => {
+    const dialog = commandDialogRef.current;
+    if (!dialog) return;
+    if (commandOpen && !dialog.open) dialog.showModal();
+    if (!commandOpen && dialog.open) dialog.close();
+  }, [commandOpen]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -297,14 +319,30 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
         note: captureNote.trim() || undefined,
         url: window.location.href,
         screenshot,
-        audit: pageAudit ? { health: pageAudit.health, tokenCoverage: pageAudit.tokenCoverage } : undefined
+        audit: pageAudit ? { health: pageAudit.health, tokenCoverage: pageAudit.tokenCoverage } : undefined,
+        context: { selectedElement: selectedSelector ?? undefined, drawingPath: lastDrawingPath }
       });
       setTab('versions');
     } catch (error) {
       setCapturing(false);
       setMessages((current) => [...current, { id: `capture-error-${Date.now()}`, role: 'system', content: `Capture failed: ${error}`, timestamp: Date.now(), status: 'error' }]);
     }
-  }, [captureName, captureNote, client, pageAudit, versions.length]);
+  }, [captureName, captureNote, client, lastDrawingPath, pageAudit, selectedSelector, versions.length]);
+
+  const saveBrief = useCallback((status: DesignBrief['status']) => {
+    client.send({ type: 'brief-update', brief: { ...brief, fixtureIds: favorites, status, updatedAt: Date.now() } });
+  }, [brief, client, favorites]);
+
+  const reviseVersion = useCallback((version: VersionRecord) => {
+    setInput(`Revise ${version.name}: `);
+    setTab('agent');
+  }, []);
+
+  const adjustSelected = useCallback((property: 'spacing' | 'color' | 'motion') => {
+    if (!selectedSelector) return;
+    setInput(`Adjust the ${property} of ${selectedSelector}. Preserve the locked brief, use existing project tokens, and explain the evidence you will verify.`);
+    setTab('agent');
+  }, [selectedSelector]);
 
   const finishDrawing = useCallback(async (sendToAgent: boolean) => {
     const canvas = canvasRef.current;
@@ -336,6 +374,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
 
   const commands = useMemo(() => [
     { name: 'Select an element', detail: 'Inspect DOM context and design-system fit', icon: MousePointer2, action: startPicking },
+    { name: 'Define the design brief', detail: 'Lock the objective, tension, references, and proof criteria', icon: Compass, action: () => setTab('brief') },
     { name: 'Audit the page', detail: 'Run token, spacing, typography, and motion checks', icon: Zap, action: runPageAudit },
     { name: 'Capture an iteration', detail: 'Save screenshot, audit scores, and source snapshot', icon: Camera, action: captureVersion },
     { name: 'Annotate the canvas', detail: 'Draw feedback directly over the running app', icon: Pencil, action: () => { setDrawing(true); setIsOpen(false); } },
@@ -398,7 +437,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
         />
         <div className="dide-draw-toolbar" data-design-ide="draw-toolbar">
           {DRAW_COLORS.map((color) => <button key={color} className="dide-swatch" data-selected={drawColor === color} style={{ background: color }} onClick={() => setDrawColor(color)} aria-label={`Draw with ${color}`} />)}
-          <input className="dide-input" value={drawNote} onChange={(event) => setDrawNote(event.target.value)} placeholder="Describe the intended change" />
+          <input aria-label="Annotation note" className="dide-input" value={drawNote} onChange={(event) => setDrawNote(event.target.value)} placeholder="Describe the intended change" />
           <button className="dide-btn" disabled={sendingDrawing} onClick={() => finishDrawing(true)}>{sendingDrawing ? <Loader2 size={13} /> : <Send size={13} />} Send</button>
           <button className="dide-btn-ghost" onClick={() => finishDrawing(false)}>Save</button>
           <button className="dide-btn-ghost" onClick={() => { setDrawing(false); setIsOpen(true); }} aria-label="Cancel annotation"><X size={13} /></button>
@@ -418,6 +457,17 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
       <aside data-design-ide="root" className="dide-rail" aria-label="Design IDE">
         <div
           className="dide-resize"
+          role="separator"
+          aria-label="Resize Design IDE panel"
+          aria-orientation="vertical"
+          aria-valuemin={390}
+          aria-valuemax={680}
+          aria-valuenow={panelWidth}
+          tabIndex={0}
+          onKeyDown={(event) => {
+            if (event.key === 'ArrowLeft') setPanelWidth((width) => Math.min(680, width + 16));
+            if (event.key === 'ArrowRight') setPanelWidth((width) => Math.max(390, width - 16));
+          }}
           onPointerDown={(event) => {
             const startX = event.clientX;
             const startWidth = panelWidth;
@@ -438,18 +488,18 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
           <div className="dide-status-cluster">
             <div className="dide-status-pill"><Dot ok={connection === 'open'} />{connection === 'open' ? 'live' : connection}</div>
             <div className="dide-status-pill"><Dot ok={agentAvailable} />{agentProvider}</div>
-            <button className="dide-iconbtn" onClick={() => setCommandOpen(true)} title="Commands (⌘K)"><Command size={14} /></button>
-            <button className="dide-iconbtn" onClick={() => setIsOpen(false)} title="Collapse"><ChevronRight size={15} /></button>
+            <button className="dide-iconbtn" onClick={() => setCommandOpen(true)} aria-label="Open commands" title="Commands (⌘K)"><Command size={14} /></button>
+            <button className="dide-iconbtn" onClick={() => setIsOpen(false)} aria-label="Collapse Design IDE" title="Collapse"><ChevronRight size={15} /></button>
           </div>
         </header>
 
-        <nav className="dide-tabs" aria-label="Studio sections">
+        <nav className="dide-tabs" aria-label="Studio sections" role="tablist" aria-orientation="vertical">
           {TAB_ITEMS.map(([value, label, Icon]) => (
-            <button key={value} className="dide-tab" data-active={tab === value} onClick={() => setTab(value)}><Icon size={12} />{label}</button>
+            <button key={value} className="dide-tab" role="tab" aria-selected={tab === value} data-active={tab === value} onClick={() => setTab(value)}><Icon size={14} /><span>{label}</span></button>
           ))}
         </nav>
 
-        <main className="dide-body">
+        <main className="dide-body" role="tabpanel" aria-label={`${TAB_ITEMS.find(([value]) => value === tab)?.[1]} workspace`}>
           {tab === 'overview' && (
             <>
               <section className="dide-section">
@@ -460,7 +510,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
 
               <section className="dide-section">
                 <div className="dide-section-head"><div className="dide-label">Canvas</div><div className="dide-viewport-switch">
-                  {([['desktop', Monitor], ['tablet', Tablet], ['mobile', Smartphone]] as const).map(([value, Icon]) => <button key={value} data-active={viewport === value} onClick={() => setViewport(value)} title={`${value} preview`}><Icon size={13} /></button>)}
+                  {([['desktop', Monitor], ['tablet', Tablet], ['mobile', Smartphone]] as const).map(([value, Icon]) => <button key={value} aria-label={`${value} preview`} aria-pressed={viewport === value} data-active={viewport === value} onClick={() => setViewport(value)} title={`${value} preview`}><Icon size={13} /></button>)}
                 </div></div>
                 <div className="dide-action-grid">
                   <button className="dide-action" onClick={startPicking}><span className="dide-action-icon"><MousePointer2 size={13} /></span><span><strong>Select DOM</strong><span>Attach precise element and audit context.</span></span></button>
@@ -488,6 +538,32 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
             </>
           )}
 
+          {tab === 'brief' && (
+            <>
+              <section className="dide-section dide-brief-hero">
+                <div className="dide-kicker">Vision constructor · {brief.status}</div>
+                <h2 className="dide-title">Name the taste before the agent writes code.</h2>
+                <p className="dide-copy">The locked brief travels with every agent request and version receipt.</p>
+              </section>
+              <section className="dide-section dide-form-stack">
+                <label className="dide-field"><span>Objective</span><textarea className="dide-textarea" value={brief.objective} onChange={(event) => setBrief((current) => ({ ...current, objective: event.target.value, status: 'draft' }))} placeholder="What must this interface enable?" /></label>
+                <label className="dide-field"><span>Audience</span><input className="dide-input" value={brief.audience} onChange={(event) => setBrief((current) => ({ ...current, audience: event.target.value, status: 'draft' }))} placeholder="Who is making which decision?" /></label>
+                <label className="dide-field"><span>Art direction</span><textarea className="dide-textarea" value={brief.direction} onChange={(event) => setBrief((current) => ({ ...current, direction: event.target.value, status: 'draft' }))} placeholder="Describe the visual system, not a mood-board adjective." /></label>
+                <label className="dide-field"><span>Product tension</span><input className="dide-input" value={brief.tension} onChange={(event) => setBrief((current) => ({ ...current, tension: event.target.value, status: 'draft' }))} placeholder="Dense yet calm; technical yet warm…" /></label>
+                <label className="dide-field"><span>Forbidden clichés</span><textarea className="dide-textarea" value={brief.forbidden} onChange={(event) => setBrief((current) => ({ ...current, forbidden: event.target.value, status: 'draft' }))} placeholder="Generic gradients, floating cards, decorative copy…" /></label>
+                <label className="dide-field"><span>Acceptance criteria · one per line</span><textarea className="dide-textarea" value={brief.acceptanceCriteria.join('\n')} onChange={(event) => setBrief((current) => ({ ...current, acceptanceCriteria: event.target.value.split('\n').map((line) => line.trim()).filter(Boolean), status: 'draft' }))} placeholder={'Keyboard-complete workflow\nNo horizontal overflow at 390px\nEvidence attached to every iteration'} /></label>
+              </section>
+              <section className="dide-section">
+                <div className="dide-section-head"><div className="dide-label">Reference fixtures</div><button className="dide-btn-ghost" onClick={() => setTab('board')}>Choose in board</button></div>
+                <div className="dide-evidence-strip"><span>{favorites.length}</span><p>favorited fixtures will be attached when this brief is saved</p></div>
+              </section>
+              <section className="dide-section dide-btn-row">
+                <button className="dide-btn-secondary" onClick={() => saveBrief('draft')}>Save draft</button>
+                <button className="dide-btn" onClick={() => saveBrief('locked')} disabled={!brief.objective.trim() || brief.acceptanceCriteria.length === 0}><Check size={12} />Lock brief</button>
+              </section>
+            </>
+          )}
+
           {tab === 'inspect' && (
             <>
               <section className="dide-section">
@@ -497,6 +573,9 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
                 <section className="dide-section">
                   <div className="dide-section-head"><div className="dide-label">Selected DOM</div><span className="dide-badge">{selectedTag}</span></div>
                   <div className="dide-selector">{selectedSelector}</div>
+                  <div className="dide-property-strip" aria-label="Adjust selected element">
+                    {(['spacing', 'color', 'motion'] as const).map((property) => <button key={property} className="dide-filter" onClick={() => adjustSelected(property)}>{property}</button>)}
+                  </div>
                   <div className="dide-grid-2"><div className="dide-metric"><div className="dide-metric-value" data-tone={scoreTone(elementAudit.score)}>{elementAudit.score}</div><div className="dide-metric-label">element score</div></div><div className="dide-metric"><div className="dide-metric-value">{elementAudit.violations.length}</div><div className="dide-metric-label">findings</div></div></div>
                   <div>{renderViolations(elementAudit.violations)}</div>
                 </section>
@@ -517,8 +596,8 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
 
           {tab === 'agent' && (
             <section className="dide-chat">
-              <div className="dide-section-head"><div className="dide-label">Persistent thread · {agentProvider}</div>{messages.length > 0 && <button className="dide-iconbtn" onClick={() => { if (window.confirm('Clear this Design IDE conversation?')) client.send({ type: 'clear-session' }); }} title="Clear conversation"><Trash2 size={12} /></button>}</div>
-              <div className="dide-chat-log">
+              <div className="dide-section-head"><div className="dide-label">Persistent thread · {agentProvider}</div>{messages.length > 0 && <button className="dide-iconbtn" aria-label="Clear conversation" onClick={() => { if (window.confirm('Clear this Design IDE conversation?')) client.send({ type: 'clear-session' }); }} title="Clear conversation"><Trash2 size={12} /></button>}</div>
+              <div className="dide-chat-log" aria-live="polite" aria-busy={streaming}>
                 {messages.length === 0 && <div className="dide-empty">{agentAvailable ? 'Describe the outcome. The current DOM and audit can travel with your prompt.' : `Start the daemon with --agent codex or --agent claude.`}</div>}
                 {messages.map((message) => <div key={message.id} className="dide-msg" data-role={message.role}>{message.content}</div>)}
                 {streaming && <div className="dide-thinking">{agentProvider} is working</div>}
@@ -526,7 +605,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
               </div>
               <div className="dide-composer">
                 <div className="dide-context-line"><label><input type="checkbox" checked={includeContext} onChange={(event) => setIncludeContext(event.target.checked)} /> include live visual context</label><span>{selectedSelector ? 'DOM selected' : pageAudit ? 'page audit attached' : 'page only'}</span></div>
-                <div className="dide-composer-row"><textarea className="dide-textarea" value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) sendChat(); }} placeholder={agentAvailable ? 'Describe the intended visual outcome…' : 'Agent unavailable'} disabled={!agentAvailable} />{streaming ? <button className="dide-btn-ghost" onClick={() => { client.send({ type: 'abort-agent' }); setStreaming(false); }}><X size={14} /></button> : <button className="dide-btn" onClick={sendChat} disabled={!agentAvailable || !input.trim()}><Send size={14} /></button>}</div>
+                <div className="dide-composer-row"><textarea aria-label="Message coding agent" className="dide-textarea" value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) sendChat(); }} placeholder={agentAvailable ? 'Describe the intended visual outcome…' : 'Agent unavailable'} disabled={!agentAvailable} />{streaming ? <button aria-label="Stop agent" className="dide-btn-ghost" onClick={() => { client.send({ type: 'abort-agent' }); setStreaming(false); }}><X size={14} /></button> : <button aria-label="Send to agent" className="dide-btn" onClick={sendChat} disabled={!agentAvailable || !input.trim()}><Send size={14} /></button>}</div>
                 <div className="dide-meta">⌘↵ send · every response persists under .design-ide</div>
               </div>
             </section>
@@ -536,7 +615,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
             <>
               <section className="dide-section">
                 <div className="dide-label">Capture iteration</div>
-                <div className="dide-grid-2"><input className="dide-input" value={captureName} onChange={(event) => setCaptureName(event.target.value)} placeholder={`Iteration ${versions.length + 1}`} /><input className="dide-input" value={captureNote} onChange={(event) => setCaptureNote(event.target.value)} placeholder="What changed?" /></div>
+                <div className="dide-grid-2"><input aria-label="Iteration name" className="dide-input" value={captureName} onChange={(event) => setCaptureName(event.target.value)} placeholder={`Iteration ${versions.length + 1}`} /><input aria-label="Iteration note" className="dide-input" value={captureNote} onChange={(event) => setCaptureNote(event.target.value)} placeholder="What changed?" /></div>
                 <button className="dide-btn" onClick={captureVersion} disabled={capturing}>{capturing ? <Loader2 size={12} /> : <Camera size={12} />}{capturing ? 'Capturing…' : 'Capture screenshot + source'}</button>
               </section>
               {compareVersions.length === 2 && <section className="dide-section"><div className="dide-section-head"><div className="dide-label">Comparison</div><button className="dide-iconbtn" onClick={() => setCompare([])}><X size={12} /></button></div><div className="dide-compare">{compareVersions.map((version) => <div key={version.id}><img src={`${daemonBase}${version.screenshotPath}`} alt={version.name} /><div className="dide-meta">{version.name}</div></div>)}</div></section>}
@@ -544,9 +623,25 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
                 <div className="dide-section-head"><div className="dide-label">Timeline</div><span className="dide-meta">choose two to compare</span></div>
                 {versions.length === 0 && <div className="dide-empty">No iterations yet. Capture before a meaningful design change.</div>}
                 {[...versions].reverse().map((version) => (
-                  <article key={version.id} className="dide-version" data-selected={compare.includes(version.id)} onClick={() => setCompare((current) => current.includes(version.id) ? current.filter((id) => id !== version.id) : [...current.slice(-1), version.id])}>
+                  <article key={version.id} className="dide-version" data-selected={compare.includes(version.id)}>
                     <img src={`${daemonBase}${version.screenshotPath}`} alt="" />
-                    <div className="dide-version-main"><div><div className="dide-card-row"><span className="dide-version-title">{version.name}</span><span className="dide-badge" data-status={version.status}>{version.status ?? 'draft'}</span></div><div className="dide-meta">{new Date(version.timestamp).toLocaleString()} {version.audit ? `· ${version.audit.health}/100` : ''}</div>{version.note && <div className="dide-copy">{version.note}</div>}</div><div className="dide-version-actions" onClick={(event) => event.stopPropagation()}><button className="dide-btn-ghost" onClick={() => client.send({ type: 'update-version', id: version.id, status: 'approved' })}><Check size={10} />Approve</button><button className="dide-btn-ghost" onClick={() => client.send({ type: 'update-version', id: version.id, status: 'rejected' })}><Ban size={10} />Reject</button>{version.workspaceCaptured && <button className="dide-btn-ghost" onClick={() => { if (window.confirm(`Restore captured files from ${version.name}? A rescue snapshot will be created first.`)) client.send({ type: 'restore-version', id: version.id, confirm: true }); }}><RotateCcw size={10} />Restore</button>}<button className="dide-btn-ghost" onClick={() => { if (window.confirm(`Delete ${version.name}?`)) client.send({ type: 'delete-version', id: version.id }); }}><Trash2 size={10} /></button></div></div>
+                    <div className="dide-version-main">
+                      <div>
+                        <div className="dide-card-row"><span className="dide-version-title">{version.name}</span><span className="dide-badge" data-status={version.status}>{version.status ?? 'draft'}</span></div>
+                        <div className="dide-meta">{new Date(version.timestamp).toLocaleString()} {version.audit ? `· ${version.audit.health}/100` : ''}</div>
+                        {version.note && <div className="dide-copy">{version.note}</div>}
+                        {version.evidence && <div className="dide-receipt"><span>{version.evidence.briefId ? 'brief' : 'no brief'}</span><span>{version.evidence.selectedElement ? 'DOM' : 'page'}</span><span>{version.evidence.drawingPath ? 'drawing' : 'visual'}</span><span>{version.evidence.messageCount} msgs</span></div>}
+                      </div>
+                      <div className="dide-version-actions">
+                        <button className="dide-btn-ghost" aria-pressed={compare.includes(version.id)} onClick={() => setCompare((current) => current.includes(version.id) ? current.filter((id) => id !== version.id) : [...current.slice(-1), version.id])}>Compare</button>
+                        <button className="dide-btn-ghost" onClick={() => reviseVersion(version)}>Revise</button>
+                        <button className="dide-btn-ghost" onClick={() => client.send({ type: 'update-version', id: version.id, status: 'approved' })}><Check size={10} />Approve</button>
+                        <button className="dide-btn-ghost" onClick={() => client.send({ type: 'promote-version', id: version.id })}>Promote</button>
+                        <button className="dide-btn-ghost" onClick={() => client.send({ type: 'update-version', id: version.id, status: 'rejected' })}><Ban size={10} />Reject</button>
+                        {version.workspaceCaptured && <button className="dide-btn-ghost" onClick={() => { if (window.confirm(`Restore captured files from ${version.name}? A rescue snapshot will be created first.`)) client.send({ type: 'restore-version', id: version.id, confirm: true }); }}><RotateCcw size={10} />Restore</button>}
+                        <button className="dide-btn-ghost" aria-label={`Delete ${version.name}`} onClick={() => { if (window.confirm(`Delete ${version.name}?`)) client.send({ type: 'delete-version', id: version.id }); }}><Trash2 size={10} /></button>
+                      </div>
+                    </div>
                   </article>
                 ))}
               </section>
@@ -558,9 +653,9 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
               <section className="dide-section">
                 <div className="dide-kicker">First-class references</div><h2 className="dide-title">Design Board</h2><p className="dide-copy">These references define behavior or quality. They are not a passive bookmark shelf.</p>
               </section>
-              <div className="dide-search"><Search size={13} /><input className="dide-input" value={boardQuery} onChange={(event) => setBoardQuery(event.target.value)} placeholder="Search fixtures and libraries" /></div>
-              <div className="dide-filter-row">{(['all', 'favorites', 'workflow', 'interface', 'typography', 'system'] as FixtureFilter[]).map((filter) => <button key={filter} className="dide-filter" data-active={fixtureFilter === filter} onClick={() => setFixtureFilter(filter)}>{filter}</button>)}</div>
-              <section className="dide-section"><div className="dide-board">{visibleFixtures.map((fixture) => <article className="dide-fixture" data-kind={fixture.kind} key={fixture.id}><button className="dide-star" data-active={favorites.includes(fixture.id)} onClick={() => setFavorites((current) => current.includes(fixture.id) ? current.filter((id) => id !== fixture.id) : [...current, fixture.id])} aria-label="Favorite"><Star size={13} fill={favorites.includes(fixture.id) ? 'currentColor' : 'none'} /></button><div className="dide-kicker">{fixture.kind}</div><h3 className="dide-fixture-title">{fixture.title}</h3><p className="dide-fixture-use">{fixture.use}</p><div className="dide-fixture-foot"><div className="dide-tags">{fixture.tags.slice(0, 2).map((tag) => <span className="dide-tag" key={tag}>{tag}</span>)}</div><a href={fixture.url} target="_blank" rel="noreferrer"><ExternalLink size={11} /></a></div></article>)}</div></section>
+              <div className="dide-search"><Search size={13} /><input aria-label="Search fixtures and libraries" className="dide-input" value={boardQuery} onChange={(event) => setBoardQuery(event.target.value)} placeholder="Search fixtures and libraries" /></div>
+              <div className="dide-filter-row">{(['all', 'favorites', 'workflow', 'interface', 'motion', 'typography', 'system'] as FixtureFilter[]).map((filter) => <button key={filter} className="dide-filter" aria-pressed={fixtureFilter === filter} data-active={fixtureFilter === filter} onClick={() => setFixtureFilter(filter)}>{filter}</button>)}</div>
+              <section className="dide-section"><div className="dide-board">{visibleFixtures.map((fixture) => <article className="dide-fixture" data-kind={fixture.kind} key={fixture.id}><button className="dide-star" data-active={favorites.includes(fixture.id)} aria-pressed={favorites.includes(fixture.id)} onClick={() => setFavorites((current) => current.includes(fixture.id) ? current.filter((id) => id !== fixture.id) : [...current, fixture.id])} aria-label={`Use ${fixture.title} in the brief`}><Star size={13} fill={favorites.includes(fixture.id) ? 'currentColor' : 'none'} /></button><div className="dide-kicker">{fixture.kind}</div><h3 className="dide-fixture-title">{fixture.title}</h3><p className="dide-fixture-use">{fixture.use}</p><div className="dide-fixture-foot"><div className="dide-tags">{fixture.tags.slice(0, 2).map((tag) => <span className="dide-tag" key={tag}>{tag}</span>)}</div><a aria-label={`Open ${fixture.title}`} href={fixture.url} target="_blank" rel="noreferrer"><ExternalLink size={11} /></a></div></article>)}</div></section>
               <section className="dide-section"><div className="dide-section-head"><div className="dide-label">Component routes</div><span className="dide-meta">one source per family</span></div>{visibleLibraries.map((library) => <article className="dide-library-card" key={library.name}><div className="dide-library-head"><span className="dide-library-name">{library.name}</span><span className="dide-library-tier">tier {library.tier}</span></div><p>{library.description}</p><div className="dide-card-row"><div className="dide-tags">{library.bestFor.slice(0, 2).map((use) => <span className="dide-tag" key={use}>{use}</span>)}</div><a href={library.url} target="_blank" rel="noreferrer"><ExternalLink size={11} /></a></div></article>)}</section>
             </>
           )}
@@ -568,8 +663,8 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
           {tab === 'tokens' && (
             <>
               <section className="dide-section"><div className="dide-kicker">Constraints over context</div><h2 className="dide-title">Live tokens</h2><p className="dide-copy">Changes preview as CSS variables and persist to design-ide.config.json for agent-readable writeback.</p></section>
-              <div className="dide-filter-row">{tokenCategories.map((category) => <button key={category} className="dide-filter" data-active={tokenCategory === category} onClick={() => setTokenCategory(category)}>{category}</button>)}</div>
-              <section className="dide-section">{visibleTokens.map((token) => <label className="dide-token" key={token.name}><span className="dide-token-name">{token.name}</span><span className="dide-token-control">{token.category === 'color' && /^#[0-9a-f]{6}$/i.test(token.value) && <input type="color" value={token.value} onChange={(event) => updateToken(token.name, event.target.value)} />}<input className="dide-input" value={token.value} onChange={(event) => updateToken(token.name, event.target.value)} /></span></label>)}</section>
+              <div className="dide-filter-row">{tokenCategories.map((category) => <button key={category} className="dide-filter" aria-pressed={tokenCategory === category} data-active={tokenCategory === category} onClick={() => setTokenCategory(category)}>{category}</button>)}</div>
+              <section className="dide-section">{visibleTokens.map((token) => <label className="dide-token" key={token.name}><span className="dide-token-name">{token.name}</span><span className="dide-token-control">{token.category === 'color' && /^#[0-9a-f]{6}$/i.test(token.value) && <input aria-label={`${token.name} color`} type="color" value={token.value} onChange={(event) => updateToken(token.name, event.target.value)} />}<input aria-label={`${token.name} value`} className="dide-input" value={token.value} onChange={(event) => updateToken(token.name, event.target.value)} /></span></label>)}</section>
               <section className="dide-section"><div className="dide-card" data-tone="signal"><strong>Writeback contract</strong><p className="dide-copy">The daemon owns persistence. Your coding agent should promote stable values into the project’s real DESIGN.md or token compiler after approval.</p></div></section>
             </>
           )}
@@ -577,9 +672,9 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
       </aside>
 
       {commandOpen && (
-        <div className="dide-command-backdrop" data-design-ide="commands" onMouseDown={(event) => { if (event.target === event.currentTarget) setCommandOpen(false); }}>
-          <div className="dide-command"><div className="dide-search"><Search size={14} /><input autoFocus className="dide-input" value={commandQuery} onChange={(event) => setCommandQuery(event.target.value)} placeholder="Run a Design IDE command…" /></div><div className="dide-command-list">{visibleCommands.map((command) => <button className="dide-command-item" key={command.name} onClick={() => { command.action(); setCommandOpen(false); setCommandQuery(''); }}><command.icon size={15} /><span><strong>{command.name}</strong><span>{command.detail}</span></span></button>)}</div></div>
-        </div>
+        <dialog ref={commandDialogRef} className="dide-command-backdrop" data-design-ide="commands" aria-label="Design IDE commands" onCancel={() => setCommandOpen(false)} onMouseDown={(event) => { if (event.target === event.currentTarget) setCommandOpen(false); }}>
+          <div className="dide-command"><div className="dide-search"><Search size={14} /><input aria-label="Search commands" autoFocus className="dide-input" value={commandQuery} onChange={(event) => setCommandQuery(event.target.value)} placeholder="Run a Design IDE command…" /></div><div className="dide-command-list">{visibleCommands.map((command) => <button className="dide-command-item" key={command.name} onClick={() => { command.action(); setCommandOpen(false); setCommandQuery(''); }}><command.icon size={15} /><span><strong>{command.name}</strong><span>{command.detail}</span></span></button>)}</div></div>
+        </dialog>
       )}
     </>
   );

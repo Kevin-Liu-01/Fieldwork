@@ -21,7 +21,7 @@ async function boot(): Promise<void> {
 
   let designSystem: DesignSystemConfig;
   try {
-    const res = await fetch(`http://localhost:${port}/api/design-system`);
+    const res = await fetch(`http://127.0.0.1:${port}/api/design-system`);
     designSystem = await res.json();
   } catch (e) {
     console.warn('[design-ide] daemon unreachable, overlay not mounted:', e);

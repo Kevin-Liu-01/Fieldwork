@@ -7,12 +7,13 @@ It is not a website builder and not a chat sidebar. The running application rema
 ## What ships
 
 - **Live canvas:** docked studio with desktop, tablet, and mobile preview constraints.
+- **Vision Constructor:** a persistent objective, audience, product tension, forbidden-cliché list, fixture set, and acceptance criteria that can be locked before implementation.
 - **DOM inspector:** select the exact rendered element, generate a stable selector, audit its computed styles, and route relevant component sources.
 - **Page audit:** design-token, color, spacing, typography, radius, shadow, and motion findings with health and coverage metrics.
 - **Configured coding agent:** Codex by default, with Claude Code as an alternative; visual context is opt-in per message.
 - **Persistent thread:** conversation history survives reloads under `.design-ide/session.json`.
 - **Annotations:** draw directly over the application, attach a precise instruction, save it, or send it to the agent.
-- **Iteration history:** capture a screenshot, audit score, note, and source-tree snapshot; compare two iterations, approve/reject, delete, or restore.
+- **Iteration history:** capture screenshot, source, audit, DOM, drawing, brief, and thread receipts; compare, revise, approve/reject, promote, delete, or restore.
 - **Design Board:** first-class evaluation fixtures plus a routed component-library shelf.
 - **Live tokens:** preview project tokens as CSS variables and persist changes to `design-ide.config.json`.
 - **Command surface:** Command/Ctrl+K routes every major action.
@@ -44,12 +45,14 @@ Start the app normally. Design IDE appears only during `vite serve`; production 
 For a non-Vite application, run the daemon and add its development-only script:
 
 ```bash
-npx design-ide --root . --agent codex
+npx design-ide --root . --agent codex --origin http://127.0.0.1:3000
 ```
 
 ```html
-<script src="http://localhost:9876/overlay.js" defer></script>
+<script src="http://127.0.0.1:9876/overlay.js" defer></script>
 ```
+
+`--origin` is the exact browser origin allowed to connect to this project daemon. It prevents another localhost application from issuing agent, capture, restore, or promotion commands.
 
 ## Coding agents
 
@@ -106,7 +109,7 @@ The daemon checks whether the selected CLI is available and reports readiness in
 }
 ```
 
-The Tokens surface writes here immediately. After an iteration is approved, promote stable values into the application’s canonical `DESIGN.md`, token compiler, CSS variables, or design-system package.
+The Tokens surface writes here immediately. The **Promote** action writes the approved brief, acceptance criteria, evidence pointer, and current tokens into a managed section of the project’s canonical `DESIGN.md` without replacing surrounding documentation.
 
 ## Reversible iterations
 
@@ -115,6 +118,7 @@ Capturing an iteration writes:
 ```text
 .design-ide/
 ├── session.json
+├── brief.json
 ├── versions.json
 ├── versions/
 │   └── v<timestamp>.png
@@ -194,6 +198,8 @@ running app
 
 See [ARCHITECTURE.md](./ARCHITECTURE.md) and [DESIGN.md](./DESIGN.md).
 
+The audited requirement matrix is in [WHITEBOARD-COVERAGE.md](./WHITEBOARD-COVERAGE.md).
+
 ## Current boundary
 
-Design IDE currently injects through Vite or a manual development script. Next.js-native injection, CDP-quality multi-viewport capture, source-map-to-component navigation, and shared/team history are intentionally left as follow-on adapters rather than implied as complete.
+Design IDE currently injects through Vite or a manual development script. Arbitrary remote-page/browser-extension attachment, user-uploaded board media, perceptual diff overlays, source-map-to-component navigation, backend adapters beyond local Codex/Claude, and shared/team history remain explicit follow-on work.

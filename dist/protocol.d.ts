@@ -1,6 +1,18 @@
 import type { DesignSystemEvaluationResult, UIElementAudit } from './types.js';
 import type { AgentProvider } from './agentAdapter.js';
 export declare const DEFAULT_DAEMON_PORT = 9876;
+export interface DesignBrief {
+    id: string;
+    objective: string;
+    audience: string;
+    direction: string;
+    tension: string;
+    forbidden: string;
+    acceptanceCriteria: string[];
+    fixtureIds: string[];
+    status: 'draft' | 'locked';
+    updatedAt: number;
+}
 /** Stored version record (screenshot lives on disk, served over HTTP). */
 export interface VersionRecord {
     id: string;
@@ -16,6 +28,14 @@ export interface VersionRecord {
     audit?: {
         health: number;
         tokenCoverage: number;
+    };
+    parentVersionId?: string;
+    evidence?: {
+        selectedElement?: string;
+        drawingPath?: string;
+        briefId?: string;
+        brief?: DesignBrief;
+        messageCount: number;
     };
 }
 export interface ConversationMessage {
@@ -49,6 +69,14 @@ export interface CaptureVersionIn {
         health: number;
         tokenCoverage: number;
     };
+    context?: {
+        selectedElement?: string;
+        drawingPath?: string;
+    };
+}
+export interface BriefUpdateIn {
+    type: 'brief-update';
+    brief: DesignBrief;
 }
 export interface DrawingSnapshotIn {
     type: 'drawing-snapshot';
@@ -94,7 +122,11 @@ export interface RestoreVersionIn {
     id: string;
     confirm: true;
 }
-export type ClientMessage = AgentMessageIn | CaptureVersionIn | DrawingSnapshotIn | ListVersionsIn | AuditReportIn | AbortAgentIn | TokenUpdateIn | ClearSessionIn | UpdateVersionIn | DeleteVersionIn | RestoreVersionIn;
+export interface PromoteVersionIn {
+    type: 'promote-version';
+    id: string;
+}
+export type ClientMessage = AgentMessageIn | CaptureVersionIn | DrawingSnapshotIn | ListVersionsIn | AuditReportIn | AbortAgentIn | TokenUpdateIn | ClearSessionIn | UpdateVersionIn | DeleteVersionIn | RestoreVersionIn | PromoteVersionIn | BriefUpdateIn;
 export interface AgentChunkOut {
     type: 'agent-chunk';
     content: string;
@@ -152,5 +184,9 @@ export interface TokenUpdatedOut {
     name: string;
     value: string;
 }
-export type ServerMessage = AgentChunkOut | AgentDoneOut | AgentErrorOut | VersionSavedOut | VersionUpdatedOut | VersionDeletedOut | VersionRestoredOut | VersionsOut | DrawingSavedOut | HelloOut | SessionOut | SessionClearedOut | TokenUpdatedOut;
+export interface BriefOut {
+    type: 'brief';
+    brief: DesignBrief;
+}
+export type ServerMessage = AgentChunkOut | AgentDoneOut | AgentErrorOut | VersionSavedOut | VersionUpdatedOut | VersionDeletedOut | VersionRestoredOut | VersionsOut | DrawingSavedOut | HelloOut | SessionOut | SessionClearedOut | TokenUpdatedOut | BriefOut;
 //# sourceMappingURL=protocol.d.ts.map

@@ -9,7 +9,7 @@ async function boot() {
     const port = window.__DESIGN_IDE_PORT__ ?? DEFAULT_DAEMON_PORT;
     let designSystem;
     try {
-        const res = await fetch(`http://localhost:${port}/api/design-system`);
+        const res = await fetch(`http://127.0.0.1:${port}/api/design-system`);
         designSystem = await res.json();
     }
     catch (e) {

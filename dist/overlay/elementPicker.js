@@ -69,6 +69,14 @@ export class ElementPicker {
             if (e.key === 'Escape') {
                 this.stop();
                 this.onCancel?.();
+                return;
+            }
+            if (e.key === 'Enter' && document.activeElement instanceof HTMLElement && !document.activeElement.closest('[data-design-ide]')) {
+                e.preventDefault();
+                const element = document.activeElement;
+                const picked = { element, selector: cssSelectorFor(element) };
+                this.stop();
+                this.onPick?.(picked);
             }
         };
         this.highlight = document.createElement('div');
@@ -76,19 +84,19 @@ export class ElementPicker {
         Object.assign(this.highlight.style, {
             position: 'fixed',
             pointerEvents: 'none',
-            border: '2px solid #6366f1',
-            background: 'rgba(99, 102, 241, 0.12)',
+            border: '2px solid #2364ff',
+            background: 'rgba(35, 100, 255, 0.12)',
             borderRadius: '2px',
             zIndex: '2147483645',
             display: 'none',
-            transition: 'all 60ms ease-out'
+            transition: 'top 60ms ease-out, left 60ms ease-out, width 60ms ease-out, height 60ms ease-out'
         });
         this.label = document.createElement('div');
         this.label.setAttribute('data-design-ide', 'highlight-label');
         Object.assign(this.label.style, {
             position: 'fixed',
             pointerEvents: 'none',
-            background: '#6366f1',
+            background: '#171512',
             color: '#fff',
             font: '11px/1.4 ui-monospace, monospace',
             padding: '2px 6px',

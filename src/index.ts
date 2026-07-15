@@ -25,13 +25,13 @@ export {
   type ComponentLibraryEntry
 } from './componentLibrary.js';
 
-export { startDaemon, daemonAlive, type DaemonOptions, type Daemon } from './daemon.js';
+export { startDaemon, daemonAlive, daemonHealth, type DaemonOptions, type Daemon, type DaemonHealth } from './daemon.js';
 export { designIDE, type DesignIDEPluginOptions } from './vite-plugin.js';
 export { ClaudeCodeAdapter, type ClaudeCodeAdapterOptions } from './claudeCodeAdapter.js';
 export { CodexAdapter, type CodexAdapterOptions } from './codexAdapter.js';
 export type { AgentAdapter, AgentProvider, StreamHandlers } from './agentAdapter.js';
 export { DESIGN_FIXTURES, type DesignFixture } from './designFixtures.js';
-export { DEFAULT_DAEMON_PORT, type ClientMessage, type ServerMessage, type VersionRecord } from './protocol.js';
+export { DEFAULT_DAEMON_PORT, type ClientMessage, type ServerMessage, type VersionRecord, type DesignBrief } from './protocol.js';
 
 import type { DesignSystemConfig, TokenDefinition } from './types.js';
 
@@ -40,7 +40,7 @@ export function injectOverlay(options: { port?: number } = {}): void {
   const port = options.port ?? 9876;
   (window as any).__DESIGN_IDE_PORT__ = port;
   const script = document.createElement('script');
-  script.src = `http://localhost:${port}/overlay.js`;
+  script.src = `http://127.0.0.1:${port}/overlay.js`;
   script.defer = true;
   document.head.appendChild(script);
 }

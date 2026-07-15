@@ -21,6 +21,7 @@ export interface DesignIDEPluginOptions {
     /** Disable without removing from config. */
     enabled?: boolean;
 }
+export declare function viteAllowedOrigins(appPort: number, https?: boolean, resolvedLocalUrls?: string[]): string[];
 export declare function designIDE(options?: DesignIDEPluginOptions): Plugin;
 export default designIDE;
 //# sourceMappingURL=vite-plugin.d.ts.map

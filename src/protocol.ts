@@ -4,6 +4,19 @@ import type { AgentProvider } from './agentAdapter.js';
 
 export const DEFAULT_DAEMON_PORT = 9876;
 
+export interface DesignBrief {
+  id: string;
+  objective: string;
+  audience: string;
+  direction: string;
+  tension: string;
+  forbidden: string;
+  acceptanceCriteria: string[];
+  fixtureIds: string[];
+  status: 'draft' | 'locked';
+  updatedAt: number;
+}
+
 /** Stored version record (screenshot lives on disk, served over HTTP). */
 export interface VersionRecord {
   id: string;
@@ -17,6 +30,14 @@ export interface VersionRecord {
   /** A source-tree snapshot was captured and can be restored deliberately. */
   workspaceCaptured?: boolean;
   audit?: { health: number; tokenCoverage: number };
+  parentVersionId?: string;
+  evidence?: {
+    selectedElement?: string;
+    drawingPath?: string;
+    briefId?: string;
+    brief?: DesignBrief;
+    messageCount: number;
+  };
 }
 
 export interface ConversationMessage {
@@ -51,6 +72,15 @@ export interface CaptureVersionIn {
   screenshot: string;
   note?: string;
   audit?: { health: number; tokenCoverage: number };
+  context?: {
+    selectedElement?: string;
+    drawingPath?: string;
+  };
+}
+
+export interface BriefUpdateIn {
+  type: 'brief-update';
+  brief: DesignBrief;
 }
 
 export interface DrawingSnapshotIn {
@@ -106,6 +136,11 @@ export interface RestoreVersionIn {
   confirm: true;
 }
 
+export interface PromoteVersionIn {
+  type: 'promote-version';
+  id: string;
+}
+
 export type ClientMessage =
   | AgentMessageIn
   | CaptureVersionIn
@@ -117,7 +152,9 @@ export type ClientMessage =
   | ClearSessionIn
   | UpdateVersionIn
   | DeleteVersionIn
-  | RestoreVersionIn;
+  | RestoreVersionIn
+  | PromoteVersionIn
+  | BriefUpdateIn;
 
 // ---- Server -> Client ----
 
@@ -191,6 +228,11 @@ export interface TokenUpdatedOut {
   value: string;
 }
 
+export interface BriefOut {
+  type: 'brief';
+  brief: DesignBrief;
+}
+
 export type ServerMessage =
   | AgentChunkOut
   | AgentDoneOut
@@ -204,4 +246,5 @@ export type ServerMessage =
   | HelloOut
   | SessionOut
   | SessionClearedOut
-  | TokenUpdatedOut;
+  | TokenUpdatedOut
+  | BriefOut;

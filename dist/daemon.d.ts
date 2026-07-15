@@ -10,6 +10,8 @@ export interface DaemonOptions {
     codexModel?: string;
     permissionMode?: string;
     skipPermissions?: boolean;
+    /** Exact browser origins allowed to connect to this project daemon. */
+    allowedOrigins?: string[];
 }
 export interface Daemon {
     port: number;
@@ -17,5 +19,11 @@ export interface Daemon {
 }
 export declare function copyWorkspace(from: string, to: string): void;
 export declare function startDaemon(options?: DaemonOptions): Promise<Daemon>;
+export interface DaemonHealth {
+    ok: boolean;
+    projectRoot: string;
+    allowedOrigins: string[];
+}
+export declare function daemonHealth(port: number): Promise<DaemonHealth | null>;
 export declare function daemonAlive(port: number): Promise<boolean>;
 //# sourceMappingURL=daemon.d.ts.map

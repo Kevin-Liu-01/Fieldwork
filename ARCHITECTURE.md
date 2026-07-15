@@ -16,6 +16,7 @@ flowchart LR
   DAEMON --> AGENT["Codex or Claude adapter"]
   DAEMON --> STATE[".design-ide evidence store"]
   DAEMON --> CONFIG["design-ide.config.json"]
+  DAEMON --> CONTRACT["approved DESIGN.md contract"]
   AGENT --> SOURCE["Project source tree"]
   SOURCE --> APP
 ```
@@ -25,6 +26,7 @@ flowchart LR
 `src/overlay/DesignIDEPanel.tsx` is the single product entry point. It owns:
 
 - dock/collapse/resizing and viewport constraints;
+- persistent Vision Constructor brief;
 - DOM selection through `ElementPicker`;
 - element/page audit presentation;
 - persistent agent thread projection;
@@ -46,7 +48,7 @@ The overlay is marked with `data-design-ide` and all capture/audit code must exc
 - persisted conversation history;
 - screenshots, drawings, version metadata, and source snapshots;
 - token configuration writeback;
-- approval status and explicit restore/delete requests.
+- evidence-linked approval status and explicit promote/restore/delete requests.
 
 The browser never receives filesystem authority directly.
 
@@ -73,7 +75,9 @@ The prompt pack includes only requested context: page URL, selected selector, el
 ```text
 agent-message → agent-chunk* → agent-done | agent-error
 capture-version → version-saved
+brief-update → brief
 update-version → version-updated
+promote-version → version-updated + DESIGN.md contract
 restore-version(confirm:true) → version-restored
 token-update → token-updated
 drawing-snapshot → drawing-saved (+ optional agent stream)
@@ -87,7 +91,9 @@ An iteration is proof-carrying:
 
 ```text
 visual state
-  + optional page audit
+  + locked or draft brief
+  + optional page/element audit and selected DOM
+  + optional drawing and agent-thread receipt
   + human note
   + screenshot
   + source-tree snapshot
@@ -122,6 +128,8 @@ This allows visual examples to become testable product expectations instead of a
 ## Safety and authority
 
 - Agent context is opt-in in the composer.
+- The daemon binds only to `127.0.0.1`, accepts only the exact configured host-app origin for HTTP/WebSocket browser access, and validates PNG capture size/type without crashing on rejected input.
+- A Vite app will not reuse a daemon owned by a different project root.
 - The daemon never serializes agent credentials.
 - Restore and delete require explicit UI confirmation.
 - Restore creates a rescue snapshot.
@@ -148,4 +156,4 @@ Before release:
 - diff overlays and perceptual metrics;
 - workflow/doctor registry integration;
 - team/shared evidence stores;
-- Sigil `DESIGN.md` compiler integration.
+- deeper Sigil compiler and component-token integration beyond the managed `DESIGN.md` contract.

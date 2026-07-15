@@ -123,7 +123,7 @@ html.dide-docked {
   cursor: pointer;
   writing-mode: vertical-rl;
   font-family: var(--dide-font);
-  transition: all var(--dide-duration) var(--dide-ease);
+  transition: color var(--dide-duration) var(--dide-ease), background-color var(--dide-duration) var(--dide-ease), border-color var(--dide-duration) var(--dide-ease), transform var(--dide-duration) var(--dide-ease), box-shadow var(--dide-duration) var(--dide-ease);
 }
 .dide-handle:hover {
   color: var(--dide-cream-text);
@@ -183,7 +183,7 @@ html.dide-docked {
   font-size: 13px;
   padding: 2px 4px;
   border-radius: var(--dide-radius-sm);
-  transition: all var(--dide-duration) var(--dide-ease);
+  transition: color var(--dide-duration) var(--dide-ease), background-color var(--dide-duration) var(--dide-ease), border-color var(--dide-duration) var(--dide-ease);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -215,7 +215,7 @@ html.dide-docked {
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  transition: all var(--dide-duration) var(--dide-ease);
+  transition: color var(--dide-duration) var(--dide-ease), background-color var(--dide-duration) var(--dide-ease), border-color var(--dide-duration) var(--dide-ease);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -260,7 +260,7 @@ html.dide-docked {
   font-size: 12px;
   font-weight: 600;
   font-family: var(--dide-font);
-  transition: all var(--dide-duration) var(--dide-ease);
+  transition: color var(--dide-duration) var(--dide-ease), background-color var(--dide-duration) var(--dide-ease), border-color var(--dide-duration) var(--dide-ease), transform var(--dide-duration) var(--dide-ease);
   position: relative;
   overflow: hidden;
   box-shadow: var(--dide-shadow-sm);
@@ -341,7 +341,7 @@ html.dide-docked {
   font-size: 12px;
   font-family: var(--dide-font);
   outline: none;
-  transition: all var(--dide-duration) var(--dide-ease);
+  transition: border-color var(--dide-duration) var(--dide-ease), box-shadow var(--dide-duration) var(--dide-ease);
 }
 .dide-input:focus {
   border-color: var(--dide-cream-accent);
@@ -373,7 +373,7 @@ html.dide-docked {
   padding: 12px;
   margin-bottom: var(--dide-space-2);
   font-size: 12px;
-  transition: all var(--dide-duration) var(--dide-ease);
+  transition: background-color var(--dide-duration) var(--dide-ease), border-color var(--dide-duration) var(--dide-ease), transform var(--dide-duration) var(--dide-ease), box-shadow var(--dide-duration) var(--dide-ease);
 }
 .dide-card:hover {
   background: var(--dide-cream-surface-raised);
@@ -503,7 +503,7 @@ html.dide-docked {
   cursor: pointer;
   background: var(--dide-cream-surface);
   border: 1px solid var(--dide-cream-border);
-  transition: all var(--dide-duration) var(--dide-ease);
+  transition: background-color var(--dide-duration) var(--dide-ease), border-color var(--dide-duration) var(--dide-ease), transform var(--dide-duration) var(--dide-ease);
 }
 .dide-version:hover {
   background: var(--dide-cream-surface-raised);
@@ -566,7 +566,7 @@ html.dide-docked {
   cursor: pointer;
   border: 2px solid transparent;
   padding: 0;
-  transition: all var(--dide-duration) var(--dide-ease);
+  transition: border-color var(--dide-duration) var(--dide-ease), transform var(--dide-duration) var(--dide-ease), box-shadow var(--dide-duration) var(--dide-ease);
 }
 .dide-swatch:hover {
   transform: scale(1.15);
@@ -591,7 +591,7 @@ html.dide-docked {
   border: 1px solid var(--dide-cream-border);
   border-radius: var(--dide-radius);
   cursor: pointer;
-  transition: all var(--dide-duration) var(--dide-ease);
+  transition: color var(--dide-duration) var(--dide-ease), background-color var(--dide-duration) var(--dide-ease), transform var(--dide-duration) var(--dide-ease);
 }
 .dide-cmd:hover {
   background: var(--dide-cream-surface-raised);

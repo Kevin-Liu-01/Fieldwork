@@ -10,7 +10,7 @@ Editorial devtool meets architectural drafting table.
 
 - Warm paper canvas, deep ink controls, one vermilion signal color, one electric-blue focus color.
 - Visible 24px grid, restrained one-pixel lines, square operational geometry, and compact mono labels.
-- Avenir/engineered sans hierarchy with mono metadata; no generic rounded SaaS styling.
+- Iowan/Baskerville editorial display type, Avenir/Gill Sans controls, and mono metadata; no generic rounded SaaS styling.
 - The host application remains the focal object. Studio chrome should feel precise and dense without becoming visually loud.
 
 ## Interaction Thesis
@@ -40,11 +40,12 @@ Editorial devtool meets architectural drafting table.
 ## Product Surfaces
 
 1. **Studio** — current app, viewport presets, quick actions, proof summary, agent readiness.
-2. **Inspect** — DOM selection, element/page audits, component-source routing.
-3. **Agent** — persistent configured-agent thread with opt-in visual context.
-4. **History** — screenshots, audit scores, source snapshots, comparison, approval/rejection, restore.
-5. **Design Board** — Kevin-selected fixtures and component-library routes, not a passive bookmarks feed.
-6. **Tokens** — live preview and durable `design-ide.config.json` writeback.
+2. **Brief** — objective, audience, visual direction, tension, forbidden clichés, fixtures, and proof criteria.
+3. **Inspect** — DOM selection, element/page audits, task-specific spacing/color/motion requests, component-source routing.
+4. **Agent** — persistent configured-agent thread with opt-in visual context and automatic brief context.
+5. **History** — proof-carrying versions, comparison, revise/approve/reject/promote, and conservative restore.
+6. **Design Board** — Kevin-selected fixtures and component-library routes, not a passive bookmarks feed.
+7. **Tokens** — live color, space, radius, and motion controls with durable configuration writeback.
 
 ## Quality Rules
 

@@ -27,7 +27,7 @@ export class OverlayClient {
         if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING))
             return;
         this.emitState('connecting');
-        const ws = new WebSocket(`ws://localhost:${this.port}/ws`);
+        const ws = new WebSocket(`ws://127.0.0.1:${this.port}/ws`);
         this.ws = ws;
         ws.onopen = () => {
             this.reconnectDelay = 500;
