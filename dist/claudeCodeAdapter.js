@@ -2,19 +2,15 @@
 // in headless mode (`-p --output-format stream-json`). Session continuity is
 // kept via `--resume <session_id>` so the chat has memory across messages.
 import { spawn, spawnSync } from 'node:child_process';
-const DEFAULT_SYSTEM_APPEND = [
-    'You are embedded in Design IDE, a browser overlay for design-system iteration.',
-    'The user is looking at their running app. Messages may include a selected element,',
-    'audit findings (design token violations), or paths to annotated screenshots.',
-    'When asked to change UI, edit the project source files directly. Keep replies concise.'
-].join(' ');
+import { DESIGN_IDE_SYSTEM_PROMPT } from './agentAdapter.js';
 export class ClaudeCodeAdapter {
     constructor(opts) {
+        this.provider = 'claude';
         this.current = null;
         this.cwd = opts.cwd;
         this.binary = opts.binary ?? 'claude';
         this.permissionMode = opts.permissionMode ?? 'acceptEdits';
-        this.systemPromptAppend = opts.systemPromptAppend ?? DEFAULT_SYSTEM_APPEND;
+        this.systemPromptAppend = opts.systemPromptAppend ?? DESIGN_IDE_SYSTEM_PROMPT;
     }
     /** True if the CLI binary is reachable. */
     isAvailable() {

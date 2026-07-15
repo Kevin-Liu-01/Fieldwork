@@ -1,30 +1,47 @@
-// Design IDE overlay: Premium redesign with icons, commands palette,
-// smooth animations, and component library patterns (Radix-inspired).
-
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Search,
-  Zap,
-  MessageSquare,
-  Package,
-  Pencil,
-  ChevronRight,
   AlertCircle,
-  CheckCircle,
-  Info,
   AlertTriangle,
+  Ban,
+  Camera,
+  Check,
+  CheckCircle,
+  ChevronRight,
+  Command,
+  ExternalLink,
+  History,
+  Info,
+  LayoutGrid,
+  Loader2,
+  MessageSquare,
+  Monitor,
+  MousePointer2,
+  Palette,
+  Pencil,
+  RotateCcw,
+  Search,
   Send,
-  Loader,
+  SlidersHorizontal,
+  Smartphone,
+  Sparkles,
+  Star,
+  Tablet,
+  Trash2,
   X,
-  Home
+  Zap
 } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
+import { COMPONENT_LIBRARIES, getComponentLibrariesFor } from '../componentLibrary-v2.js';
+import { DESIGN_FIXTURES } from '../designFixtures.js';
 import { DesignSystemEvaluator } from '../designSystemEvaluator.js';
+import type { AgentProvider } from '../agentAdapter.js';
+import type { ConversationMessage, VersionRecord } from '../protocol.js';
 import type { DesignSystemConfig, DesignSystemEvaluationResult, UIElementAudit } from '../types.js';
-import type { VersionRecord } from '../protocol.js';
 import { OverlayClient, type ConnectionState } from './client.js';
+import { CREAM_CSS } from './cream-theme.css.js';
 import { ElementPicker } from './elementPicker.js';
 import { capturePage, compositeWithAnnotations } from './screenshot.js';
-import { CREAM_CSS } from './cream-theme.css.js';
+import { STUDIO_CSS } from './studio-theme.css.js';
 
 interface DesignIDEPanelProps {
   designSystem: DesignSystemConfig;
@@ -32,175 +49,221 @@ interface DesignIDEPanelProps {
   port: number;
 }
 
-interface ChatMessage {
-  role: 'user' | 'assistant' | 'system';
-  content: string;
+type Tab = 'overview' | 'inspect' | 'agent' | 'versions' | 'board' | 'tokens';
+type Viewport = 'desktop' | 'tablet' | 'mobile';
+type FixtureFilter = 'all' | 'workflow' | 'interface' | 'typography' | 'system' | 'favorites';
+
+const DRAW_COLORS = ['#ef4f32', '#2364ff', '#171512', '#f3b61f', '#ffffff'];
+
+const TAB_ITEMS: Array<[Tab, string, LucideIcon]> = [
+  ['overview', 'Studio', Sparkles],
+  ['inspect', 'Inspect', MousePointer2],
+  ['agent', 'Agent', MessageSquare],
+  ['versions', 'History', History],
+  ['board', 'Board', LayoutGrid],
+  ['tokens', 'Tokens', SlidersHorizontal]
+];
+
+function scoreTone(score: number): 'good' | 'warn' | 'bad' {
+  if (score >= 80) return 'good';
+  if (score >= 55) return 'warn';
+  return 'bad';
 }
 
-type Tab = 'home' | 'audit' | 'chat' | 'versions' | 'draw';
-
-const DRAW_COLORS = ['#ff4757', '#f5a623', '#2dd48f', '#5b9bff', '#ffffff'];
+function tokenCssName(name: string): string {
+  return `--${name.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase()}`;
+}
 
 function Dot({ ok }: { ok: boolean }) {
   return <span className="dide-dot" data-ok={ok} />;
 }
 
-function Icon({ icon: IconComponent, size = 16 }: { icon: any; size?: number }) {
-  return <IconComponent size={size} />;
-}
-
-const COMMANDS: Array<{ id: string; name: string; desc: string; icon: any; action: string }> = [
-  {
-    id: 'select',
-    name: 'Select Element',
-    desc: 'Click an element to audit it',
-    icon: Search,
-    action: 'select'
-  },
-  {
-    id: 'audit',
-    name: 'Audit Page',
-    desc: 'Run design-system audit on entire page',
-    icon: Zap,
-    action: 'audit'
-  },
-  {
-    id: 'capture',
-    name: 'Capture Version',
-    desc: 'Save a screenshot of the current state',
-    icon: Package,
-    action: 'capture'
-  },
-  {
-    id: 'draw',
-    name: 'Annotate',
-    desc: 'Draw on the page and send to agent',
-    icon: Pencil,
-    action: 'draw'
-  }
-];
-
-export const DesignIDEPanel: React.FC<DesignIDEPanelProps> = ({ designSystem, client, port }) => {
-  const [isOpen, setIsOpen] = useState(false);
-  const [tab, setTab] = useState<Tab>('home');
+export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port }: DesignIDEPanelProps) {
+  const [isOpen, setIsOpen] = useState(() => localStorage.getItem('design-ide:open') !== 'false');
+  const [tab, setTab] = useState<Tab>('overview');
   const [connection, setConnection] = useState<ConnectionState>('connecting');
   const [agentAvailable, setAgentAvailable] = useState(false);
+  const [agentProvider, setAgentProvider] = useState<AgentProvider>('none');
+  const [projectName, setProjectName] = useState('project');
+  const [viewport, setViewport] = useState<Viewport>('desktop');
+  const [panelWidth, setPanelWidth] = useState(() => Number(localStorage.getItem('design-ide:width') ?? 468));
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [commandQuery, setCommandQuery] = useState('');
 
-  // audit state
   const [picking, setPicking] = useState(false);
   const [selectedSelector, setSelectedSelector] = useState<string | null>(null);
+  const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [elementAudit, setElementAudit] = useState<UIElementAudit | null>(null);
   const [pageAudit, setPageAudit] = useState<DesignSystemEvaluationResult | null>(null);
 
-  // chat state
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [messages, setMessages] = useState<ConversationMessage[]>([]);
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(false);
   const [includeContext, setIncludeContext] = useState(true);
-  const chatEndRef = useRef<HTMLDivElement>(null);
-
-  // versions state
   const [versions, setVersions] = useState<VersionRecord[]>([]);
   const [compare, setCompare] = useState<string[]>([]);
+  const [captureName, setCaptureName] = useState('');
+  const [captureNote, setCaptureNote] = useState('');
   const [capturing, setCapturing] = useState(false);
 
-  // draw state
   const [drawing, setDrawing] = useState(false);
-  const [drawNote, setDrawNote] = useState('');
   const [drawColor, setDrawColor] = useState(DRAW_COLORS[0]);
+  const [drawNote, setDrawNote] = useState('');
   const [sendingDrawing, setSendingDrawing] = useState(false);
+
+  const [designSystem, setDesignSystem] = useState(initialDesignSystem);
+  const [tokenCategory, setTokenCategory] = useState<string>('all');
+  const [boardQuery, setBoardQuery] = useState('');
+  const [fixtureFilter, setFixtureFilter] = useState<FixtureFilter>('all');
+  const [favorites, setFavorites] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem('design-ide:favorites') ?? '[]'); } catch { return []; }
+  });
+
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const strokingRef = useRef(false);
-
+  const chatEndRef = useRef<HTMLDivElement>(null);
   const evaluator = useMemo(() => new DesignSystemEvaluator(designSystem), [designSystem]);
   const picker = useMemo(() => new ElementPicker(), []);
   const daemonBase = `http://localhost:${port}`;
 
-  // Inject cream stylesheet + Inter once
   useEffect(() => {
     if (!document.querySelector('style[data-design-ide="css"]')) {
       const style = document.createElement('style');
       style.setAttribute('data-design-ide', 'css');
-      style.textContent = CREAM_CSS;
+      style.textContent = `${CREAM_CSS}\n${STUDIO_CSS}`;
       document.head.appendChild(style);
-    }
-    if (!document.querySelector('link[data-design-ide="font"]')) {
-      const link = document.createElement('link');
-      link.setAttribute('data-design-ide', 'font');
-      link.rel = 'stylesheet';
-      link.href = 'https://rsms.me/inter/inter.css';
-      document.head.appendChild(link);
     }
   }, []);
 
-  // Dock page when frame is open (not drawing/picking)
-  const docked = isOpen && !drawing && !picking;
   useEffect(() => {
-    document.documentElement.classList.toggle('dide-docked', docked);
+    localStorage.setItem('design-ide:open', String(isOpen));
+    document.documentElement.classList.toggle('dide-docked', isOpen && !drawing && !picking);
     return () => document.documentElement.classList.remove('dide-docked');
-  }, [docked]);
+  }, [isOpen, drawing, picking]);
 
-  // ---- WebSocket wiring ----
   useEffect(() => {
-    const offMsg = client.onMessage((msg) => {
-      switch (msg.type) {
+    document.documentElement.style.setProperty('--dide-studio-width', `${panelWidth}px`);
+    localStorage.setItem('design-ide:width', String(panelWidth));
+  }, [panelWidth]);
+
+  useEffect(() => {
+    document.documentElement.dataset.dideViewport = viewport;
+    return () => { delete document.documentElement.dataset.dideViewport; };
+  }, [viewport]);
+
+  useEffect(() => {
+    localStorage.setItem('design-ide:favorites', JSON.stringify(favorites));
+  }, [favorites]);
+
+  useEffect(() => {
+    const offMessage = client.onMessage((message) => {
+      switch (message.type) {
         case 'hello':
-          setAgentAvailable(msg.agentAvailable);
+          setAgentAvailable(message.agentAvailable);
+          setAgentProvider(message.agentProvider);
+          setProjectName(message.projectName);
+          break;
+        case 'session':
+          setMessages(message.messages);
+          break;
+        case 'session-cleared':
+          setMessages([]);
           break;
         case 'versions':
-          setVersions(msg.versions);
+          setVersions(message.versions);
           break;
         case 'version-saved':
-          setVersions((prev) => [...prev, msg.version]);
+          setVersions((current) => [...current, message.version]);
           setCapturing(false);
+          setCaptureName('');
+          setCaptureNote('');
+          break;
+        case 'version-updated':
+          setVersions((current) => current.map((version) => version.id === message.version.id ? message.version : version));
+          break;
+        case 'version-deleted':
+          setVersions((current) => current.filter((version) => version.id !== message.id));
+          setCompare((current) => current.filter((id) => id !== message.id));
+          break;
+        case 'version-restored':
+          window.setTimeout(() => window.location.reload(), 350);
           break;
         case 'agent-chunk':
-          setMessages((prev) => {
-            const last = prev[prev.length - 1];
-            if (last?.role === 'assistant') {
-              return [...prev.slice(0, -1), { role: 'assistant', content: last.content + msg.content }];
+          setMessages((current) => {
+            const last = current[current.length - 1];
+            if (last?.status === 'streaming') {
+              return [...current.slice(0, -1), { ...last, content: last.content + message.content }];
             }
-            return [...prev, { role: 'assistant', content: msg.content }];
+            return [...current, { id: 'streaming', role: 'assistant', content: message.content, timestamp: Date.now(), status: 'streaming' }];
           });
           break;
         case 'agent-done':
           setStreaming(false);
+          setMessages((current) => current.map((entry) => entry.status === 'streaming' ? { ...entry, content: message.content || entry.content, status: 'complete' } : entry));
           break;
         case 'agent-error':
           setStreaming(false);
           setSendingDrawing(false);
-          setMessages((prev) => [...prev, { role: 'system', content: `Error: ${msg.message}` }]);
+          setMessages((current) => [...current, { id: `error-${Date.now()}`, role: 'system', content: message.message, timestamp: Date.now(), status: 'error' }]);
           break;
         case 'drawing-saved':
           setSendingDrawing(false);
+          break;
+        case 'token-updated':
+          setDesignSystem((current) => ({ ...current, tokens: { ...current.tokens, [message.name]: { ...current.tokens[message.name], value: message.value } } }));
           break;
       }
     });
     const offState = client.onStateChange(setConnection);
     client.connect();
-    return () => {
-      offMsg();
-      offState();
-    };
+    return () => { offMessage(); offState(); };
   }, [client]);
 
-  useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
+  useEffect(() => { chatEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages]);
 
-  // ---- Actions ----
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setCommandOpen((open) => !open);
+      }
+      if (event.key === 'Escape') {
+        setCommandOpen(false);
+        if (drawing) setDrawing(false);
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [drawing]);
+
+  useEffect(() => {
+    if (!drawing) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    const context = canvas.getContext('2d');
+    if (context) {
+      context.lineWidth = 3;
+      context.lineCap = 'round';
+      context.lineJoin = 'round';
+    }
+  }, [drawing]);
+
   const startPicking = useCallback(() => {
     setPicking(true);
+    setIsOpen(false);
     picker.start(
       ({ element, selector }) => {
         const audit = evaluator.auditElement(element, selector);
         setSelectedSelector(selector);
+        setSelectedTag(element.tagName.toLowerCase());
         setElementAudit(audit);
         setPicking(false);
         setIsOpen(true);
-        setTab('audit');
+        setTab('inspect');
       },
-      () => setPicking(false)
+      () => { setPicking(false); setIsOpen(true); }
     );
   }, [picker, evaluator]);
 
@@ -208,28 +271,21 @@ export const DesignIDEPanel: React.FC<DesignIDEPanelProps> = ({ designSystem, cl
     const result = evaluator.evaluateViewport();
     setPageAudit(result);
     client.send({ type: 'audit-report', url: window.location.href, result });
-    setTab('audit');
-  }, [evaluator, client]);
+    setTab('inspect');
+  }, [client, evaluator]);
 
   const sendChat = useCallback(() => {
     const content = input.trim();
     if (!content || streaming) return;
-    setMessages((prev) => [...prev, { role: 'user', content }]);
+    setMessages((current) => [...current, { id: `local-${Date.now()}`, role: 'user', content, timestamp: Date.now(), status: 'complete' }]);
     setInput('');
     setStreaming(true);
     client.send({
       type: 'agent-message',
       content,
-      context: includeContext
-        ? {
-            url: window.location.href,
-            selectedElement: selectedSelector ?? undefined,
-            audit: elementAudit,
-            pageAudit
-          }
-        : undefined
+      context: includeContext ? { url: window.location.href, selectedElement: selectedSelector ?? undefined, audit: elementAudit, pageAudit } : undefined
     });
-  }, [input, streaming, client, includeContext, selectedSelector, elementAudit, pageAudit]);
+  }, [client, elementAudit, includeContext, input, pageAudit, selectedSelector, streaming]);
 
   const captureVersion = useCallback(async () => {
     setCapturing(true);
@@ -237,114 +293,85 @@ export const DesignIDEPanel: React.FC<DesignIDEPanelProps> = ({ designSystem, cl
       const screenshot = await capturePage();
       client.send({
         type: 'capture-version',
-        name: `Version ${versions.length + 1}`,
+        name: captureName.trim() || `Iteration ${versions.length + 1}`,
+        note: captureNote.trim() || undefined,
         url: window.location.href,
-        screenshot
+        screenshot,
+        audit: pageAudit ? { health: pageAudit.health, tokenCoverage: pageAudit.tokenCoverage } : undefined
       });
       setTab('versions');
-    } catch (e) {
+    } catch (error) {
       setCapturing(false);
-      setMessages((prev) => [...prev, { role: 'system', content: `Screenshot failed: ${e}` }]);
+      setMessages((current) => [...current, { id: `capture-error-${Date.now()}`, role: 'system', content: `Capture failed: ${error}`, timestamp: Date.now(), status: 'error' }]);
     }
-  }, [client, versions.length]);
+  }, [captureName, captureNote, client, pageAudit, versions.length]);
 
-  const handleCommand = (action: string) => {
-    switch (action) {
-      case 'select':
-        startPicking();
-        break;
-      case 'audit':
-        runPageAudit();
-        break;
-      case 'capture':
-        captureVersion();
-        break;
-      case 'draw':
-        setTab('draw');
-        break;
-    }
-  };
-
-  // ---- Draw ----
-  useEffect(() => {
-    if (!drawing) return;
+  const finishDrawing = useCallback(async (sendToAgent: boolean) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    canvas.width = window.innerWidth;
-    canvas.height = window.innerHeight;
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      ctx.lineWidth = 3;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-    }
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setDrawing(false);
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [drawing]);
-
-  const finishDrawing = useCallback(
-    async (sendToAgent: boolean) => {
-      const canvas = canvasRef.current;
-      if (!canvas) return;
-      setSendingDrawing(true);
-      try {
-        const composite = await compositeWithAnnotations(canvas);
-        client.send({
-          type: 'drawing-snapshot',
-          screenshot: composite,
-          note: drawNote || undefined,
-          sendToAgent,
-          url: window.location.href
-        });
-        if (sendToAgent) {
-          setMessages((prev) => [
-            ...prev,
-            { role: 'user', content: `[annotated screenshot] ${drawNote || 'Implement the annotated changes.'}` }
-          ]);
-          setStreaming(true);
-          setTab('chat');
-        }
-      } catch (e) {
-        setSendingDrawing(false);
-        setMessages((prev) => [...prev, { role: 'system', content: `Annotation capture failed: ${e}` }]);
+    setSendingDrawing(true);
+    try {
+      const screenshot = await compositeWithAnnotations(canvas);
+      client.send({ type: 'drawing-snapshot', screenshot, note: drawNote || undefined, sendToAgent, url: window.location.href });
+      if (sendToAgent) {
+        setStreaming(true);
+        setTab('agent');
       }
-      setDrawing(false);
-      setDrawNote('');
-    },
-    [client, drawNote]
-  );
+    } catch (error) {
+      setSendingDrawing(false);
+      setMessages((current) => [...current, { id: `drawing-error-${Date.now()}`, role: 'system', content: `Annotation failed: ${error}`, timestamp: Date.now(), status: 'error' }]);
+    }
+    setDrawing(false);
+    setIsOpen(true);
+    setDrawNote('');
+  }, [client, drawNote]);
 
-  // ---- Helpers ----
+  const updateToken = (name: string, value: string) => {
+    const token = designSystem.tokens[name];
+    if (!token) return;
+    setDesignSystem((current) => ({ ...current, tokens: { ...current.tokens, [name]: { ...token, value } } }));
+    document.documentElement.style.setProperty(tokenCssName(name), value);
+    client.send({ type: 'token-update', name, value });
+  };
+
+  const commands = useMemo(() => [
+    { name: 'Select an element', detail: 'Inspect DOM context and design-system fit', icon: MousePointer2, action: startPicking },
+    { name: 'Audit the page', detail: 'Run token, spacing, typography, and motion checks', icon: Zap, action: runPageAudit },
+    { name: 'Capture an iteration', detail: 'Save screenshot, audit scores, and source snapshot', icon: Camera, action: captureVersion },
+    { name: 'Annotate the canvas', detail: 'Draw feedback directly over the running app', icon: Pencil, action: () => { setDrawing(true); setIsOpen(false); } },
+    { name: 'Open the Design Board', detail: 'Browse first-class references and component sources', icon: LayoutGrid, action: () => setTab('board') },
+    { name: 'Edit design tokens', detail: 'Preview and persist project constraints', icon: Palette, action: () => setTab('tokens') },
+    { name: 'Talk to the coding agent', detail: 'Send the current visual context to the configured agent', icon: MessageSquare, action: () => setTab('agent') }
+  ], [captureVersion, runPageAudit, startPicking]);
+
+  const visibleCommands = commands.filter((command) => `${command.name} ${command.detail}`.toLowerCase().includes(commandQuery.toLowerCase()));
+  const compareVersions = compare.map((id) => versions.find((version) => version.id === id)).filter(Boolean) as VersionRecord[];
+  const recommendedLibraries = selectedTag ? getComponentLibrariesFor(selectedTag === 'a' ? 'button' : selectedTag) : [];
+  const tokenCategories = ['all', ...new Set(Object.values(designSystem.tokens).map((token) => token.category))];
+  const visibleTokens = Object.values(designSystem.tokens).filter((token) => tokenCategory === 'all' || token.category === tokenCategory);
+  const normalizedBoardQuery = boardQuery.toLowerCase();
+  const visibleFixtures = DESIGN_FIXTURES.filter((fixture) => {
+    const matchesFilter = fixtureFilter === 'all' || (fixtureFilter === 'favorites' ? favorites.includes(fixture.id) : fixture.kind === fixtureFilter);
+    return matchesFilter && `${fixture.title} ${fixture.tags.join(' ')} ${fixture.use}`.toLowerCase().includes(normalizedBoardQuery);
+  });
+  const visibleLibraries = COMPONENT_LIBRARIES.filter((library) => `${library.name} ${library.description} ${library.bestFor.join(' ')}`.toLowerCase().includes(normalizedBoardQuery)).slice(0, 14);
+
   const renderViolations = (violations: UIElementAudit['violations']) => (
     <div>
-      {violations.length === 0 && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--dide-oklch-ok)' }}>
-          <CheckCircle size={16} /> Clean. No violations.
-        </div>
-      )}
-      {violations.map((v, i) => (
-        <div key={i} className="dide-card dide-violation" data-severity={v.severity}>
-          <div className="dide-violation-kind" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            {v.severity === 'error' && <AlertCircle size={12} />}
-            {v.severity === 'warning' && <AlertTriangle size={12} />}
-            {v.severity === 'info' && <Info size={12} />}
-            <span>
-              {v.type} · {v.severity}
-            </span>
+      {violations.length === 0 && <div className="dide-card"><CheckCircle size={13} /> Clean. No violations in this pass.</div>}
+      {violations.map((violation, index) => (
+        <div key={`${violation.type}-${index}`} className="dide-card dide-violation" data-severity={violation.severity}>
+          <div className="dide-violation-kind">
+            {violation.severity === 'error' ? <AlertCircle size={11} /> : violation.severity === 'warning' ? <AlertTriangle size={11} /> : <Info size={11} />}
+            {violation.type} · {violation.severity}
           </div>
-          <div style={{ marginTop: 4 }}>{v.message}</div>
-          {v.suggestion && <div className="dide-violation-suggestion">{v.suggestion}</div>}
+          <div>{violation.message}</div>
+          {violation.suggestion && <div className="dide-violation-suggestion">{violation.suggestion}</div>}
         </div>
       ))}
     </div>
   );
 
-  const compareVersions = compare.map((id) => versions.find((v) => v.id === id)).filter(Boolean) as VersionRecord[];
-
-  // ---- Draw Mode ----
   if (drawing) {
     return (
       <div data-design-ide="draw">
@@ -352,51 +379,29 @@ export const DesignIDEPanel: React.FC<DesignIDEPanelProps> = ({ designSystem, cl
           ref={canvasRef}
           data-design-ide="canvas"
           style={{ position: 'fixed', inset: 0, zIndex: 2147483643, cursor: 'crosshair', touchAction: 'none' }}
-          onPointerDown={(e) => {
-            const ctx = canvasRef.current?.getContext('2d');
-            if (!ctx) return;
+          onPointerDown={(event) => {
+            const context = canvasRef.current?.getContext('2d');
+            if (!context) return;
             strokingRef.current = true;
-            ctx.strokeStyle = drawColor;
-            ctx.beginPath();
-            ctx.moveTo(e.clientX, e.clientY);
+            context.strokeStyle = drawColor;
+            context.beginPath();
+            context.moveTo(event.clientX, event.clientY);
           }}
-          onPointerMove={(e) => {
+          onPointerMove={(event) => {
             if (!strokingRef.current) return;
-            const ctx = canvasRef.current?.getContext('2d');
-            if (!ctx) return;
-            ctx.lineTo(e.clientX, e.clientY);
-            ctx.stroke();
+            const context = canvasRef.current?.getContext('2d');
+            if (!context) return;
+            context.lineTo(event.clientX, event.clientY);
+            context.stroke();
           }}
-          onPointerUp={() => (strokingRef.current = false)}
+          onPointerUp={() => { strokingRef.current = false; }}
         />
         <div className="dide-draw-toolbar" data-design-ide="draw-toolbar">
-          {DRAW_COLORS.map((c) => (
-            <button
-              key={c}
-              className="dide-swatch"
-              data-selected={drawColor === c}
-              style={{ background: c }}
-              onClick={() => setDrawColor(c)}
-              title={`Color: ${c}`}
-            />
-          ))}
-          <input
-            className="dide-input"
-            style={{ width: 220, flex: 'none' }}
-            value={drawNote}
-            onChange={(e) => setDrawNote(e.target.value)}
-            placeholder="What should change?"
-          />
-          <button className="dide-btn" disabled={sendingDrawing} onClick={() => finishDrawing(true)}>
-            {sendingDrawing && <Loader size={14} />}
-            {sendingDrawing ? 'Sending...' : 'Send to agent'}
-          </button>
-          <button className="dide-btn-ghost" onClick={() => finishDrawing(false)}>
-            Save
-          </button>
-          <button className="dide-btn-ghost" onClick={() => setDrawing(false)}>
-            <X size={14} />
-          </button>
+          {DRAW_COLORS.map((color) => <button key={color} className="dide-swatch" data-selected={drawColor === color} style={{ background: color }} onClick={() => setDrawColor(color)} aria-label={`Draw with ${color}`} />)}
+          <input className="dide-input" value={drawNote} onChange={(event) => setDrawNote(event.target.value)} placeholder="Describe the intended change" />
+          <button className="dide-btn" disabled={sendingDrawing} onClick={() => finishDrawing(true)}>{sendingDrawing ? <Loader2 size={13} /> : <Send size={13} />} Send</button>
+          <button className="dide-btn-ghost" onClick={() => finishDrawing(false)}>Save</button>
+          <button className="dide-btn-ghost" onClick={() => { setDrawing(false); setIsOpen(true); }} aria-label="Cancel annotation"><X size={13} /></button>
         </div>
       </div>
     );
@@ -405,266 +410,177 @@ export const DesignIDEPanel: React.FC<DesignIDEPanelProps> = ({ designSystem, cl
   if (picking) return null;
 
   if (!isOpen) {
-    return (
-      <button data-design-ide="handle" className="dide-handle" onClick={() => setIsOpen(true)} title="Open Design IDE">
-        ◐ DESIGN
-      </button>
-    );
+    return <button data-design-ide="handle" className="dide-handle" onClick={() => setIsOpen(true)} title="Open Design IDE">DESIGN / IDE</button>;
   }
 
   return (
-    <div data-design-ide="root" className="dide-rail">
-      {/* Header */}
-      <div className="dide-header">
-        <span className="dide-wordmark">
-          ◐ Design IDE <small>{designSystem.name}</small>
-        </span>
-        <span className="dide-status">
-          <span>
-            <Dot ok={connection === 'open'} />
-            {connection === 'open' ? 'live' : connection}
-          </span>
-          <span>
-            <Dot ok={agentAvailable} />
-            agent
-          </span>
-          <button className="dide-iconbtn" onClick={() => setIsOpen(false)} title="Collapse">
-            <ChevronRight size={16} />
-          </button>
-        </span>
-      </div>
-
-      {/* Tabs */}
-      <div className="dide-tabs">
-        {(
-          [
-            ['home', 'Home', Home],
-            ['audit', 'Audit', Zap],
-            ['chat', 'Chat', MessageSquare],
-            ['versions', 'Versions', Package],
-            ['draw', 'Draw', Pencil]
-          ] as [Tab, string, any][]
-        ).map(([t, label, IconComponent]) => (
-          <button key={t} className="dide-tab" data-active={tab === t} onClick={() => setTab(t)}>
-            <IconComponent size={13} />
-            {label}
-          </button>
-        ))}
-      </div>
-
-      {/* Body */}
-      <div className="dide-body">
-        {tab === 'home' && (
-          <div>
-            <div className="dide-label" style={{ marginBottom: 12 }}>Quick Actions</div>
-            <div className="dide-commands">
-              {COMMANDS.map((cmd) => (
-                <button
-                  key={cmd.id}
-                  className="dide-cmd"
-                  onClick={() => handleCommand(cmd.action)}
-                  style={{ background: 'transparent', border: 'none', padding: 0 }}
-                >
-                  <div className="dide-cmd-icon">
-                    <Icon icon={cmd.icon} size={16} />
-                  </div>
-                  <div className="dide-cmd-text">
-                    <div className="dide-cmd-name">{cmd.name}</div>
-                    <div className="dide-cmd-desc">{cmd.desc}</div>
-                  </div>
-                </button>
-              ))}
+    <>
+      <aside data-design-ide="root" className="dide-rail" aria-label="Design IDE">
+        <div
+          className="dide-resize"
+          onPointerDown={(event) => {
+            const startX = event.clientX;
+            const startWidth = panelWidth;
+            const onMove = (moveEvent: PointerEvent) => setPanelWidth(Math.min(680, Math.max(390, startWidth + startX - moveEvent.clientX)));
+            const onUp = () => { window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); };
+            window.addEventListener('pointermove', onMove);
+            window.addEventListener('pointerup', onUp);
+          }}
+        />
+        <header className="dide-header">
+          <div className="dide-brand">
+            <div className="dide-mark">D/</div>
+            <div className="dide-brand-copy">
+              <div className="dide-wordmark">Design IDE</div>
+              <div className="dide-project">{projectName} · {designSystem.name}</div>
             </div>
           </div>
-        )}
+          <div className="dide-status-cluster">
+            <div className="dide-status-pill"><Dot ok={connection === 'open'} />{connection === 'open' ? 'live' : connection}</div>
+            <div className="dide-status-pill"><Dot ok={agentAvailable} />{agentProvider}</div>
+            <button className="dide-iconbtn" onClick={() => setCommandOpen(true)} title="Commands (⌘K)"><Command size={14} /></button>
+            <button className="dide-iconbtn" onClick={() => setIsOpen(false)} title="Collapse"><ChevronRight size={15} /></button>
+          </div>
+        </header>
 
-        {tab === 'audit' && (
-          <div>
-            <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
-              <button className="dide-btn" style={{ flex: 1 }} onClick={startPicking}>
-                <Search size={13} /> Select element
-              </button>
-              <button className="dide-btn-secondary" style={{ flex: 1 }} onClick={runPageAudit}>
-                <Zap size={13} /> Audit page
-              </button>
-            </div>
+        <nav className="dide-tabs" aria-label="Studio sections">
+          {TAB_ITEMS.map(([value, label, Icon]) => (
+            <button key={value} className="dide-tab" data-active={tab === value} onClick={() => setTab(value)}><Icon size={12} />{label}</button>
+          ))}
+        </nav>
 
-            {elementAudit && (
-              <div style={{ marginBottom: 24 }}>
-                <div className="dide-label">Selected Element</div>
-                <div className="dide-mono" style={{ fontSize: 11, color: 'var(--dide-oklch-accent)', marginBottom: 8, wordBreak: 'break-all' }}>
-                  {selectedSelector}
+        <main className="dide-body">
+          {tab === 'overview' && (
+            <>
+              <section className="dide-section">
+                <div className="dide-kicker">Live visual development</div>
+                <h2 className="dide-title">Shape the interface.<br />Keep the evidence.</h2>
+                <p className="dide-copy">Select the exact DOM, route the right design sources, direct your coding agent, compare iterations, and write durable constraints back into the project.</p>
+              </section>
+
+              <section className="dide-section">
+                <div className="dide-section-head"><div className="dide-label">Canvas</div><div className="dide-viewport-switch">
+                  {([['desktop', Monitor], ['tablet', Tablet], ['mobile', Smartphone]] as const).map(([value, Icon]) => <button key={value} data-active={viewport === value} onClick={() => setViewport(value)} title={`${value} preview`}><Icon size={13} /></button>)}
+                </div></div>
+                <div className="dide-action-grid">
+                  <button className="dide-action" onClick={startPicking}><span className="dide-action-icon"><MousePointer2 size={13} /></span><span><strong>Select DOM</strong><span>Attach precise element and audit context.</span></span></button>
+                  <button className="dide-action" onClick={runPageAudit}><span className="dide-action-icon"><Zap size={13} /></span><span><strong>Audit page</strong><span>Check tokens, rhythm, type, and motion.</span></span></button>
+                  <button className="dide-action" onClick={() => { setDrawing(true); setIsOpen(false); }}><span className="dide-action-icon"><Pencil size={13} /></span><span><strong>Draw feedback</strong><span>Mark a region directly over the app.</span></span></button>
+                  <button className="dide-action" onClick={captureVersion}><span className="dide-action-icon"><Camera size={13} /></span><span><strong>Capture state</strong><span>Save visual, audit, and source evidence.</span></span></button>
                 </div>
-                <div className="dide-scores">
-                  <div>
-                    <div
-                      className="dide-score-value"
-                      style={{
-                        color:
-                          elementAudit.score >= 80
-                            ? 'var(--dide-oklch-ok)'
-                            : elementAudit.score >= 50
-                              ? 'var(--dide-oklch-warn)'
-                              : 'var(--dide-oklch-error)'
-                      }}
-                    >
-                      {elementAudit.score}
-                    </div>
-                    <div className="dide-score-label">/ 100</div>
-                  </div>
+              </section>
+
+              <section className="dide-section">
+                <div className="dide-section-head"><div className="dide-label">Current proof</div><button className="dide-iconbtn" onClick={() => setTab('versions')}><History size={13} /></button></div>
+                <div className="dide-grid-2">
+                  <div className="dide-metric"><div className="dide-metric-value">{pageAudit?.health ?? '—'}</div><div className="dide-metric-label">page health</div></div>
+                  <div className="dide-metric"><div className="dide-metric-value">{versions.length}</div><div className="dide-metric-label">iterations</div></div>
                 </div>
-                {renderViolations(elementAudit.violations)}
+              </section>
+
+              <section className="dide-section">
+                <div className="dide-card" data-tone="ink">
+                  <div className="dide-card-row"><strong>{agentAvailable ? `${agentProvider} is ready` : 'Agent needs configuration'}</strong><span className="dide-badge">{connection}</span></div>
+                  <p className="dide-meta">The agent receives selected DOM, current audit, page URL, and annotated screenshots only when you include that context.</p>
+                  <button className="dide-btn-secondary" onClick={() => setTab('agent')}>Open agent thread</button>
+                </div>
+              </section>
+            </>
+          )}
+
+          {tab === 'inspect' && (
+            <>
+              <section className="dide-section">
+                <div className="dide-btn-row"><button className="dide-btn" onClick={startPicking}><MousePointer2 size={12} />Select element</button><button className="dide-btn-secondary" onClick={runPageAudit}><Zap size={12} />Audit page</button></div>
+              </section>
+              {elementAudit && (
+                <section className="dide-section">
+                  <div className="dide-section-head"><div className="dide-label">Selected DOM</div><span className="dide-badge">{selectedTag}</span></div>
+                  <div className="dide-selector">{selectedSelector}</div>
+                  <div className="dide-grid-2"><div className="dide-metric"><div className="dide-metric-value" data-tone={scoreTone(elementAudit.score)}>{elementAudit.score}</div><div className="dide-metric-label">element score</div></div><div className="dide-metric"><div className="dide-metric-value">{elementAudit.violations.length}</div><div className="dide-metric-label">findings</div></div></div>
+                  <div>{renderViolations(elementAudit.violations)}</div>
+                </section>
+              )}
+              {recommendedLibraries.length > 0 && (
+                <section className="dide-section"><div className="dide-section-head"><div className="dide-label">Routed sources</div><button className="dide-iconbtn" onClick={() => setTab('board')}><ExternalLink size={12} /></button></div>{recommendedLibraries.slice(0, 3).map((library) => <div className="dide-library-card" key={library.name}><div className="dide-library-head"><span className="dide-library-name">{library.name}</span><span className="dide-library-tier">tier {library.tier}</span></div><p>{library.description}</p></div>)}</section>
+              )}
+              {pageAudit && (
+                <section className="dide-section">
+                  <div className="dide-label">Page system</div>
+                  <div className="dide-grid-2"><div className="dide-metric"><div className="dide-metric-value" data-tone={scoreTone(pageAudit.health)}>{pageAudit.health}</div><div className="dide-metric-label">health</div></div><div className="dide-metric"><div className="dide-metric-value">{pageAudit.tokenCoverage}%</div><div className="dide-metric-label">token coverage</div></div></div>
+                  {renderViolations(pageAudit.violations.slice(0, 12))}
+                </section>
+              )}
+              {!elementAudit && !pageAudit && <div className="dide-empty">Select an element or audit the page.<br />Findings stay attached to the exact visual context.</div>}
+            </>
+          )}
+
+          {tab === 'agent' && (
+            <section className="dide-chat">
+              <div className="dide-section-head"><div className="dide-label">Persistent thread · {agentProvider}</div>{messages.length > 0 && <button className="dide-iconbtn" onClick={() => { if (window.confirm('Clear this Design IDE conversation?')) client.send({ type: 'clear-session' }); }} title="Clear conversation"><Trash2 size={12} /></button>}</div>
+              <div className="dide-chat-log">
+                {messages.length === 0 && <div className="dide-empty">{agentAvailable ? 'Describe the outcome. The current DOM and audit can travel with your prompt.' : `Start the daemon with --agent codex or --agent claude.`}</div>}
+                {messages.map((message) => <div key={message.id} className="dide-msg" data-role={message.role}>{message.content}</div>)}
+                {streaming && <div className="dide-thinking">{agentProvider} is working</div>}
+                <div ref={chatEndRef} />
               </div>
-            )}
+              <div className="dide-composer">
+                <div className="dide-context-line"><label><input type="checkbox" checked={includeContext} onChange={(event) => setIncludeContext(event.target.checked)} /> include live visual context</label><span>{selectedSelector ? 'DOM selected' : pageAudit ? 'page audit attached' : 'page only'}</span></div>
+                <div className="dide-composer-row"><textarea className="dide-textarea" value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) sendChat(); }} placeholder={agentAvailable ? 'Describe the intended visual outcome…' : 'Agent unavailable'} disabled={!agentAvailable} />{streaming ? <button className="dide-btn-ghost" onClick={() => { client.send({ type: 'abort-agent' }); setStreaming(false); }}><X size={14} /></button> : <button className="dide-btn" onClick={sendChat} disabled={!agentAvailable || !input.trim()}><Send size={14} /></button>}</div>
+                <div className="dide-meta">⌘↵ send · every response persists under .design-ide</div>
+              </div>
+            </section>
+          )}
 
-            {pageAudit && (
-              <div>
-                <div className="dide-label">Page Audit Results</div>
-                <div className="dide-scores">
-                  <div>
-                    <div className="dide-score-value">{pageAudit.health}</div>
-                    <div className="dide-score-label">health</div>
-                  </div>
-                  <div>
-                    <div className="dide-score-value">{pageAudit.tokenCoverage}%</div>
-                    <div className="dide-score-label">token coverage</div>
-                  </div>
-                </div>
-                {pageAudit.insights.map((ins, i) => (
-                  <div key={i} className="dide-muted" style={{ fontSize: 12, marginBottom: 4 }}>
-                    · {ins}
-                  </div>
+          {tab === 'versions' && (
+            <>
+              <section className="dide-section">
+                <div className="dide-label">Capture iteration</div>
+                <div className="dide-grid-2"><input className="dide-input" value={captureName} onChange={(event) => setCaptureName(event.target.value)} placeholder={`Iteration ${versions.length + 1}`} /><input className="dide-input" value={captureNote} onChange={(event) => setCaptureNote(event.target.value)} placeholder="What changed?" /></div>
+                <button className="dide-btn" onClick={captureVersion} disabled={capturing}>{capturing ? <Loader2 size={12} /> : <Camera size={12} />}{capturing ? 'Capturing…' : 'Capture screenshot + source'}</button>
+              </section>
+              {compareVersions.length === 2 && <section className="dide-section"><div className="dide-section-head"><div className="dide-label">Comparison</div><button className="dide-iconbtn" onClick={() => setCompare([])}><X size={12} /></button></div><div className="dide-compare">{compareVersions.map((version) => <div key={version.id}><img src={`${daemonBase}${version.screenshotPath}`} alt={version.name} /><div className="dide-meta">{version.name}</div></div>)}</div></section>}
+              <section className="dide-section">
+                <div className="dide-section-head"><div className="dide-label">Timeline</div><span className="dide-meta">choose two to compare</span></div>
+                {versions.length === 0 && <div className="dide-empty">No iterations yet. Capture before a meaningful design change.</div>}
+                {[...versions].reverse().map((version) => (
+                  <article key={version.id} className="dide-version" data-selected={compare.includes(version.id)} onClick={() => setCompare((current) => current.includes(version.id) ? current.filter((id) => id !== version.id) : [...current.slice(-1), version.id])}>
+                    <img src={`${daemonBase}${version.screenshotPath}`} alt="" />
+                    <div className="dide-version-main"><div><div className="dide-card-row"><span className="dide-version-title">{version.name}</span><span className="dide-badge" data-status={version.status}>{version.status ?? 'draft'}</span></div><div className="dide-meta">{new Date(version.timestamp).toLocaleString()} {version.audit ? `· ${version.audit.health}/100` : ''}</div>{version.note && <div className="dide-copy">{version.note}</div>}</div><div className="dide-version-actions" onClick={(event) => event.stopPropagation()}><button className="dide-btn-ghost" onClick={() => client.send({ type: 'update-version', id: version.id, status: 'approved' })}><Check size={10} />Approve</button><button className="dide-btn-ghost" onClick={() => client.send({ type: 'update-version', id: version.id, status: 'rejected' })}><Ban size={10} />Reject</button>{version.workspaceCaptured && <button className="dide-btn-ghost" onClick={() => { if (window.confirm(`Restore captured files from ${version.name}? A rescue snapshot will be created first.`)) client.send({ type: 'restore-version', id: version.id, confirm: true }); }}><RotateCcw size={10} />Restore</button>}<button className="dide-btn-ghost" onClick={() => { if (window.confirm(`Delete ${version.name}?`)) client.send({ type: 'delete-version', id: version.id }); }}><Trash2 size={10} /></button></div></div>
+                  </article>
                 ))}
-                <div style={{ marginTop: 12 }}>{renderViolations(pageAudit.violations.slice(0, 8))}</div>
-              </div>
-            )}
+              </section>
+            </>
+          )}
 
-            {!elementAudit && !pageAudit && (
-              <div className="dide-empty">
-                Select an element or run an audit
-                <br />
-                to see design-system findings.
-              </div>
-            )}
-          </div>
-        )}
+          {tab === 'board' && (
+            <>
+              <section className="dide-section">
+                <div className="dide-kicker">First-class references</div><h2 className="dide-title">Design Board</h2><p className="dide-copy">These references define behavior or quality. They are not a passive bookmark shelf.</p>
+              </section>
+              <div className="dide-search"><Search size={13} /><input className="dide-input" value={boardQuery} onChange={(event) => setBoardQuery(event.target.value)} placeholder="Search fixtures and libraries" /></div>
+              <div className="dide-filter-row">{(['all', 'favorites', 'workflow', 'interface', 'typography', 'system'] as FixtureFilter[]).map((filter) => <button key={filter} className="dide-filter" data-active={fixtureFilter === filter} onClick={() => setFixtureFilter(filter)}>{filter}</button>)}</div>
+              <section className="dide-section"><div className="dide-board">{visibleFixtures.map((fixture) => <article className="dide-fixture" data-kind={fixture.kind} key={fixture.id}><button className="dide-star" data-active={favorites.includes(fixture.id)} onClick={() => setFavorites((current) => current.includes(fixture.id) ? current.filter((id) => id !== fixture.id) : [...current, fixture.id])} aria-label="Favorite"><Star size={13} fill={favorites.includes(fixture.id) ? 'currentColor' : 'none'} /></button><div className="dide-kicker">{fixture.kind}</div><h3 className="dide-fixture-title">{fixture.title}</h3><p className="dide-fixture-use">{fixture.use}</p><div className="dide-fixture-foot"><div className="dide-tags">{fixture.tags.slice(0, 2).map((tag) => <span className="dide-tag" key={tag}>{tag}</span>)}</div><a href={fixture.url} target="_blank" rel="noreferrer"><ExternalLink size={11} /></a></div></article>)}</div></section>
+              <section className="dide-section"><div className="dide-section-head"><div className="dide-label">Component routes</div><span className="dide-meta">one source per family</span></div>{visibleLibraries.map((library) => <article className="dide-library-card" key={library.name}><div className="dide-library-head"><span className="dide-library-name">{library.name}</span><span className="dide-library-tier">tier {library.tier}</span></div><p>{library.description}</p><div className="dide-card-row"><div className="dide-tags">{library.bestFor.slice(0, 2).map((use) => <span className="dide-tag" key={use}>{use}</span>)}</div><a href={library.url} target="_blank" rel="noreferrer"><ExternalLink size={11} /></a></div></article>)}</section>
+            </>
+          )}
 
-        {tab === 'chat' && (
-          <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-            <div style={{ flex: 1, overflowY: 'auto', marginBottom: 8 }}>
-              {messages.length === 0 && (
-                <div className="dide-empty">
-                  {agentAvailable
-                    ? 'Ask the agent to improve your UI. Selected element context is sent automatically.'
-                    : 'Claude Code CLI not detected on daemon host.'}
-                </div>
-              )}
-              {messages.map((m, i) => (
-                <div key={i} className="dide-msg" data-role={m.role}>
-                  {m.content}
-                </div>
-              ))}
-              {streaming && <div className="dide-thinking">agent is working</div>}
-              <div ref={chatEndRef} />
-            </div>
-            <label className="dide-checkbox">
-              <input type="checkbox" checked={includeContext} onChange={(e) => setIncludeContext(e.target.checked)} />
-              include element + audit context
-            </label>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <input
-                className="dide-input"
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && sendChat()}
-                placeholder={agentAvailable ? 'Use semantic spacing tokens…' : 'Agent unavailable'}
-                disabled={!agentAvailable}
-              />
-              {streaming ? (
-                <button
-                  className="dide-btn-ghost"
-                  onClick={() => {
-                    client.send({ type: 'abort-agent' });
-                    setStreaming(false);
-                  }}
-                  title="Stop agent"
-                >
-                  <X size={14} />
-                </button>
-              ) : (
-                <button className="dide-btn" onClick={sendChat} disabled={!agentAvailable} title="Send message">
-                  <Send size={14} />
-                </button>
-              )}
-            </div>
-          </div>
-        )}
+          {tab === 'tokens' && (
+            <>
+              <section className="dide-section"><div className="dide-kicker">Constraints over context</div><h2 className="dide-title">Live tokens</h2><p className="dide-copy">Changes preview as CSS variables and persist to design-ide.config.json for agent-readable writeback.</p></section>
+              <div className="dide-filter-row">{tokenCategories.map((category) => <button key={category} className="dide-filter" data-active={tokenCategory === category} onClick={() => setTokenCategory(category)}>{category}</button>)}</div>
+              <section className="dide-section">{visibleTokens.map((token) => <label className="dide-token" key={token.name}><span className="dide-token-name">{token.name}</span><span className="dide-token-control">{token.category === 'color' && /^#[0-9a-f]{6}$/i.test(token.value) && <input type="color" value={token.value} onChange={(event) => updateToken(token.name, event.target.value)} />}<input className="dide-input" value={token.value} onChange={(event) => updateToken(token.name, event.target.value)} /></span></label>)}</section>
+              <section className="dide-section"><div className="dide-card" data-tone="signal"><strong>Writeback contract</strong><p className="dide-copy">The daemon owns persistence. Your coding agent should promote stable values into the project’s real DESIGN.md or token compiler after approval.</p></div></section>
+            </>
+          )}
+        </main>
+      </aside>
 
-        {tab === 'versions' && (
-          <div>
-            <button className="dide-btn" style={{ width: '100%', marginBottom: 16 }} onClick={captureVersion} disabled={capturing}>
-              <Package size={13} />
-              {capturing ? 'Capturing…' : 'Capture version'}
-            </button>
-
-            {compareVersions.length === 2 && (
-              <div style={{ marginBottom: 16 }}>
-                <div className="dide-label">Side-by-side Comparison</div>
-                <div className="dide-compare">
-                  {compareVersions.map((v) => (
-                    <div key={v.id} style={{ flex: 1, minWidth: 0 }}>
-                      <img src={`${daemonBase}${v.screenshotPath}`} />
-                      <div className="dide-faint dide-num" style={{ fontSize: 10, marginTop: 3 }}>
-                        {v.name} · {new Date(v.timestamp).toLocaleTimeString()}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {versions.length === 0 && (
-              <div className="dide-empty">
-                No versions captured yet.
-                <br />
-                Capture the current state to compare iterations.
-              </div>
-            )}
-            {[...versions].reverse().map((v) => (
-              <div
-                key={v.id}
-                className="dide-version"
-                data-selected={compare.includes(v.id)}
-                onClick={() => setCompare((prev) => (prev.includes(v.id) ? prev.filter((x) => x !== v.id) : [...prev.slice(-1), v.id]))}
-              >
-                <img src={`${daemonBase}${v.screenshotPath}`} />
-                <div style={{ fontSize: 12, minWidth: 0 }}>
-                  <div>{v.name}</div>
-                  <div className="dide-faint dide-num" style={{ fontSize: 10.5 }}>
-                    {new Date(v.timestamp).toLocaleString()}
-                  </div>
-                </div>
-              </div>
-            ))}
-            {versions.length > 0 && (
-              <div className="dide-faint" style={{ fontSize: 10.5, marginTop: 8 }}>
-                Click two to compare side by side.
-              </div>
-            )}
-          </div>
-        )}
-
-        {tab === 'draw' && (
-          <div>
-            <button className="dide-btn" style={{ width: '100%', marginBottom: 12 }} onClick={() => setDrawing(true)}>
-              <Pencil size={13} /> Start annotating
-            </button>
-            <p className="dide-muted" style={{ fontSize: 12, lineHeight: 1.6 }}>
-              Draw directly on your app. Add a note, then send to Claude — it reads annotated screenshots and edits your source files.
-            </p>
-          </div>
-        )}
-      </div>
-    </div>
+      {commandOpen && (
+        <div className="dide-command-backdrop" data-design-ide="commands" onMouseDown={(event) => { if (event.target === event.currentTarget) setCommandOpen(false); }}>
+          <div className="dide-command"><div className="dide-search"><Search size={14} /><input autoFocus className="dide-input" value={commandQuery} onChange={(event) => setCommandQuery(event.target.value)} placeholder="Run a Design IDE command…" /></div><div className="dide-command-list">{visibleCommands.map((command) => <button className="dide-command-item" key={command.name} onClick={() => { command.action(); setCommandOpen(false); setCommandQuery(''); }}><command.icon size={15} /><span><strong>{command.name}</strong><span>{command.detail}</span></span></button>)}</div></div>
+        </div>
+      )}
+    </>
   );
-};
+}

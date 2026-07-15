@@ -5,6 +5,8 @@ export { COMPONENT_LIBRARY_INDEX, COMPONENT_CATEGORIES, getComponentLibraryByNee
 export { startDaemon, daemonAlive } from './daemon.js';
 export { designIDE } from './vite-plugin.js';
 export { ClaudeCodeAdapter } from './claudeCodeAdapter.js';
+export { CodexAdapter } from './codexAdapter.js';
+export { DESIGN_FIXTURES } from './designFixtures.js';
 export { DEFAULT_DAEMON_PORT } from './protocol.js';
 /** Inject the overlay into any running page by loading the daemon's bundle. */
 export function injectOverlay(options = {}) {

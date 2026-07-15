@@ -6,6 +6,6 @@ interface DesignIDEPanelProps {
     client: OverlayClient;
     port: number;
 }
-export declare const DesignIDEPanel: React.FC<DesignIDEPanelProps>;
+export declare function DesignIDEPanel({ designSystem: initialDesignSystem, client, port }: DesignIDEPanelProps): React.JSX.Element | null;
 export {};
 //# sourceMappingURL=DesignIDEPanel.d.ts.map

@@ -25,7 +25,10 @@ export function designIDE(options = {}) {
                     port,
                     projectRoot: server.config.root,
                     designSystem: options.designSystem,
+                    agentProvider: options.agentProvider,
                     claudeBinary: options.claudeBinary,
+                    codexBinary: options.codexBinary,
+                    codexModel: options.codexModel,
                     permissionMode: options.permissionMode,
                     skipPermissions: options.skipPermissions
                 });

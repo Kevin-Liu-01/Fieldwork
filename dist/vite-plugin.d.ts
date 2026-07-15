@@ -1,5 +1,6 @@
 import type { Plugin } from 'vite';
 import type { DesignSystemConfig } from './types.js';
+import type { AgentProvider } from './agentAdapter.js';
 export interface DesignIDEPluginOptions {
     /** Daemon port. Defaults to 9876. */
     port?: number;
@@ -7,6 +8,12 @@ export interface DesignIDEPluginOptions {
     designSystem?: DesignSystemConfig;
     /** Claude CLI binary. Defaults to `claude`. */
     claudeBinary?: string;
+    /** Coding agent used for implementation. Defaults to `codex`. */
+    agentProvider?: AgentProvider;
+    /** Codex CLI binary. Defaults to `codex`. */
+    codexBinary?: string;
+    /** Optional Codex model override. */
+    codexModel?: string;
     /** Agent permission mode. Defaults to `acceptEdits`. */
     permissionMode?: string;
     /** Auto-approve all agent actions without confirmation. Use with caution. */

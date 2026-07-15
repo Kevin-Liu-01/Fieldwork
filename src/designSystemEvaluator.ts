@@ -84,7 +84,7 @@ export class DesignSystemEvaluator {
 
   private checkSpacing(element: HTMLElement, styles: CSSStyleDeclaration, appliedTokens: string[]): AuditViolation[] {
     const violations: AuditViolation[] = [];
-    const spacingProps = ['margin', 'padding', 'gap', 'width', 'height'];
+    const spacingProps = ['margin', 'padding', 'gap', 'rowGap', 'columnGap'];
 
     for (const prop of spacingProps) {
       const value = readStyle(styles, prop);
@@ -94,16 +94,22 @@ export class DesignSystemEvaluator {
       if (tokenMatch) {
         appliedTokens.push(tokenMatch);
       } else if (this.designSystem.enforceRules.banArbitrarySpacing && !this.isTokenValue(value)) {
-        const pxMatch = value.match(/(\d+)px/);
-        if (pxMatch) {
-          const px = parseInt(pxMatch[1]);
-          // Suggest nearest token
+        const pixelValues = [...value.matchAll(/(-?\d+(?:\.\d+)?)px/g)]
+          .map((match) => Math.abs(Number(match[1])))
+          .filter((px) => px > 0);
+
+        for (const px of [...new Set(pixelValues)]) {
           const nearest = this.findNearestSpacingToken(px);
+          if (!nearest || nearest.value === `${px}px`) {
+            if (nearest) appliedTokens.push(nearest.name);
+            continue;
+          }
+
           violations.push({
             type: 'spacing',
             severity: 'warning',
-            message: `Arbitrary spacing: ${value}. Use design system spacing tokens.`,
-            suggestion: `Use space.${nearest} (${this.designSystem.tokens[`space.${nearest}`]?.value})`
+            message: `Arbitrary ${prop}: ${px}px. Use a design system spacing token.`,
+            suggestion: `Use ${nearest.name} (${nearest.value})`
           });
         }
       }
@@ -241,13 +247,21 @@ export class DesignSystemEvaluator {
    * Evaluate entire page/viewport
    */
   evaluateViewport(): DesignSystemEvaluationResult {
-    const elements = Array.from(document.querySelectorAll('[class], button, input, form')).slice(0, 300);
+    const elements = Array.from(document.querySelectorAll('[class], button, input, select, textarea, form'))
+      .filter((element) => {
+        if (!(element instanceof HTMLElement)) return false;
+        if (element === document.documentElement || element === document.body) return false;
+        if (element.closest('[data-design-ide]')) return false;
+        const rect = element.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0 && rect.bottom >= 0 && rect.top <= window.innerHeight;
+      })
+      .slice(0, 300);
     const audits: UIElementAudit[] = [];
     const allViolations: AuditViolation[] = [];
     let totalScore = 0;
 
     elements.forEach((el, idx) => {
-      if (el instanceof HTMLElement && !el.closest('[data-design-ide]')) {
+      if (el instanceof HTMLElement) {
         const audit = this.auditElement(el, `element-${idx}`);
         audits.push(audit);
         allViolations.push(...audit.violations);
@@ -256,7 +270,7 @@ export class DesignSystemEvaluator {
     });
 
     const health = Math.round(totalScore / Math.max(1, audits.length));
-    const tokenCoverage = Math.round((audits.reduce((sum, a) => sum + a.appliedTokens.length, 0) / Math.max(1, audits.length)) * 10);
+    const tokenCoverage = Math.round((audits.filter((audit) => audit.appliedTokens.length > 0).length / Math.max(1, audits.length)) * 100);
 
     // Extract insights
     const insights = this.generateInsights(allViolations, audits);
@@ -279,7 +293,7 @@ export class DesignSystemEvaluator {
     const elements = document.querySelectorAll('*');
 
     elements.forEach(el => {
-      if (el instanceof HTMLElement) {
+      if (el instanceof HTMLElement && el !== document.documentElement && el !== document.body && !el.closest('[data-design-ide]')) {
         const color = window.getComputedStyle(el).color;
         const bg = window.getComputedStyle(el).backgroundColor;
         if (color && color !== 'rgb(0, 0, 0)') colors.push(color);
@@ -351,12 +365,17 @@ export class DesignSystemEvaluator {
     return /^\d+px?$/.test(value);
   }
 
-  private findNearestSpacingToken(px: number): string {
-    const spacingValues = [4, 8, 12, 16, 24, 32, 48, 64, 80, 96];
-    const nearest = spacingValues.reduce((prev, curr) =>
-      Math.abs(curr - px) < Math.abs(prev - px) ? curr : prev
+  private findNearestSpacingToken(px: number): { name: string; value: string } | null {
+    const candidates = Object.entries(this.designSystem.tokens)
+      .filter(([, token]) => token.category === 'space')
+      .map(([name, token]) => ({ name, value: token.value, px: Number.parseFloat(token.value) }))
+      .filter((token) => Number.isFinite(token.px));
+
+    if (candidates.length === 0) return null;
+    const nearest = candidates.reduce((previous, current) =>
+      Math.abs(current.px - px) < Math.abs(previous.px - px) ? current : previous
     );
-    return `${nearest}`;
+    return { name: nearest.name, value: nearest.value };
   }
 
   private extractRelevantTokens(violations: AuditViolation[]): string[] {

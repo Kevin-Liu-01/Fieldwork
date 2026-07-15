@@ -2,5 +2,5 @@ import { defineConfig } from 'vite';
 import { designIDE } from '@kevinliu/design-ide/vite';
 
 export default defineConfig({
-  plugins: [designIDE()]
+  plugins: [designIDE({ agentProvider: 'codex' })]
 });

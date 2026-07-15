@@ -2,7 +2,7 @@ import { jsx as _jsx } from "react/jsx-runtime";
 import { createRoot } from 'react-dom/client';
 import { DEFAULT_DAEMON_PORT } from '../protocol.js';
 import { OverlayClient } from './client.js';
-import { IntegratedPanel } from './IntegratedPanel.js';
+import { DesignIDEPanel } from './DesignIDEPanel.js';
 async function boot() {
     if (window.__designIde)
         return; // already mounted (HMR / double inject)
@@ -21,7 +21,7 @@ async function boot() {
     document.body.appendChild(container);
     const client = new OverlayClient(port);
     window.__designIde = { client, port };
-    createRoot(container).render(_jsx(IntegratedPanel, { designSystem: designSystem, client: client, port: port }));
+    createRoot(container).render(_jsx(DesignIDEPanel, { designSystem: designSystem, client: client, port: port }));
     console.log(`[design-ide] overlay mounted (daemon :${port})`);
 }
 if (document.readyState === 'loading') {

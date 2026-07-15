@@ -28,6 +28,9 @@ export {
 export { startDaemon, daemonAlive, type DaemonOptions, type Daemon } from './daemon.js';
 export { designIDE, type DesignIDEPluginOptions } from './vite-plugin.js';
 export { ClaudeCodeAdapter, type ClaudeCodeAdapterOptions } from './claudeCodeAdapter.js';
+export { CodexAdapter, type CodexAdapterOptions } from './codexAdapter.js';
+export type { AgentAdapter, AgentProvider, StreamHandlers } from './agentAdapter.js';
+export { DESIGN_FIXTURES, type DesignFixture } from './designFixtures.js';
 export { DEFAULT_DAEMON_PORT, type ClientMessage, type ServerMessage, type VersionRecord } from './protocol.js';
 
 import type { DesignSystemConfig, TokenDefinition } from './types.js';

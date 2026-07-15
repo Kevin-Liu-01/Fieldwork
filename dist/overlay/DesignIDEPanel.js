@@ -1,219 +1,185 @@
-import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
-// Design IDE overlay: Premium redesign with icons, commands palette,
-// smooth animations, and component library patterns (Radix-inspired).
+import { jsx as _jsx, jsxs as _jsxs, Fragment as _Fragment } from "react/jsx-runtime";
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Search, Zap, MessageSquare, Package, Pencil, ChevronRight, AlertCircle, CheckCircle, Info, AlertTriangle, Send, Loader, X, Home } from 'lucide-react';
+import { AlertCircle, AlertTriangle, Ban, Camera, Check, CheckCircle, ChevronRight, Command, ExternalLink, History, Info, LayoutGrid, Loader2, MessageSquare, Monitor, MousePointer2, Palette, Pencil, RotateCcw, Search, Send, SlidersHorizontal, Smartphone, Sparkles, Star, Tablet, Trash2, X, Zap } from 'lucide-react';
+import { COMPONENT_LIBRARIES, getComponentLibrariesFor } from '../componentLibrary-v2.js';
+import { DESIGN_FIXTURES } from '../designFixtures.js';
 import { DesignSystemEvaluator } from '../designSystemEvaluator.js';
+import { CREAM_CSS } from './cream-theme.css.js';
 import { ElementPicker } from './elementPicker.js';
 import { capturePage, compositeWithAnnotations } from './screenshot.js';
-import { CREAM_CSS } from './cream-theme.css.js';
-const DRAW_COLORS = ['#ff4757', '#f5a623', '#2dd48f', '#5b9bff', '#ffffff'];
+import { STUDIO_CSS } from './studio-theme.css.js';
+const DRAW_COLORS = ['#ef4f32', '#2364ff', '#171512', '#f3b61f', '#ffffff'];
+const TAB_ITEMS = [
+    ['overview', 'Studio', Sparkles],
+    ['inspect', 'Inspect', MousePointer2],
+    ['agent', 'Agent', MessageSquare],
+    ['versions', 'History', History],
+    ['board', 'Board', LayoutGrid],
+    ['tokens', 'Tokens', SlidersHorizontal]
+];
+function scoreTone(score) {
+    if (score >= 80)
+        return 'good';
+    if (score >= 55)
+        return 'warn';
+    return 'bad';
+}
+function tokenCssName(name) {
+    return `--${name.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase()}`;
+}
 function Dot({ ok }) {
     return _jsx("span", { className: "dide-dot", "data-ok": ok });
 }
-function Icon({ icon: IconComponent, size = 16 }) {
-    return _jsx(IconComponent, { size: size });
-}
-const COMMANDS = [
-    {
-        id: 'select',
-        name: 'Select Element',
-        desc: 'Click an element to audit it',
-        icon: Search,
-        action: 'select'
-    },
-    {
-        id: 'audit',
-        name: 'Audit Page',
-        desc: 'Run design-system audit on entire page',
-        icon: Zap,
-        action: 'audit'
-    },
-    {
-        id: 'capture',
-        name: 'Capture Version',
-        desc: 'Save a screenshot of the current state',
-        icon: Package,
-        action: 'capture'
-    },
-    {
-        id: 'draw',
-        name: 'Annotate',
-        desc: 'Draw on the page and send to agent',
-        icon: Pencil,
-        action: 'draw'
-    }
-];
-export const DesignIDEPanel = ({ designSystem, client, port }) => {
-    const [isOpen, setIsOpen] = useState(false);
-    const [tab, setTab] = useState('home');
+export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port }) {
+    const [isOpen, setIsOpen] = useState(() => localStorage.getItem('design-ide:open') !== 'false');
+    const [tab, setTab] = useState('overview');
     const [connection, setConnection] = useState('connecting');
     const [agentAvailable, setAgentAvailable] = useState(false);
-    // audit state
+    const [agentProvider, setAgentProvider] = useState('none');
+    const [projectName, setProjectName] = useState('project');
+    const [viewport, setViewport] = useState('desktop');
+    const [panelWidth, setPanelWidth] = useState(() => Number(localStorage.getItem('design-ide:width') ?? 468));
+    const [commandOpen, setCommandOpen] = useState(false);
+    const [commandQuery, setCommandQuery] = useState('');
     const [picking, setPicking] = useState(false);
     const [selectedSelector, setSelectedSelector] = useState(null);
+    const [selectedTag, setSelectedTag] = useState(null);
     const [elementAudit, setElementAudit] = useState(null);
     const [pageAudit, setPageAudit] = useState(null);
-    // chat state
     const [messages, setMessages] = useState([]);
     const [input, setInput] = useState('');
     const [streaming, setStreaming] = useState(false);
     const [includeContext, setIncludeContext] = useState(true);
-    const chatEndRef = useRef(null);
-    // versions state
     const [versions, setVersions] = useState([]);
     const [compare, setCompare] = useState([]);
+    const [captureName, setCaptureName] = useState('');
+    const [captureNote, setCaptureNote] = useState('');
     const [capturing, setCapturing] = useState(false);
-    // draw state
     const [drawing, setDrawing] = useState(false);
-    const [drawNote, setDrawNote] = useState('');
     const [drawColor, setDrawColor] = useState(DRAW_COLORS[0]);
+    const [drawNote, setDrawNote] = useState('');
     const [sendingDrawing, setSendingDrawing] = useState(false);
+    const [designSystem, setDesignSystem] = useState(initialDesignSystem);
+    const [tokenCategory, setTokenCategory] = useState('all');
+    const [boardQuery, setBoardQuery] = useState('');
+    const [fixtureFilter, setFixtureFilter] = useState('all');
+    const [favorites, setFavorites] = useState(() => {
+        try {
+            return JSON.parse(localStorage.getItem('design-ide:favorites') ?? '[]');
+        }
+        catch {
+            return [];
+        }
+    });
     const canvasRef = useRef(null);
     const strokingRef = useRef(false);
+    const chatEndRef = useRef(null);
     const evaluator = useMemo(() => new DesignSystemEvaluator(designSystem), [designSystem]);
     const picker = useMemo(() => new ElementPicker(), []);
     const daemonBase = `http://localhost:${port}`;
-    // Inject cream stylesheet + Inter once
     useEffect(() => {
         if (!document.querySelector('style[data-design-ide="css"]')) {
             const style = document.createElement('style');
             style.setAttribute('data-design-ide', 'css');
-            style.textContent = CREAM_CSS;
+            style.textContent = `${CREAM_CSS}\n${STUDIO_CSS}`;
             document.head.appendChild(style);
         }
-        if (!document.querySelector('link[data-design-ide="font"]')) {
-            const link = document.createElement('link');
-            link.setAttribute('data-design-ide', 'font');
-            link.rel = 'stylesheet';
-            link.href = 'https://rsms.me/inter/inter.css';
-            document.head.appendChild(link);
-        }
     }, []);
-    // Dock page when frame is open (not drawing/picking)
-    const docked = isOpen && !drawing && !picking;
     useEffect(() => {
-        document.documentElement.classList.toggle('dide-docked', docked);
+        localStorage.setItem('design-ide:open', String(isOpen));
+        document.documentElement.classList.toggle('dide-docked', isOpen && !drawing && !picking);
         return () => document.documentElement.classList.remove('dide-docked');
-    }, [docked]);
-    // ---- WebSocket wiring ----
+    }, [isOpen, drawing, picking]);
     useEffect(() => {
-        const offMsg = client.onMessage((msg) => {
-            switch (msg.type) {
+        document.documentElement.style.setProperty('--dide-studio-width', `${panelWidth}px`);
+        localStorage.setItem('design-ide:width', String(panelWidth));
+    }, [panelWidth]);
+    useEffect(() => {
+        document.documentElement.dataset.dideViewport = viewport;
+        return () => { delete document.documentElement.dataset.dideViewport; };
+    }, [viewport]);
+    useEffect(() => {
+        localStorage.setItem('design-ide:favorites', JSON.stringify(favorites));
+    }, [favorites]);
+    useEffect(() => {
+        const offMessage = client.onMessage((message) => {
+            switch (message.type) {
                 case 'hello':
-                    setAgentAvailable(msg.agentAvailable);
+                    setAgentAvailable(message.agentAvailable);
+                    setAgentProvider(message.agentProvider);
+                    setProjectName(message.projectName);
+                    break;
+                case 'session':
+                    setMessages(message.messages);
+                    break;
+                case 'session-cleared':
+                    setMessages([]);
                     break;
                 case 'versions':
-                    setVersions(msg.versions);
+                    setVersions(message.versions);
                     break;
                 case 'version-saved':
-                    setVersions((prev) => [...prev, msg.version]);
+                    setVersions((current) => [...current, message.version]);
                     setCapturing(false);
+                    setCaptureName('');
+                    setCaptureNote('');
+                    break;
+                case 'version-updated':
+                    setVersions((current) => current.map((version) => version.id === message.version.id ? message.version : version));
+                    break;
+                case 'version-deleted':
+                    setVersions((current) => current.filter((version) => version.id !== message.id));
+                    setCompare((current) => current.filter((id) => id !== message.id));
+                    break;
+                case 'version-restored':
+                    window.setTimeout(() => window.location.reload(), 350);
                     break;
                 case 'agent-chunk':
-                    setMessages((prev) => {
-                        const last = prev[prev.length - 1];
-                        if (last?.role === 'assistant') {
-                            return [...prev.slice(0, -1), { role: 'assistant', content: last.content + msg.content }];
+                    setMessages((current) => {
+                        const last = current[current.length - 1];
+                        if (last?.status === 'streaming') {
+                            return [...current.slice(0, -1), { ...last, content: last.content + message.content }];
                         }
-                        return [...prev, { role: 'assistant', content: msg.content }];
+                        return [...current, { id: 'streaming', role: 'assistant', content: message.content, timestamp: Date.now(), status: 'streaming' }];
                     });
                     break;
                 case 'agent-done':
                     setStreaming(false);
+                    setMessages((current) => current.map((entry) => entry.status === 'streaming' ? { ...entry, content: message.content || entry.content, status: 'complete' } : entry));
                     break;
                 case 'agent-error':
                     setStreaming(false);
                     setSendingDrawing(false);
-                    setMessages((prev) => [...prev, { role: 'system', content: `Error: ${msg.message}` }]);
+                    setMessages((current) => [...current, { id: `error-${Date.now()}`, role: 'system', content: message.message, timestamp: Date.now(), status: 'error' }]);
                     break;
                 case 'drawing-saved':
                     setSendingDrawing(false);
+                    break;
+                case 'token-updated':
+                    setDesignSystem((current) => ({ ...current, tokens: { ...current.tokens, [message.name]: { ...current.tokens[message.name], value: message.value } } }));
                     break;
             }
         });
         const offState = client.onStateChange(setConnection);
         client.connect();
-        return () => {
-            offMsg();
-            offState();
-        };
+        return () => { offMessage(); offState(); };
     }, [client]);
+    useEffect(() => { chatEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages]);
     useEffect(() => {
-        chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }, [messages]);
-    // ---- Actions ----
-    const startPicking = useCallback(() => {
-        setPicking(true);
-        picker.start(({ element, selector }) => {
-            const audit = evaluator.auditElement(element, selector);
-            setSelectedSelector(selector);
-            setElementAudit(audit);
-            setPicking(false);
-            setIsOpen(true);
-            setTab('audit');
-        }, () => setPicking(false));
-    }, [picker, evaluator]);
-    const runPageAudit = useCallback(() => {
-        const result = evaluator.evaluateViewport();
-        setPageAudit(result);
-        client.send({ type: 'audit-report', url: window.location.href, result });
-        setTab('audit');
-    }, [evaluator, client]);
-    const sendChat = useCallback(() => {
-        const content = input.trim();
-        if (!content || streaming)
-            return;
-        setMessages((prev) => [...prev, { role: 'user', content }]);
-        setInput('');
-        setStreaming(true);
-        client.send({
-            type: 'agent-message',
-            content,
-            context: includeContext
-                ? {
-                    url: window.location.href,
-                    selectedElement: selectedSelector ?? undefined,
-                    audit: elementAudit,
-                    pageAudit
-                }
-                : undefined
-        });
-    }, [input, streaming, client, includeContext, selectedSelector, elementAudit, pageAudit]);
-    const captureVersion = useCallback(async () => {
-        setCapturing(true);
-        try {
-            const screenshot = await capturePage();
-            client.send({
-                type: 'capture-version',
-                name: `Version ${versions.length + 1}`,
-                url: window.location.href,
-                screenshot
-            });
-            setTab('versions');
-        }
-        catch (e) {
-            setCapturing(false);
-            setMessages((prev) => [...prev, { role: 'system', content: `Screenshot failed: ${e}` }]);
-        }
-    }, [client, versions.length]);
-    const handleCommand = (action) => {
-        switch (action) {
-            case 'select':
-                startPicking();
-                break;
-            case 'audit':
-                runPageAudit();
-                break;
-            case 'capture':
-                captureVersion();
-                break;
-            case 'draw':
-                setTab('draw');
-                break;
-        }
-    };
-    // ---- Draw ----
+        const onKey = (event) => {
+            if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+                event.preventDefault();
+                setCommandOpen((open) => !open);
+            }
+            if (event.key === 'Escape') {
+                setCommandOpen(false);
+                if (drawing)
+                    setDrawing(false);
+            }
+        };
+        document.addEventListener('keydown', onKey);
+        return () => document.removeEventListener('keydown', onKey);
+    }, [drawing]);
     useEffect(() => {
         if (!drawing)
             return;
@@ -222,94 +188,150 @@ export const DesignIDEPanel = ({ designSystem, client, port }) => {
             return;
         canvas.width = window.innerWidth;
         canvas.height = window.innerHeight;
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-            ctx.lineWidth = 3;
-            ctx.lineCap = 'round';
-            ctx.lineJoin = 'round';
+        const context = canvas.getContext('2d');
+        if (context) {
+            context.lineWidth = 3;
+            context.lineCap = 'round';
+            context.lineJoin = 'round';
         }
-        const onKey = (e) => {
-            if (e.key === 'Escape')
-                setDrawing(false);
-        };
-        document.addEventListener('keydown', onKey);
-        return () => document.removeEventListener('keydown', onKey);
     }, [drawing]);
+    const startPicking = useCallback(() => {
+        setPicking(true);
+        setIsOpen(false);
+        picker.start(({ element, selector }) => {
+            const audit = evaluator.auditElement(element, selector);
+            setSelectedSelector(selector);
+            setSelectedTag(element.tagName.toLowerCase());
+            setElementAudit(audit);
+            setPicking(false);
+            setIsOpen(true);
+            setTab('inspect');
+        }, () => { setPicking(false); setIsOpen(true); });
+    }, [picker, evaluator]);
+    const runPageAudit = useCallback(() => {
+        const result = evaluator.evaluateViewport();
+        setPageAudit(result);
+        client.send({ type: 'audit-report', url: window.location.href, result });
+        setTab('inspect');
+    }, [client, evaluator]);
+    const sendChat = useCallback(() => {
+        const content = input.trim();
+        if (!content || streaming)
+            return;
+        setMessages((current) => [...current, { id: `local-${Date.now()}`, role: 'user', content, timestamp: Date.now(), status: 'complete' }]);
+        setInput('');
+        setStreaming(true);
+        client.send({
+            type: 'agent-message',
+            content,
+            context: includeContext ? { url: window.location.href, selectedElement: selectedSelector ?? undefined, audit: elementAudit, pageAudit } : undefined
+        });
+    }, [client, elementAudit, includeContext, input, pageAudit, selectedSelector, streaming]);
+    const captureVersion = useCallback(async () => {
+        setCapturing(true);
+        try {
+            const screenshot = await capturePage();
+            client.send({
+                type: 'capture-version',
+                name: captureName.trim() || `Iteration ${versions.length + 1}`,
+                note: captureNote.trim() || undefined,
+                url: window.location.href,
+                screenshot,
+                audit: pageAudit ? { health: pageAudit.health, tokenCoverage: pageAudit.tokenCoverage } : undefined
+            });
+            setTab('versions');
+        }
+        catch (error) {
+            setCapturing(false);
+            setMessages((current) => [...current, { id: `capture-error-${Date.now()}`, role: 'system', content: `Capture failed: ${error}`, timestamp: Date.now(), status: 'error' }]);
+        }
+    }, [captureName, captureNote, client, pageAudit, versions.length]);
     const finishDrawing = useCallback(async (sendToAgent) => {
         const canvas = canvasRef.current;
         if (!canvas)
             return;
         setSendingDrawing(true);
         try {
-            const composite = await compositeWithAnnotations(canvas);
-            client.send({
-                type: 'drawing-snapshot',
-                screenshot: composite,
-                note: drawNote || undefined,
-                sendToAgent,
-                url: window.location.href
-            });
+            const screenshot = await compositeWithAnnotations(canvas);
+            client.send({ type: 'drawing-snapshot', screenshot, note: drawNote || undefined, sendToAgent, url: window.location.href });
             if (sendToAgent) {
-                setMessages((prev) => [
-                    ...prev,
-                    { role: 'user', content: `[annotated screenshot] ${drawNote || 'Implement the annotated changes.'}` }
-                ]);
                 setStreaming(true);
-                setTab('chat');
+                setTab('agent');
             }
         }
-        catch (e) {
+        catch (error) {
             setSendingDrawing(false);
-            setMessages((prev) => [...prev, { role: 'system', content: `Annotation capture failed: ${e}` }]);
+            setMessages((current) => [...current, { id: `drawing-error-${Date.now()}`, role: 'system', content: `Annotation failed: ${error}`, timestamp: Date.now(), status: 'error' }]);
         }
         setDrawing(false);
+        setIsOpen(true);
         setDrawNote('');
     }, [client, drawNote]);
-    // ---- Helpers ----
-    const renderViolations = (violations) => (_jsxs("div", { children: [violations.length === 0 && (_jsxs("div", { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--dide-oklch-ok)' }, children: [_jsx(CheckCircle, { size: 16 }), " Clean. No violations."] })), violations.map((v, i) => (_jsxs("div", { className: "dide-card dide-violation", "data-severity": v.severity, children: [_jsxs("div", { className: "dide-violation-kind", style: { display: 'flex', alignItems: 'center', gap: 6 }, children: [v.severity === 'error' && _jsx(AlertCircle, { size: 12 }), v.severity === 'warning' && _jsx(AlertTriangle, { size: 12 }), v.severity === 'info' && _jsx(Info, { size: 12 }), _jsxs("span", { children: [v.type, " \u00B7 ", v.severity] })] }), _jsx("div", { style: { marginTop: 4 }, children: v.message }), v.suggestion && _jsx("div", { className: "dide-violation-suggestion", children: v.suggestion })] }, i)))] }));
-    const compareVersions = compare.map((id) => versions.find((v) => v.id === id)).filter(Boolean);
-    // ---- Draw Mode ----
+    const updateToken = (name, value) => {
+        const token = designSystem.tokens[name];
+        if (!token)
+            return;
+        setDesignSystem((current) => ({ ...current, tokens: { ...current.tokens, [name]: { ...token, value } } }));
+        document.documentElement.style.setProperty(tokenCssName(name), value);
+        client.send({ type: 'token-update', name, value });
+    };
+    const commands = useMemo(() => [
+        { name: 'Select an element', detail: 'Inspect DOM context and design-system fit', icon: MousePointer2, action: startPicking },
+        { name: 'Audit the page', detail: 'Run token, spacing, typography, and motion checks', icon: Zap, action: runPageAudit },
+        { name: 'Capture an iteration', detail: 'Save screenshot, audit scores, and source snapshot', icon: Camera, action: captureVersion },
+        { name: 'Annotate the canvas', detail: 'Draw feedback directly over the running app', icon: Pencil, action: () => { setDrawing(true); setIsOpen(false); } },
+        { name: 'Open the Design Board', detail: 'Browse first-class references and component sources', icon: LayoutGrid, action: () => setTab('board') },
+        { name: 'Edit design tokens', detail: 'Preview and persist project constraints', icon: Palette, action: () => setTab('tokens') },
+        { name: 'Talk to the coding agent', detail: 'Send the current visual context to the configured agent', icon: MessageSquare, action: () => setTab('agent') }
+    ], [captureVersion, runPageAudit, startPicking]);
+    const visibleCommands = commands.filter((command) => `${command.name} ${command.detail}`.toLowerCase().includes(commandQuery.toLowerCase()));
+    const compareVersions = compare.map((id) => versions.find((version) => version.id === id)).filter(Boolean);
+    const recommendedLibraries = selectedTag ? getComponentLibrariesFor(selectedTag === 'a' ? 'button' : selectedTag) : [];
+    const tokenCategories = ['all', ...new Set(Object.values(designSystem.tokens).map((token) => token.category))];
+    const visibleTokens = Object.values(designSystem.tokens).filter((token) => tokenCategory === 'all' || token.category === tokenCategory);
+    const normalizedBoardQuery = boardQuery.toLowerCase();
+    const visibleFixtures = DESIGN_FIXTURES.filter((fixture) => {
+        const matchesFilter = fixtureFilter === 'all' || (fixtureFilter === 'favorites' ? favorites.includes(fixture.id) : fixture.kind === fixtureFilter);
+        return matchesFilter && `${fixture.title} ${fixture.tags.join(' ')} ${fixture.use}`.toLowerCase().includes(normalizedBoardQuery);
+    });
+    const visibleLibraries = COMPONENT_LIBRARIES.filter((library) => `${library.name} ${library.description} ${library.bestFor.join(' ')}`.toLowerCase().includes(normalizedBoardQuery)).slice(0, 14);
+    const renderViolations = (violations) => (_jsxs("div", { children: [violations.length === 0 && _jsxs("div", { className: "dide-card", children: [_jsx(CheckCircle, { size: 13 }), " Clean. No violations in this pass."] }), violations.map((violation, index) => (_jsxs("div", { className: "dide-card dide-violation", "data-severity": violation.severity, children: [_jsxs("div", { className: "dide-violation-kind", children: [violation.severity === 'error' ? _jsx(AlertCircle, { size: 11 }) : violation.severity === 'warning' ? _jsx(AlertTriangle, { size: 11 }) : _jsx(Info, { size: 11 }), violation.type, " \u00B7 ", violation.severity] }), _jsx("div", { children: violation.message }), violation.suggestion && _jsx("div", { className: "dide-violation-suggestion", children: violation.suggestion })] }, `${violation.type}-${index}`)))] }));
     if (drawing) {
-        return (_jsxs("div", { "data-design-ide": "draw", children: [_jsx("canvas", { ref: canvasRef, "data-design-ide": "canvas", style: { position: 'fixed', inset: 0, zIndex: 2147483643, cursor: 'crosshair', touchAction: 'none' }, onPointerDown: (e) => {
-                        const ctx = canvasRef.current?.getContext('2d');
-                        if (!ctx)
+        return (_jsxs("div", { "data-design-ide": "draw", children: [_jsx("canvas", { ref: canvasRef, "data-design-ide": "canvas", style: { position: 'fixed', inset: 0, zIndex: 2147483643, cursor: 'crosshair', touchAction: 'none' }, onPointerDown: (event) => {
+                        const context = canvasRef.current?.getContext('2d');
+                        if (!context)
                             return;
                         strokingRef.current = true;
-                        ctx.strokeStyle = drawColor;
-                        ctx.beginPath();
-                        ctx.moveTo(e.clientX, e.clientY);
-                    }, onPointerMove: (e) => {
+                        context.strokeStyle = drawColor;
+                        context.beginPath();
+                        context.moveTo(event.clientX, event.clientY);
+                    }, onPointerMove: (event) => {
                         if (!strokingRef.current)
                             return;
-                        const ctx = canvasRef.current?.getContext('2d');
-                        if (!ctx)
+                        const context = canvasRef.current?.getContext('2d');
+                        if (!context)
                             return;
-                        ctx.lineTo(e.clientX, e.clientY);
-                        ctx.stroke();
-                    }, onPointerUp: () => (strokingRef.current = false) }), _jsxs("div", { className: "dide-draw-toolbar", "data-design-ide": "draw-toolbar", children: [DRAW_COLORS.map((c) => (_jsx("button", { className: "dide-swatch", "data-selected": drawColor === c, style: { background: c }, onClick: () => setDrawColor(c), title: `Color: ${c}` }, c))), _jsx("input", { className: "dide-input", style: { width: 220, flex: 'none' }, value: drawNote, onChange: (e) => setDrawNote(e.target.value), placeholder: "What should change?" }), _jsxs("button", { className: "dide-btn", disabled: sendingDrawing, onClick: () => finishDrawing(true), children: [sendingDrawing && _jsx(Loader, { size: 14 }), sendingDrawing ? 'Sending...' : 'Send to agent'] }), _jsx("button", { className: "dide-btn-ghost", onClick: () => finishDrawing(false), children: "Save" }), _jsx("button", { className: "dide-btn-ghost", onClick: () => setDrawing(false), children: _jsx(X, { size: 14 }) })] })] }));
+                        context.lineTo(event.clientX, event.clientY);
+                        context.stroke();
+                    }, onPointerUp: () => { strokingRef.current = false; } }), _jsxs("div", { className: "dide-draw-toolbar", "data-design-ide": "draw-toolbar", children: [DRAW_COLORS.map((color) => _jsx("button", { className: "dide-swatch", "data-selected": drawColor === color, style: { background: color }, onClick: () => setDrawColor(color), "aria-label": `Draw with ${color}` }, color)), _jsx("input", { className: "dide-input", value: drawNote, onChange: (event) => setDrawNote(event.target.value), placeholder: "Describe the intended change" }), _jsxs("button", { className: "dide-btn", disabled: sendingDrawing, onClick: () => finishDrawing(true), children: [sendingDrawing ? _jsx(Loader2, { size: 13 }) : _jsx(Send, { size: 13 }), " Send"] }), _jsx("button", { className: "dide-btn-ghost", onClick: () => finishDrawing(false), children: "Save" }), _jsx("button", { className: "dide-btn-ghost", onClick: () => { setDrawing(false); setIsOpen(true); }, "aria-label": "Cancel annotation", children: _jsx(X, { size: 13 }) })] })] }));
     }
     if (picking)
         return null;
     if (!isOpen) {
-        return (_jsx("button", { "data-design-ide": "handle", className: "dide-handle", onClick: () => setIsOpen(true), title: "Open Design IDE", children: "\u25D0 DESIGN" }));
+        return _jsx("button", { "data-design-ide": "handle", className: "dide-handle", onClick: () => setIsOpen(true), title: "Open Design IDE", children: "DESIGN / IDE" });
     }
-    return (_jsxs("div", { "data-design-ide": "root", className: "dide-rail", children: [_jsxs("div", { className: "dide-header", children: [_jsxs("span", { className: "dide-wordmark", children: ["\u25D0 Design IDE ", _jsx("small", { children: designSystem.name })] }), _jsxs("span", { className: "dide-status", children: [_jsxs("span", { children: [_jsx(Dot, { ok: connection === 'open' }), connection === 'open' ? 'live' : connection] }), _jsxs("span", { children: [_jsx(Dot, { ok: agentAvailable }), "agent"] }), _jsx("button", { className: "dide-iconbtn", onClick: () => setIsOpen(false), title: "Collapse", children: _jsx(ChevronRight, { size: 16 }) })] })] }), _jsx("div", { className: "dide-tabs", children: [
-                    ['home', 'Home', Home],
-                    ['audit', 'Audit', Zap],
-                    ['chat', 'Chat', MessageSquare],
-                    ['versions', 'Versions', Package],
-                    ['draw', 'Draw', Pencil]
-                ].map(([t, label, IconComponent]) => (_jsxs("button", { className: "dide-tab", "data-active": tab === t, onClick: () => setTab(t), children: [_jsx(IconComponent, { size: 13 }), label] }, t))) }), _jsxs("div", { className: "dide-body", children: [tab === 'home' && (_jsxs("div", { children: [_jsx("div", { className: "dide-label", style: { marginBottom: 12 }, children: "Quick Actions" }), _jsx("div", { className: "dide-commands", children: COMMANDS.map((cmd) => (_jsxs("button", { className: "dide-cmd", onClick: () => handleCommand(cmd.action), style: { background: 'transparent', border: 'none', padding: 0 }, children: [_jsx("div", { className: "dide-cmd-icon", children: _jsx(Icon, { icon: cmd.icon, size: 16 }) }), _jsxs("div", { className: "dide-cmd-text", children: [_jsx("div", { className: "dide-cmd-name", children: cmd.name }), _jsx("div", { className: "dide-cmd-desc", children: cmd.desc })] })] }, cmd.id))) })] })), tab === 'audit' && (_jsxs("div", { children: [_jsxs("div", { style: { display: 'flex', gap: 8, marginBottom: 16 }, children: [_jsxs("button", { className: "dide-btn", style: { flex: 1 }, onClick: startPicking, children: [_jsx(Search, { size: 13 }), " Select element"] }), _jsxs("button", { className: "dide-btn-secondary", style: { flex: 1 }, onClick: runPageAudit, children: [_jsx(Zap, { size: 13 }), " Audit page"] })] }), elementAudit && (_jsxs("div", { style: { marginBottom: 24 }, children: [_jsx("div", { className: "dide-label", children: "Selected Element" }), _jsx("div", { className: "dide-mono", style: { fontSize: 11, color: 'var(--dide-oklch-accent)', marginBottom: 8, wordBreak: 'break-all' }, children: selectedSelector }), _jsx("div", { className: "dide-scores", children: _jsxs("div", { children: [_jsx("div", { className: "dide-score-value", style: {
-                                                        color: elementAudit.score >= 80
-                                                            ? 'var(--dide-oklch-ok)'
-                                                            : elementAudit.score >= 50
-                                                                ? 'var(--dide-oklch-warn)'
-                                                                : 'var(--dide-oklch-error)'
-                                                    }, children: elementAudit.score }), _jsx("div", { className: "dide-score-label", children: "/ 100" })] }) }), renderViolations(elementAudit.violations)] })), pageAudit && (_jsxs("div", { children: [_jsx("div", { className: "dide-label", children: "Page Audit Results" }), _jsxs("div", { className: "dide-scores", children: [_jsxs("div", { children: [_jsx("div", { className: "dide-score-value", children: pageAudit.health }), _jsx("div", { className: "dide-score-label", children: "health" })] }), _jsxs("div", { children: [_jsxs("div", { className: "dide-score-value", children: [pageAudit.tokenCoverage, "%"] }), _jsx("div", { className: "dide-score-label", children: "token coverage" })] })] }), pageAudit.insights.map((ins, i) => (_jsxs("div", { className: "dide-muted", style: { fontSize: 12, marginBottom: 4 }, children: ["\u00B7 ", ins] }, i))), _jsx("div", { style: { marginTop: 12 }, children: renderViolations(pageAudit.violations.slice(0, 8)) })] })), !elementAudit && !pageAudit && (_jsxs("div", { className: "dide-empty", children: ["Select an element or run an audit", _jsx("br", {}), "to see design-system findings."] }))] })), tab === 'chat' && (_jsxs("div", { style: { display: 'flex', flexDirection: 'column', height: '100%' }, children: [_jsxs("div", { style: { flex: 1, overflowY: 'auto', marginBottom: 8 }, children: [messages.length === 0 && (_jsx("div", { className: "dide-empty", children: agentAvailable
-                                            ? 'Ask the agent to improve your UI. Selected element context is sent automatically.'
-                                            : 'Claude Code CLI not detected on daemon host.' })), messages.map((m, i) => (_jsx("div", { className: "dide-msg", "data-role": m.role, children: m.content }, i))), streaming && _jsx("div", { className: "dide-thinking", children: "agent is working" }), _jsx("div", { ref: chatEndRef })] }), _jsxs("label", { className: "dide-checkbox", children: [_jsx("input", { type: "checkbox", checked: includeContext, onChange: (e) => setIncludeContext(e.target.checked) }), "include element + audit context"] }), _jsxs("div", { style: { display: 'flex', gap: 8 }, children: [_jsx("input", { className: "dide-input", value: input, onChange: (e) => setInput(e.target.value), onKeyDown: (e) => e.key === 'Enter' && sendChat(), placeholder: agentAvailable ? 'Use semantic spacing tokens…' : 'Agent unavailable', disabled: !agentAvailable }), streaming ? (_jsx("button", { className: "dide-btn-ghost", onClick: () => {
-                                            client.send({ type: 'abort-agent' });
-                                            setStreaming(false);
-                                        }, title: "Stop agent", children: _jsx(X, { size: 14 }) })) : (_jsx("button", { className: "dide-btn", onClick: sendChat, disabled: !agentAvailable, title: "Send message", children: _jsx(Send, { size: 14 }) }))] })] })), tab === 'versions' && (_jsxs("div", { children: [_jsxs("button", { className: "dide-btn", style: { width: '100%', marginBottom: 16 }, onClick: captureVersion, disabled: capturing, children: [_jsx(Package, { size: 13 }), capturing ? 'Capturing…' : 'Capture version'] }), compareVersions.length === 2 && (_jsxs("div", { style: { marginBottom: 16 }, children: [_jsx("div", { className: "dide-label", children: "Side-by-side Comparison" }), _jsx("div", { className: "dide-compare", children: compareVersions.map((v) => (_jsxs("div", { style: { flex: 1, minWidth: 0 }, children: [_jsx("img", { src: `${daemonBase}${v.screenshotPath}` }), _jsxs("div", { className: "dide-faint dide-num", style: { fontSize: 10, marginTop: 3 }, children: [v.name, " \u00B7 ", new Date(v.timestamp).toLocaleTimeString()] })] }, v.id))) })] })), versions.length === 0 && (_jsxs("div", { className: "dide-empty", children: ["No versions captured yet.", _jsx("br", {}), "Capture the current state to compare iterations."] })), [...versions].reverse().map((v) => (_jsxs("div", { className: "dide-version", "data-selected": compare.includes(v.id), onClick: () => setCompare((prev) => (prev.includes(v.id) ? prev.filter((x) => x !== v.id) : [...prev.slice(-1), v.id])), children: [_jsx("img", { src: `${daemonBase}${v.screenshotPath}` }), _jsxs("div", { style: { fontSize: 12, minWidth: 0 }, children: [_jsx("div", { children: v.name }), _jsx("div", { className: "dide-faint dide-num", style: { fontSize: 10.5 }, children: new Date(v.timestamp).toLocaleString() })] })] }, v.id))), versions.length > 0 && (_jsx("div", { className: "dide-faint", style: { fontSize: 10.5, marginTop: 8 }, children: "Click two to compare side by side." }))] })), tab === 'draw' && (_jsxs("div", { children: [_jsxs("button", { className: "dide-btn", style: { width: '100%', marginBottom: 12 }, onClick: () => setDrawing(true), children: [_jsx(Pencil, { size: 13 }), " Start annotating"] }), _jsx("p", { className: "dide-muted", style: { fontSize: 12, lineHeight: 1.6 }, children: "Draw directly on your app. Add a note, then send to Claude \u2014 it reads annotated screenshots and edits your source files." })] }))] })] }));
-};
+    return (_jsxs(_Fragment, { children: [_jsxs("aside", { "data-design-ide": "root", className: "dide-rail", "aria-label": "Design IDE", children: [_jsx("div", { className: "dide-resize", onPointerDown: (event) => {
+                            const startX = event.clientX;
+                            const startWidth = panelWidth;
+                            const onMove = (moveEvent) => setPanelWidth(Math.min(680, Math.max(390, startWidth + startX - moveEvent.clientX)));
+                            const onUp = () => { window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); };
+                            window.addEventListener('pointermove', onMove);
+                            window.addEventListener('pointerup', onUp);
+                        } }), _jsxs("header", { className: "dide-header", children: [_jsxs("div", { className: "dide-brand", children: [_jsx("div", { className: "dide-mark", children: "D/" }), _jsxs("div", { className: "dide-brand-copy", children: [_jsx("div", { className: "dide-wordmark", children: "Design IDE" }), _jsxs("div", { className: "dide-project", children: [projectName, " \u00B7 ", designSystem.name] })] })] }), _jsxs("div", { className: "dide-status-cluster", children: [_jsxs("div", { className: "dide-status-pill", children: [_jsx(Dot, { ok: connection === 'open' }), connection === 'open' ? 'live' : connection] }), _jsxs("div", { className: "dide-status-pill", children: [_jsx(Dot, { ok: agentAvailable }), agentProvider] }), _jsx("button", { className: "dide-iconbtn", onClick: () => setCommandOpen(true), title: "Commands (\u2318K)", children: _jsx(Command, { size: 14 }) }), _jsx("button", { className: "dide-iconbtn", onClick: () => setIsOpen(false), title: "Collapse", children: _jsx(ChevronRight, { size: 15 }) })] })] }), _jsx("nav", { className: "dide-tabs", "aria-label": "Studio sections", children: TAB_ITEMS.map(([value, label, Icon]) => (_jsxs("button", { className: "dide-tab", "data-active": tab === value, onClick: () => setTab(value), children: [_jsx(Icon, { size: 12 }), label] }, value))) }), _jsxs("main", { className: "dide-body", children: [tab === 'overview' && (_jsxs(_Fragment, { children: [_jsxs("section", { className: "dide-section", children: [_jsx("div", { className: "dide-kicker", children: "Live visual development" }), _jsxs("h2", { className: "dide-title", children: ["Shape the interface.", _jsx("br", {}), "Keep the evidence."] }), _jsx("p", { className: "dide-copy", children: "Select the exact DOM, route the right design sources, direct your coding agent, compare iterations, and write durable constraints back into the project." })] }), _jsxs("section", { className: "dide-section", children: [_jsxs("div", { className: "dide-section-head", children: [_jsx("div", { className: "dide-label", children: "Canvas" }), _jsx("div", { className: "dide-viewport-switch", children: [['desktop', Monitor], ['tablet', Tablet], ['mobile', Smartphone]].map(([value, Icon]) => _jsx("button", { "data-active": viewport === value, onClick: () => setViewport(value), title: `${value} preview`, children: _jsx(Icon, { size: 13 }) }, value)) })] }), _jsxs("div", { className: "dide-action-grid", children: [_jsxs("button", { className: "dide-action", onClick: startPicking, children: [_jsx("span", { className: "dide-action-icon", children: _jsx(MousePointer2, { size: 13 }) }), _jsxs("span", { children: [_jsx("strong", { children: "Select DOM" }), _jsx("span", { children: "Attach precise element and audit context." })] })] }), _jsxs("button", { className: "dide-action", onClick: runPageAudit, children: [_jsx("span", { className: "dide-action-icon", children: _jsx(Zap, { size: 13 }) }), _jsxs("span", { children: [_jsx("strong", { children: "Audit page" }), _jsx("span", { children: "Check tokens, rhythm, type, and motion." })] })] }), _jsxs("button", { className: "dide-action", onClick: () => { setDrawing(true); setIsOpen(false); }, children: [_jsx("span", { className: "dide-action-icon", children: _jsx(Pencil, { size: 13 }) }), _jsxs("span", { children: [_jsx("strong", { children: "Draw feedback" }), _jsx("span", { children: "Mark a region directly over the app." })] })] }), _jsxs("button", { className: "dide-action", onClick: captureVersion, children: [_jsx("span", { className: "dide-action-icon", children: _jsx(Camera, { size: 13 }) }), _jsxs("span", { children: [_jsx("strong", { children: "Capture state" }), _jsx("span", { children: "Save visual, audit, and source evidence." })] })] })] })] }), _jsxs("section", { className: "dide-section", children: [_jsxs("div", { className: "dide-section-head", children: [_jsx("div", { className: "dide-label", children: "Current proof" }), _jsx("button", { className: "dide-iconbtn", onClick: () => setTab('versions'), children: _jsx(History, { size: 13 }) })] }), _jsxs("div", { className: "dide-grid-2", children: [_jsxs("div", { className: "dide-metric", children: [_jsx("div", { className: "dide-metric-value", children: pageAudit?.health ?? '—' }), _jsx("div", { className: "dide-metric-label", children: "page health" })] }), _jsxs("div", { className: "dide-metric", children: [_jsx("div", { className: "dide-metric-value", children: versions.length }), _jsx("div", { className: "dide-metric-label", children: "iterations" })] })] })] }), _jsx("section", { className: "dide-section", children: _jsxs("div", { className: "dide-card", "data-tone": "ink", children: [_jsxs("div", { className: "dide-card-row", children: [_jsx("strong", { children: agentAvailable ? `${agentProvider} is ready` : 'Agent needs configuration' }), _jsx("span", { className: "dide-badge", children: connection })] }), _jsx("p", { className: "dide-meta", children: "The agent receives selected DOM, current audit, page URL, and annotated screenshots only when you include that context." }), _jsx("button", { className: "dide-btn-secondary", onClick: () => setTab('agent'), children: "Open agent thread" })] }) })] })), tab === 'inspect' && (_jsxs(_Fragment, { children: [_jsx("section", { className: "dide-section", children: _jsxs("div", { className: "dide-btn-row", children: [_jsxs("button", { className: "dide-btn", onClick: startPicking, children: [_jsx(MousePointer2, { size: 12 }), "Select element"] }), _jsxs("button", { className: "dide-btn-secondary", onClick: runPageAudit, children: [_jsx(Zap, { size: 12 }), "Audit page"] })] }) }), elementAudit && (_jsxs("section", { className: "dide-section", children: [_jsxs("div", { className: "dide-section-head", children: [_jsx("div", { className: "dide-label", children: "Selected DOM" }), _jsx("span", { className: "dide-badge", children: selectedTag })] }), _jsx("div", { className: "dide-selector", children: selectedSelector }), _jsxs("div", { className: "dide-grid-2", children: [_jsxs("div", { className: "dide-metric", children: [_jsx("div", { className: "dide-metric-value", "data-tone": scoreTone(elementAudit.score), children: elementAudit.score }), _jsx("div", { className: "dide-metric-label", children: "element score" })] }), _jsxs("div", { className: "dide-metric", children: [_jsx("div", { className: "dide-metric-value", children: elementAudit.violations.length }), _jsx("div", { className: "dide-metric-label", children: "findings" })] })] }), _jsx("div", { children: renderViolations(elementAudit.violations) })] })), recommendedLibraries.length > 0 && (_jsxs("section", { className: "dide-section", children: [_jsxs("div", { className: "dide-section-head", children: [_jsx("div", { className: "dide-label", children: "Routed sources" }), _jsx("button", { className: "dide-iconbtn", onClick: () => setTab('board'), children: _jsx(ExternalLink, { size: 12 }) })] }), recommendedLibraries.slice(0, 3).map((library) => _jsxs("div", { className: "dide-library-card", children: [_jsxs("div", { className: "dide-library-head", children: [_jsx("span", { className: "dide-library-name", children: library.name }), _jsxs("span", { className: "dide-library-tier", children: ["tier ", library.tier] })] }), _jsx("p", { children: library.description })] }, library.name))] })), pageAudit && (_jsxs("section", { className: "dide-section", children: [_jsx("div", { className: "dide-label", children: "Page system" }), _jsxs("div", { className: "dide-grid-2", children: [_jsxs("div", { className: "dide-metric", children: [_jsx("div", { className: "dide-metric-value", "data-tone": scoreTone(pageAudit.health), children: pageAudit.health }), _jsx("div", { className: "dide-metric-label", children: "health" })] }), _jsxs("div", { className: "dide-metric", children: [_jsxs("div", { className: "dide-metric-value", children: [pageAudit.tokenCoverage, "%"] }), _jsx("div", { className: "dide-metric-label", children: "token coverage" })] })] }), renderViolations(pageAudit.violations.slice(0, 12))] })), !elementAudit && !pageAudit && _jsxs("div", { className: "dide-empty", children: ["Select an element or audit the page.", _jsx("br", {}), "Findings stay attached to the exact visual context."] })] })), tab === 'agent' && (_jsxs("section", { className: "dide-chat", children: [_jsxs("div", { className: "dide-section-head", children: [_jsxs("div", { className: "dide-label", children: ["Persistent thread \u00B7 ", agentProvider] }), messages.length > 0 && _jsx("button", { className: "dide-iconbtn", onClick: () => { if (window.confirm('Clear this Design IDE conversation?'))
+                                                    client.send({ type: 'clear-session' }); }, title: "Clear conversation", children: _jsx(Trash2, { size: 12 }) })] }), _jsxs("div", { className: "dide-chat-log", children: [messages.length === 0 && _jsx("div", { className: "dide-empty", children: agentAvailable ? 'Describe the outcome. The current DOM and audit can travel with your prompt.' : `Start the daemon with --agent codex or --agent claude.` }), messages.map((message) => _jsx("div", { className: "dide-msg", "data-role": message.role, children: message.content }, message.id)), streaming && _jsxs("div", { className: "dide-thinking", children: [agentProvider, " is working"] }), _jsx("div", { ref: chatEndRef })] }), _jsxs("div", { className: "dide-composer", children: [_jsxs("div", { className: "dide-context-line", children: [_jsxs("label", { children: [_jsx("input", { type: "checkbox", checked: includeContext, onChange: (event) => setIncludeContext(event.target.checked) }), " include live visual context"] }), _jsx("span", { children: selectedSelector ? 'DOM selected' : pageAudit ? 'page audit attached' : 'page only' })] }), _jsxs("div", { className: "dide-composer-row", children: [_jsx("textarea", { className: "dide-textarea", value: input, onChange: (event) => setInput(event.target.value), onKeyDown: (event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey))
+                                                            sendChat(); }, placeholder: agentAvailable ? 'Describe the intended visual outcome…' : 'Agent unavailable', disabled: !agentAvailable }), streaming ? _jsx("button", { className: "dide-btn-ghost", onClick: () => { client.send({ type: 'abort-agent' }); setStreaming(false); }, children: _jsx(X, { size: 14 }) }) : _jsx("button", { className: "dide-btn", onClick: sendChat, disabled: !agentAvailable || !input.trim(), children: _jsx(Send, { size: 14 }) })] }), _jsx("div", { className: "dide-meta", children: "\u2318\u21B5 send \u00B7 every response persists under .design-ide" })] })] })), tab === 'versions' && (_jsxs(_Fragment, { children: [_jsxs("section", { className: "dide-section", children: [_jsx("div", { className: "dide-label", children: "Capture iteration" }), _jsxs("div", { className: "dide-grid-2", children: [_jsx("input", { className: "dide-input", value: captureName, onChange: (event) => setCaptureName(event.target.value), placeholder: `Iteration ${versions.length + 1}` }), _jsx("input", { className: "dide-input", value: captureNote, onChange: (event) => setCaptureNote(event.target.value), placeholder: "What changed?" })] }), _jsxs("button", { className: "dide-btn", onClick: captureVersion, disabled: capturing, children: [capturing ? _jsx(Loader2, { size: 12 }) : _jsx(Camera, { size: 12 }), capturing ? 'Capturing…' : 'Capture screenshot + source'] })] }), compareVersions.length === 2 && _jsxs("section", { className: "dide-section", children: [_jsxs("div", { className: "dide-section-head", children: [_jsx("div", { className: "dide-label", children: "Comparison" }), _jsx("button", { className: "dide-iconbtn", onClick: () => setCompare([]), children: _jsx(X, { size: 12 }) })] }), _jsx("div", { className: "dide-compare", children: compareVersions.map((version) => _jsxs("div", { children: [_jsx("img", { src: `${daemonBase}${version.screenshotPath}`, alt: version.name }), _jsx("div", { className: "dide-meta", children: version.name })] }, version.id)) })] }), _jsxs("section", { className: "dide-section", children: [_jsxs("div", { className: "dide-section-head", children: [_jsx("div", { className: "dide-label", children: "Timeline" }), _jsx("span", { className: "dide-meta", children: "choose two to compare" })] }), versions.length === 0 && _jsx("div", { className: "dide-empty", children: "No iterations yet. Capture before a meaningful design change." }), [...versions].reverse().map((version) => (_jsxs("article", { className: "dide-version", "data-selected": compare.includes(version.id), onClick: () => setCompare((current) => current.includes(version.id) ? current.filter((id) => id !== version.id) : [...current.slice(-1), version.id]), children: [_jsx("img", { src: `${daemonBase}${version.screenshotPath}`, alt: "" }), _jsxs("div", { className: "dide-version-main", children: [_jsxs("div", { children: [_jsxs("div", { className: "dide-card-row", children: [_jsx("span", { className: "dide-version-title", children: version.name }), _jsx("span", { className: "dide-badge", "data-status": version.status, children: version.status ?? 'draft' })] }), _jsxs("div", { className: "dide-meta", children: [new Date(version.timestamp).toLocaleString(), " ", version.audit ? `· ${version.audit.health}/100` : ''] }), version.note && _jsx("div", { className: "dide-copy", children: version.note })] }), _jsxs("div", { className: "dide-version-actions", onClick: (event) => event.stopPropagation(), children: [_jsxs("button", { className: "dide-btn-ghost", onClick: () => client.send({ type: 'update-version', id: version.id, status: 'approved' }), children: [_jsx(Check, { size: 10 }), "Approve"] }), _jsxs("button", { className: "dide-btn-ghost", onClick: () => client.send({ type: 'update-version', id: version.id, status: 'rejected' }), children: [_jsx(Ban, { size: 10 }), "Reject"] }), version.workspaceCaptured && _jsxs("button", { className: "dide-btn-ghost", onClick: () => { if (window.confirm(`Restore captured files from ${version.name}? A rescue snapshot will be created first.`))
+                                                                            client.send({ type: 'restore-version', id: version.id, confirm: true }); }, children: [_jsx(RotateCcw, { size: 10 }), "Restore"] }), _jsx("button", { className: "dide-btn-ghost", onClick: () => { if (window.confirm(`Delete ${version.name}?`))
+                                                                            client.send({ type: 'delete-version', id: version.id }); }, children: _jsx(Trash2, { size: 10 }) })] })] })] }, version.id)))] })] })), tab === 'board' && (_jsxs(_Fragment, { children: [_jsxs("section", { className: "dide-section", children: [_jsx("div", { className: "dide-kicker", children: "First-class references" }), _jsx("h2", { className: "dide-title", children: "Design Board" }), _jsx("p", { className: "dide-copy", children: "These references define behavior or quality. They are not a passive bookmark shelf." })] }), _jsxs("div", { className: "dide-search", children: [_jsx(Search, { size: 13 }), _jsx("input", { className: "dide-input", value: boardQuery, onChange: (event) => setBoardQuery(event.target.value), placeholder: "Search fixtures and libraries" })] }), _jsx("div", { className: "dide-filter-row", children: ['all', 'favorites', 'workflow', 'interface', 'typography', 'system'].map((filter) => _jsx("button", { className: "dide-filter", "data-active": fixtureFilter === filter, onClick: () => setFixtureFilter(filter), children: filter }, filter)) }), _jsx("section", { className: "dide-section", children: _jsx("div", { className: "dide-board", children: visibleFixtures.map((fixture) => _jsxs("article", { className: "dide-fixture", "data-kind": fixture.kind, children: [_jsx("button", { className: "dide-star", "data-active": favorites.includes(fixture.id), onClick: () => setFavorites((current) => current.includes(fixture.id) ? current.filter((id) => id !== fixture.id) : [...current, fixture.id]), "aria-label": "Favorite", children: _jsx(Star, { size: 13, fill: favorites.includes(fixture.id) ? 'currentColor' : 'none' }) }), _jsx("div", { className: "dide-kicker", children: fixture.kind }), _jsx("h3", { className: "dide-fixture-title", children: fixture.title }), _jsx("p", { className: "dide-fixture-use", children: fixture.use }), _jsxs("div", { className: "dide-fixture-foot", children: [_jsx("div", { className: "dide-tags", children: fixture.tags.slice(0, 2).map((tag) => _jsx("span", { className: "dide-tag", children: tag }, tag)) }), _jsx("a", { href: fixture.url, target: "_blank", rel: "noreferrer", children: _jsx(ExternalLink, { size: 11 }) })] })] }, fixture.id)) }) }), _jsxs("section", { className: "dide-section", children: [_jsxs("div", { className: "dide-section-head", children: [_jsx("div", { className: "dide-label", children: "Component routes" }), _jsx("span", { className: "dide-meta", children: "one source per family" })] }), visibleLibraries.map((library) => _jsxs("article", { className: "dide-library-card", children: [_jsxs("div", { className: "dide-library-head", children: [_jsx("span", { className: "dide-library-name", children: library.name }), _jsxs("span", { className: "dide-library-tier", children: ["tier ", library.tier] })] }), _jsx("p", { children: library.description }), _jsxs("div", { className: "dide-card-row", children: [_jsx("div", { className: "dide-tags", children: library.bestFor.slice(0, 2).map((use) => _jsx("span", { className: "dide-tag", children: use }, use)) }), _jsx("a", { href: library.url, target: "_blank", rel: "noreferrer", children: _jsx(ExternalLink, { size: 11 }) })] })] }, library.name))] })] })), tab === 'tokens' && (_jsxs(_Fragment, { children: [_jsxs("section", { className: "dide-section", children: [_jsx("div", { className: "dide-kicker", children: "Constraints over context" }), _jsx("h2", { className: "dide-title", children: "Live tokens" }), _jsx("p", { className: "dide-copy", children: "Changes preview as CSS variables and persist to design-ide.config.json for agent-readable writeback." })] }), _jsx("div", { className: "dide-filter-row", children: tokenCategories.map((category) => _jsx("button", { className: "dide-filter", "data-active": tokenCategory === category, onClick: () => setTokenCategory(category), children: category }, category)) }), _jsx("section", { className: "dide-section", children: visibleTokens.map((token) => _jsxs("label", { className: "dide-token", children: [_jsx("span", { className: "dide-token-name", children: token.name }), _jsxs("span", { className: "dide-token-control", children: [token.category === 'color' && /^#[0-9a-f]{6}$/i.test(token.value) && _jsx("input", { type: "color", value: token.value, onChange: (event) => updateToken(token.name, event.target.value) }), _jsx("input", { className: "dide-input", value: token.value, onChange: (event) => updateToken(token.name, event.target.value) })] })] }, token.name)) }), _jsx("section", { className: "dide-section", children: _jsxs("div", { className: "dide-card", "data-tone": "signal", children: [_jsx("strong", { children: "Writeback contract" }), _jsx("p", { className: "dide-copy", children: "The daemon owns persistence. Your coding agent should promote stable values into the project\u2019s real DESIGN.md or token compiler after approval." })] }) })] }))] })] }), commandOpen && (_jsx("div", { className: "dide-command-backdrop", "data-design-ide": "commands", onMouseDown: (event) => { if (event.target === event.currentTarget)
+                    setCommandOpen(false); }, children: _jsxs("div", { className: "dide-command", children: [_jsxs("div", { className: "dide-search", children: [_jsx(Search, { size: 14 }), _jsx("input", { autoFocus: true, className: "dide-input", value: commandQuery, onChange: (event) => setCommandQuery(event.target.value), placeholder: "Run a Design IDE command\u2026" })] }), _jsx("div", { className: "dide-command-list", children: visibleCommands.map((command) => _jsxs("button", { className: "dide-command-item", onClick: () => { command.action(); setCommandOpen(false); setCommandQuery(''); }, children: [_jsx(command.icon, { size: 15 }), _jsxs("span", { children: [_jsx("strong", { children: command.name }), _jsx("span", { children: command.detail })] })] }, command.name)) })] }) }))] }));
+}
 //# sourceMappingURL=DesignIDEPanel.js.map

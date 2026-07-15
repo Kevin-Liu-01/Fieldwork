@@ -3,6 +3,8 @@
 // kept via `--resume <session_id>` so the chat has memory across messages.
 
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import type { AgentAdapter, StreamHandlers } from './agentAdapter.js';
+import { DESIGN_IDE_SYSTEM_PROMPT } from './agentAdapter.js';
 
 export interface ClaudeCodeAdapterOptions {
   /** Working directory the agent operates in (the app's project root). */
@@ -15,20 +17,8 @@ export interface ClaudeCodeAdapterOptions {
   systemPromptAppend?: string;
 }
 
-export interface StreamHandlers {
-  onChunk: (text: string) => void;
-  onDone: (fullText: string, sessionId?: string) => void;
-  onError: (message: string) => void;
-}
-
-const DEFAULT_SYSTEM_APPEND = [
-  'You are embedded in Design IDE, a browser overlay for design-system iteration.',
-  'The user is looking at their running app. Messages may include a selected element,',
-  'audit findings (design token violations), or paths to annotated screenshots.',
-  'When asked to change UI, edit the project source files directly. Keep replies concise.'
-].join(' ');
-
-export class ClaudeCodeAdapter {
+export class ClaudeCodeAdapter implements AgentAdapter {
+  readonly provider = 'claude' as const;
   private sessionId: string | undefined;
   private current: ChildProcess | null = null;
   private readonly binary: string;
@@ -40,7 +30,7 @@ export class ClaudeCodeAdapter {
     this.cwd = opts.cwd;
     this.binary = opts.binary ?? 'claude';
     this.permissionMode = opts.permissionMode ?? 'acceptEdits';
-    this.systemPromptAppend = opts.systemPromptAppend ?? DEFAULT_SYSTEM_APPEND;
+    this.systemPromptAppend = opts.systemPromptAppend ?? DESIGN_IDE_SYSTEM_PROMPT;
   }
 
   /** True if the CLI binary is reachable. */

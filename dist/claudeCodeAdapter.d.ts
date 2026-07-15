@@ -1,3 +1,4 @@
+import type { AgentAdapter, StreamHandlers } from './agentAdapter.js';
 export interface ClaudeCodeAdapterOptions {
     /** Working directory the agent operates in (the app's project root). */
     cwd: string;
@@ -8,12 +9,8 @@ export interface ClaudeCodeAdapterOptions {
     /** Extra system prompt appended to every session. */
     systemPromptAppend?: string;
 }
-export interface StreamHandlers {
-    onChunk: (text: string) => void;
-    onDone: (fullText: string, sessionId?: string) => void;
-    onError: (message: string) => void;
-}
-export declare class ClaudeCodeAdapter {
+export declare class ClaudeCodeAdapter implements AgentAdapter {
+    readonly provider: "claude";
     private sessionId;
     private current;
     private readonly binary;

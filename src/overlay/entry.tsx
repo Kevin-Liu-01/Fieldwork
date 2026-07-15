@@ -6,7 +6,7 @@ import { createRoot } from 'react-dom/client';
 import type { DesignSystemConfig } from '../types.js';
 import { DEFAULT_DAEMON_PORT } from '../protocol.js';
 import { OverlayClient } from './client.js';
-import { IntegratedPanel } from './IntegratedPanel.js';
+import { DesignIDEPanel } from './DesignIDEPanel.js';
 
 declare global {
   interface Window {
@@ -36,7 +36,7 @@ async function boot(): Promise<void> {
   window.__designIde = { client, port };
 
   createRoot(container).render(
-    <IntegratedPanel designSystem={designSystem} client={client} port={port} />
+    <DesignIDEPanel designSystem={designSystem} client={client} port={port} />
   );
   console.log(`[design-ide] overlay mounted (daemon :${port})`);
 }
