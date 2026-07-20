@@ -6,17 +6,25 @@ It is not a website builder and not a chat sidebar. The running application rema
 
 ## What ships
 
-- **Live canvas:** docked studio with desktop, tablet, and mobile preview constraints.
+- **Live website chassis:** four bounded frosted-metal perimeter rails and SVG-backed navbar, utility, sidebar, conversation, and dock bays form one continuous cutout frame around the uncompressed running app; the sidebar overlays the canvas on desktop and becomes a full attached surface on mobile.
+- **Version navigation rail:** hover or focus the left-edge tick rail to preview visual iterations, click to select without restoring source, and open Evidence, Compare, or Revise directly; the rail becomes horizontal on mobile.
+- **Connected tool trapezoid:** color/tokens, chat, DOM selection, screenshot capture, drawing, audit, and the full command surface share one attached trapezoid instead of floating as separate controls.
+- **Conversation artifact tray:** a narrow collapsed capsule sits above the wider trapezoid, expands on demand, and keeps each message's brief, page/DOM, audit, drawing, response, and visual receipts directly beneath that message.
 - **Vision Constructor:** a persistent objective, audience, product tension, forbidden-cliché list, fixture set, and acceptance criteria that can be locked before implementation.
 - **DOM inspector:** select the exact rendered element, generate a stable selector, audit its computed styles, and route relevant component sources.
 - **Page audit:** design-token, color, spacing, typography, radius, shadow, and motion findings with health and coverage metrics.
 - **Configured coding agent:** Codex by default, with Claude Code as an alternative; visual context is opt-in per message.
-- **Persistent thread:** conversation history survives reloads under `.design-ide/session.json`.
+- **Persistent thread:** conversation history and message-level artifact receipts survive reloads under `.design-ide/session.json`.
 - **Annotations:** draw directly over the application, attach a precise instruction, save it, or send it to the agent.
 - **Iteration history:** capture screenshot, source, audit, DOM, drawing, brief, and thread receipts; compare, revise, approve/reject, promote, delete, or restore.
 - **Design Board:** first-class evaluation fixtures plus a routed component-library shelf.
 - **Live tokens:** preview project tokens as CSS variables and persist changes to `design-ide.config.json`.
 - **Command surface:** Command/Ctrl+K routes every major action.
+- **Reversible workspace:** Command/Ctrl+Z and redo shortcuts restore IDE changes, while Draw mode keeps independent stroke history and focused text fields retain native editing undo.
+
+The overlay uses ABC Monument Grotesk as its primary interface family when
+installed, with Monument-family and system grotesk fallbacks. Technical receipts
+remain mono.
 
 ## Quick start
 

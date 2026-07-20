@@ -8,7 +8,7 @@ Design IDE is a local development harness around a running web application. It o
 
 ```mermaid
 flowchart LR
-  APP["Running application"] --> OVERLAY["Injected Design IDE studio"]
+  APP["Running application"] --> OVERLAY["Injected Design IDE frame"]
   OVERLAY --> DOM["DOM picker and evaluator"]
   OVERLAY --> MEDIA["Screenshot and annotation capture"]
   OVERLAY <--> WS["Typed WebSocket protocol"]
@@ -25,18 +25,27 @@ flowchart LR
 
 `src/overlay/DesignIDEPanel.tsx` is the single product entry point. It owns:
 
-- dock/collapse/resizing and viewport constraints;
+- edge-attached metal frame state, a toggleable/resizable overlay instrument bay joined to the top and bottom rails without changing host document width, one connected lower tool trapezoid, and viewport constraints;
+- selected-version state and actions for a keyboard-complete edge navigation rail;
+- an independently toggleable conversation tray above the trapezoid with message-level artifact receipts;
+- compact projection of the last prompt/result and latest visual receipt around the live website;
 - persistent Vision Constructor brief;
 - DOM selection through `ElementPicker`;
 - element/page audit presentation;
 - persistent agent thread projection;
-- annotation canvas and screenshot composition;
+- live SVG annotations, a canvas export surface, reversible stroke history, and screenshot composition;
 - iteration history and comparison controls;
 - Design Board fixtures and component-source routes;
 - token preview/writeback controls;
-- command routing and keyboard behavior.
+- animated context-view routing, workspace undo/redo checkpoints, command routing, and keyboard behavior.
+
+Workspace undo/redo is an in-memory browser concern. Checkpoints restore local view state and send the existing typed persistence messages when a reversible value also owns durable daemon state, such as brief fields, token values, or version approval status. Drawing strokes use an independent canvas history while Draw is active, so undo never conflates a mark with a workspace navigation change. Focused text controls retain the browser's native editing history.
 
 The overlay is marked with `data-design-ide` and all capture/audit code must exclude those nodes. It is bundled as a single browser IIFE by esbuild.
+
+The frame presentation is split into `src/overlay/frame/` modules. `FrameChassis.tsx` renders four narrow perimeter rails plus bounded local SVG material bays for navigation, utility controls, the sidebar, conversation, and dock. It deliberately renders no viewport-sized SVG or mask layer: browser verification showed those surfaces could invalidate the host compositor during disclosure transitions. `frameGeometry.ts` retains tested normalized reference states, while the active chassis uses stable local coordinates and CSS sizing. `VersionRail.tsx` owns only rail focus, preview, and pin behavior; version selection and actions return to `DesignIDEPanel`. Motion remains local to rail layout/presence and other bounded content surfaces.
+
+The desktop instrument bay is deliberately an overlay: `html.dide-docked` keeps a zero right margin, while the perimeter rails and overlapping same-material bays form the visible website perimeter and connect directly to the bay. This prevents the instrumentation layer from changing application breakpoints. The seven primary actions share one bottom bay; the recent-message tray rests as a narrower collapsed capsule and expands vertically on request while remaining narrower than the toolbar. Both the tray and bay participate in workspace undo/redo, and hiding the bay recenters the lower surfaces without changing host document width. At compact widths the center title bay retracts before it can collide; on mobile the context bay becomes a connected overlay between the horizontal version track and attached trapezoid.
 
 ### Local daemon
 
@@ -45,7 +54,7 @@ The overlay is marked with `data-design-ide` and all capture/audit code must exc
 - serving the overlay and design-system configuration;
 - WebSocket coordination;
 - coding-agent process execution;
-- persisted conversation history;
+- persisted conversation history and per-message artifact receipts;
 - screenshots, drawings, version metadata, and source snapshots;
 - token configuration writeback;
 - evidence-linked approval status and explicit promote/restore/delete requests.
@@ -83,7 +92,7 @@ token-update → token-updated
 drawing-snapshot → drawing-saved (+ optional agent stream)
 ```
 
-Conversation and version messages have durable IDs and timestamps. Version records can include audit health, token coverage, decision status, and whether a workspace snapshot exists.
+Conversation and version messages have durable IDs and timestamps. Conversation messages can include typed artifact receipts for the brief, page or selected DOM, audit, drawing, agent response, error, and linked visual evidence. Version records can include audit health, token coverage, decision status, and whether a workspace snapshot exists.
 
 ## Iteration model
 
@@ -145,7 +154,7 @@ Before release:
 2. `npm test`
 3. `npm run build`
 4. Run the example application.
-5. Exercise Studio, Inspect, Agent readiness, History, Board, Tokens, commands, docking, and responsive states in a graphical browser.
+5. Exercise the frame, tool dock, context views, Inspect, agent readiness, Evidence, Sources, Colors, commands, collapse/resizing, and responsive states in a graphical browser.
 6. Confirm the browser console contains no application errors.
 
 ## Extension points

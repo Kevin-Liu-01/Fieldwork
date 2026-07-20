@@ -5,7 +5,12 @@ Audited against the Design IDE specification captured in Kevin’s agent-OS whit
 | Whiteboard requirement | Status | Shipped contract |
 | --- | --- | --- |
 | Attach to localhost without replacing the app | Complete | Vite injection and a development-only manual script keep the running app as the canvas. |
-| Preserve the agent thread | Complete | `.design-ide/session.json` survives reloads and projects the full local transcript. |
+| Preserve the agent thread | Complete | `.design-ide/session.json` survives reloads and persists typed brief, page/DOM, audit, drawing, response, error, and visual receipts with the message that produced them. |
+| Frame the live website with prompt/result context | Complete | A continuous frosted-metal chassis joins the top rail, toggleable cutout right instrument bay, thin lower rail, message/artifact tray, and tool trapezoid without compressing the host page. |
+| Keep high-frequency controls at the canvas edge | Complete | One connected trapezoid rises from the lower rail and encapsulates Colors, Chat, DOM, Capture, Draw, Audit, and More without a seven-color navigation stack. |
+| Keep chats and their artifacts above the controls | Complete | The independently toggleable tray projects recent messages with artifact receipts directly below each message; Full thread reveals the durable transcript. |
+| Let the context rail disappear cleanly | Complete | The sidebar is independently toggleable, participates in workspace undo/redo, and reconnects/recenters the remaining frame surfaces without changing host width. |
+| Make workspace changes reversible | Complete | Command/Ctrl+Z and redo shortcuts restore navigation, settings, brief, token, filtering, capture, and status checkpoints; annotation strokes have independent history. |
 | Preserve every meaningful UI state | Complete | Screenshot plus conservative source-tree snapshot per version. |
 | Select exact DOM or visual region | Complete | DOM picker, stable selector, element audit, and screenshot annotation canvas. |
 | Direct color, spacing, motion, and token controls | Complete for the harness | Live categorized tokens include color, space, radius, and motion; selected-element property actions create scoped agent instructions. |
@@ -28,7 +33,7 @@ Audited against the Design IDE specification captured in Kevin’s agent-OS whit
 - Loopback-only daemon binding and origin enforcement prevent arbitrary websites from invoking local agents or restore/delete operations.
 - Project-root verification prevents a Vite app from silently attaching to another project’s daemon on the same port.
 - PNG type/size validation limits malformed or oversized evidence input.
-- Native modal semantics, keyboard-resizable studio, ARIA tabs/states, visible focus, reduced motion, and minimum target sizing make the harness keyboard-complete.
+- Native modal semantics, a keyboard-resizable context rail, pressed navigation states, labeled dock controls, visible focus, reduced motion, minimum target sizing, and workspace undo/redo make the harness keyboard-complete.
 - Evidence receipts make the system debuggable: an iteration now states which brief, DOM scope, drawing state, and thread length produced it.
 
 ## Next release gates

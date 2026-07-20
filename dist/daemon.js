@@ -256,8 +256,8 @@ export async function startDaemon(options = {}) {
         for (const socket of webSockets.clients)
             send(socket, message);
     };
-    const addMessage = (role, content, status = 'complete') => {
-        const message = { id: `m${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, role, content, timestamp: Date.now(), status };
+    const addMessage = (role, content, status = 'complete', artifacts) => {
+        const message = { id: `m${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, role, content, timestamp: Date.now(), status, artifacts };
         messages.push(message);
         persistMessages();
         return message;
@@ -298,7 +298,18 @@ export async function startDaemon(options = {}) {
             }
             switch (message.type) {
                 case 'agent-message': {
-                    addMessage('user', message.content);
+                    const artifacts = [];
+                    if (brief.objective || brief.direction || brief.acceptanceCriteria.length)
+                        artifacts.push({ kind: 'brief', label: `brief · ${brief.status}`, detail: brief.objective || undefined });
+                    if (message.context?.selectedElement)
+                        artifacts.push({ kind: 'dom', label: 'selected DOM', detail: message.context.selectedElement });
+                    else if (message.context?.url)
+                        artifacts.push({ kind: 'page', label: 'live page', detail: message.context.url });
+                    if (message.context?.audit || message.context?.pageAudit)
+                        artifacts.push({ kind: 'audit', label: message.context.pageAudit ? `audit · ${message.context.pageAudit.health}/100` : `element audit · ${message.context.audit?.score}/100` });
+                    if (message.context?.drawingPath)
+                        artifacts.push({ kind: 'drawing', label: 'annotation', path: message.context.drawingPath });
+                    addMessage('user', message.content, 'complete', artifacts);
                     if (!agent || !agentAvailable) {
                         const detail = `${agentProvider === 'none' ? 'No agent configured' : `${agentProvider} CLI not found`}. Start with --agent claude|codex.`;
                         addMessage('system', detail, 'error');
@@ -312,7 +323,7 @@ export async function startDaemon(options = {}) {
                             broadcast({ type: 'agent-chunk', content: text });
                         },
                         onDone: (content, sessionId) => {
-                            addMessage('assistant', content || assistant);
+                            addMessage('assistant', content || assistant, 'complete', [{ kind: 'response', label: `${agentProvider} response`, detail: sessionId }]);
                             broadcast({ type: 'agent-done', content: content || assistant, sessionId });
                         },
                         onError: (error) => {
@@ -486,7 +497,18 @@ export async function startDaemon(options = {}) {
         });
     });
     console.log(`[design-ide] daemon on http://127.0.0.1:${port} (project: ${projectRoot}, agent: ${agentAvailable ? agentProvider : 'unavailable'})`);
-    return { port, close: () => { agent?.abort(); webSockets.close(); server.close(); } };
+    return {
+        port,
+        close: async () => {
+            agent?.abort();
+            for (const client of webSockets.clients)
+                client.terminate();
+            await Promise.all([
+                new Promise((resolveClose) => webSockets.close(() => resolveClose())),
+                new Promise((resolveClose) => server.close(() => resolveClose()))
+            ]);
+        }
+    };
 }
 export async function daemonHealth(port) {
     try {

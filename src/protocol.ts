@@ -40,12 +40,20 @@ export interface VersionRecord {
   };
 }
 
+export interface ConversationArtifact {
+  kind: 'page' | 'dom' | 'audit' | 'drawing' | 'brief' | 'response' | 'error';
+  label: string;
+  detail?: string;
+  path?: string;
+}
+
 export interface ConversationMessage {
   id: string;
   role: 'user' | 'assistant' | 'system';
   content: string;
   timestamp: number;
   status?: 'streaming' | 'complete' | 'error';
+  artifacts?: ConversationArtifact[];
 }
 
 // ---- Client -> Server ----

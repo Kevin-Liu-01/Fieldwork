@@ -37,8 +37,8 @@ describe('daemon', () => {
   let daemon: Daemon | undefined;
   let root: string | undefined;
 
-  afterEach(() => {
-    daemon?.close();
+  afterEach(async () => {
+    await daemon?.close();
     if (root) rmSync(root, { recursive: true, force: true });
     daemon = undefined;
     root = undefined;
@@ -86,7 +86,9 @@ describe('daemon', () => {
     const port = await availablePort();
     daemon = await startDaemon({ port, projectRoot: root, agentProvider: 'none' });
     const socket = new WebSocket(`ws://127.0.0.1:${port}/ws`, { origin: 'http://127.0.0.1:5173' });
+    const initialBrief = nextMessage(socket, 'brief');
     await new Promise<void>((resolve, reject) => { socket.once('open', resolve); socket.once('error', reject); });
+    await initialBrief;
 
     const partialBriefResponse = nextMessage(socket, 'brief');
     socket.send(JSON.stringify({ type: 'brief-update', brief: { objective: 'Partial but valid brief' } }));
@@ -122,6 +124,43 @@ describe('daemon', () => {
     const contract = readFileSync(join(root, 'DESIGN.md'), 'utf8');
     expect(contract).toContain('Preserve brief A');
     expect(contract).not.toContain('New brief B');
+  });
+
+  it('persists visual-context artifacts with conversation messages', async () => {
+    root = mkdtempSync(join(tmpdir(), 'design-ide-artifacts-'));
+    const port = await availablePort();
+    daemon = await startDaemon({ port, projectRoot: root, agentProvider: 'none' });
+    const socket = new WebSocket(`ws://127.0.0.1:${port}/ws`, { origin: 'http://127.0.0.1:5173' });
+    await new Promise<void>((resolve, reject) => { socket.once('open', resolve); socket.once('error', reject); });
+
+    const errorResponse = nextMessage(socket, 'agent-error');
+    socket.send(JSON.stringify({
+      type: 'agent-message',
+      content: 'Use the selected hero as evidence.',
+      context: {
+        url: 'http://127.0.0.1:5173',
+        selectedElement: 'main > .hero',
+        pageAudit: { health: 82, tokenCoverage: 91, violations: [] },
+        drawingPath: '/files/drawings/hero.png'
+      }
+    }));
+    await errorResponse;
+    socket.close();
+
+    const restoredSocket = new WebSocket(`ws://127.0.0.1:${port}/ws`, { origin: 'http://127.0.0.1:5173' });
+    const restoredSession = nextMessage(restoredSocket, 'session');
+    await new Promise<void>((resolve, reject) => { restoredSocket.once('open', resolve); restoredSocket.once('error', reject); });
+    const session = await restoredSession;
+    restoredSocket.close();
+
+    expect(session.messages[0]).toMatchObject({
+      role: 'user',
+      artifacts: [
+        { kind: 'dom', label: 'selected DOM', detail: 'main > .hero' },
+        { kind: 'audit', label: 'audit · 82/100' },
+        { kind: 'drawing', label: 'annotation', path: '/files/drawings/hero.png' }
+      ]
+    });
   });
 
   it('snapshots a project into its local state directory without recursing', () => {

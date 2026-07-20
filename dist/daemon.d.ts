@@ -15,7 +15,7 @@ export interface DaemonOptions {
 }
 export interface Daemon {
     port: number;
-    close: () => void;
+    close: () => Promise<void>;
 }
 export declare function copyWorkspace(from: string, to: string): void;
 export declare function startDaemon(options?: DaemonOptions): Promise<Daemon>;

@@ -1,0 +1,14 @@
+import React from 'react';
+import type { VersionRecord } from '../../protocol.js';
+interface VersionRailProps {
+    versions: VersionRecord[];
+    selectedId?: string;
+    daemonBase: string;
+    onSelect: (version: VersionRecord) => void;
+    onOpenEvidence: (version: VersionRecord) => void;
+    onCompare: (version: VersionRecord) => void;
+    onRevise: (version: VersionRecord) => void;
+}
+export declare function VersionRail({ versions, selectedId, daemonBase, onSelect, onOpenEvidence, onCompare, onRevise }: VersionRailProps): React.JSX.Element;
+export {};
+//# sourceMappingURL=VersionRail.d.ts.map
