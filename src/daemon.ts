@@ -1,4 +1,4 @@
-// Local Design IDE daemon: serves the injected studio, persists sessions and
+// Local Fieldwork daemon: serves the injected studio, persists sessions and
 // evidence, and delegates implementation work to a configured coding agent.
 
 import { createRequire } from 'node:module';
@@ -9,9 +9,16 @@ import { serve, type ServerType } from '@hono/node-server';
 import { Hono } from 'hono';
 import { WebSocketServer, type WebSocket } from 'ws';
 
-import type { AgentAdapter, AgentProvider } from './agentAdapter.js';
+import type {
+  AgentAdapter,
+  AgentEffort,
+  AgentProvider,
+  AgentRuntimeConfig,
+  SupportedAgentProvider
+} from './agentAdapter.js';
 import { ClaudeCodeAdapter } from './claudeCodeAdapter.js';
 import { CodexAdapter } from './codexAdapter.js';
+import { formatCapabilitiesForAgent, getFieldworkCapabilities } from './fieldworkCapabilities.js';
 import {
   DEFAULT_DAEMON_PORT,
   type ClientMessage,
@@ -41,7 +48,7 @@ export interface Daemon {
   close: () => Promise<void>;
 }
 
-const DEFAULT_DESIGN_SYSTEM: DesignSystemConfig = {
+export const DEFAULT_DESIGN_SYSTEM: DesignSystemConfig = {
   name: 'Project system',
   version: '1.0.0',
   tokens: {
@@ -67,7 +74,7 @@ const DEFAULT_DESIGN_SYSTEM: DesignSystemConfig = {
   }
 };
 
-const SNAPSHOT_EXCLUDES = new Set(['.git', '.design-ide', 'node_modules', 'dist', '.next', 'coverage', '.turbo']);
+const SNAPSHOT_EXCLUDES = new Set(['.git', '.fieldwork', '.design-ide', 'node_modules', 'dist', '.next', 'coverage', '.turbo']);
 
 function packageRoot(): string {
   let directory = dirname(fileURLToPath(import.meta.url));
@@ -80,12 +87,14 @@ function packageRoot(): string {
 
 function loadDesignSystem(projectRoot: string, explicit?: DesignSystemConfig): DesignSystemConfig {
   if (explicit) return structuredClone(explicit);
-  const configPath = join(projectRoot, 'design-ide.config.json');
+  const canonicalPath = join(projectRoot, 'fieldwork.config.json');
+  const legacyPath = join(projectRoot, 'design-ide.config.json');
+  const configPath = existsSync(canonicalPath) ? canonicalPath : legacyPath;
   if (existsSync(configPath)) {
     try {
       return JSON.parse(readFileSync(configPath, 'utf8')) as DesignSystemConfig;
     } catch (error) {
-      console.warn(`[design-ide] Failed to parse ${configPath}:`, error);
+      console.warn(`[fieldwork] Failed to parse ${configPath}:`, error);
     }
   }
   return structuredClone(DEFAULT_DESIGN_SYSTEM);
@@ -116,22 +125,33 @@ async function getOverlayBundle(): Promise<string> {
   throw new Error('Overlay bundle not found. Run npm run build.');
 }
 
-function createAgent(options: DaemonOptions, projectRoot: string): AgentAdapter | null {
-  const provider = options.agentProvider ?? 'codex';
-  if (provider === 'none') return null;
-  if (provider === 'claude') {
-    return new ClaudeCodeAdapter({
+const AGENT_CATALOG: Record<SupportedAgentProvider, Pick<AgentRuntimeConfig, 'label' | 'models' | 'efforts'>> = {
+  codex: {
+    label: 'Codex',
+    models: ['default', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.5', 'gpt-5.4'],
+    efforts: ['low', 'medium', 'high', 'xhigh', 'max']
+  },
+  claude: {
+    label: 'Claude Code',
+    models: ['default', 'fable', 'opus', 'sonnet', 'haiku'],
+    efforts: ['low', 'medium', 'high', 'xhigh', 'max']
+  }
+};
+
+function createAgents(options: DaemonOptions, projectRoot: string): Record<SupportedAgentProvider, AgentAdapter> {
+  return {
+    claude: new ClaudeCodeAdapter({
       cwd: projectRoot,
       binary: options.claudeBinary,
       permissionMode: options.skipPermissions ? 'acceptEdits' : (options.permissionMode ?? 'acceptEdits')
-    });
-  }
-  return new CodexAdapter({
-    cwd: projectRoot,
-    binary: options.codexBinary,
-    model: options.codexModel,
-    sandbox: options.skipPermissions ? 'danger-full-access' : 'workspace-write'
-  });
+    }),
+    codex: new CodexAdapter({
+      cwd: projectRoot,
+      binary: options.codexBinary,
+      model: options.codexModel,
+      sandbox: options.skipPermissions ? 'danger-full-access' : 'workspace-write'
+    })
+  };
 }
 
 const MAX_SCREENSHOT_BYTES = 20 * 1024 * 1024;
@@ -170,14 +190,17 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
     const normalized = normalizeOrigin(origin);
     return normalized !== null && allowedOrigins.has(normalized);
   };
-  const stateDir = join(projectRoot, '.design-ide');
+  const stateDir = join(projectRoot, '.fieldwork');
+  const legacyStateDir = join(projectRoot, '.design-ide');
+  if (!existsSync(stateDir) && existsSync(legacyStateDir)) cpSync(legacyStateDir, stateDir, { recursive: true });
   const versionsDir = join(stateDir, 'versions');
   const drawingsDir = join(stateDir, 'drawings');
   const workspaceDir = join(stateDir, 'workspaces');
-  const designSystemPath = join(projectRoot, 'design-ide.config.json');
+  const designSystemPath = join(projectRoot, 'fieldwork.config.json');
   const versionsIndexPath = join(stateDir, 'versions.json');
   const sessionPath = join(stateDir, 'session.json');
   const briefPath = join(stateDir, 'brief.json');
+  const agentsPath = join(stateDir, 'agents.json');
   mkdirSync(versionsDir, { recursive: true });
   mkdirSync(drawingsDir, { recursive: true });
   mkdirSync(workspaceDir, { recursive: true });
@@ -194,6 +217,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
     forbidden: '',
     acceptanceCriteria: [],
     fixtureIds: [],
+    capabilityIds: [],
     status: 'draft',
     updatedAt: Date.now()
   };
@@ -204,6 +228,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
   } catch {
     // Corrupt local state should not prevent the studio from starting.
   }
+  brief = { ...brief, fixtureIds: brief.fixtureIds ?? [], capabilityIds: brief.capabilityIds ?? [] };
   const persistVersions = () => writeFileSync(versionsIndexPath, JSON.stringify(versions, null, 2));
   const persistMessages = () => writeFileSync(sessionPath, JSON.stringify(messages, null, 2));
   const persistBrief = () => writeFileSync(briefPath, `${JSON.stringify(brief, null, 2)}\n`);
@@ -211,19 +236,62 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
   const promoteDesignContract = (version: VersionRecord) => {
     const approvedBrief = version.evidence?.brief ?? brief;
     const designPath = join(projectRoot, 'DESIGN.md');
-    const start = '<!-- design-ide:approved start -->';
-    const end = '<!-- design-ide:approved end -->';
+    const start = '<!-- fieldwork:approved start -->';
+    const end = '<!-- fieldwork:approved end -->';
+    const legacyStart = '<!-- design-ide:approved start -->';
+    const legacyEnd = '<!-- design-ide:approved end -->';
     const tokenRows = Object.values(designSystem.tokens).map((token) => `| \`${token.name}\` | \`${token.value}\` | ${token.category} |`).join('\n');
-    const block = `${start}\n## Approved Design IDE contract\n\nApproved from **${version.name}** on ${new Date().toISOString()}.\n\n### Brief\n\n- Objective: ${approvedBrief.objective || 'Unspecified'}\n- Audience: ${approvedBrief.audience || 'Unspecified'}\n- Direction: ${approvedBrief.direction || 'Unspecified'}\n- Product tension: ${approvedBrief.tension || 'Unspecified'}\n- Forbidden clichés: ${approvedBrief.forbidden || 'None recorded'}\n\n### Acceptance criteria\n\n${approvedBrief.acceptanceCriteria.map((criterion) => `- ${criterion}`).join('\n') || '- None recorded'}\n\n### Tokens\n\n| Token | Value | Category |\n| --- | --- | --- |\n${tokenRows}\n\n### Evidence\n\n- Version: \`${version.id}\`\n- Brief: \`${approvedBrief.id}\`\n- Page: ${version.url}\n- DOM: ${version.evidence?.selectedElement ?? 'whole page'}\n- Thread messages: ${version.evidence?.messageCount ?? messages.length}\n${end}`;
+    const capabilityRows = getFieldworkCapabilities(approvedBrief.capabilityIds ?? [])
+      .map((capability) => `- ${capability.name} — \`${capability.invocation}\``)
+      .join('\n');
+    const block = `${start}\n## Approved Fieldwork contract\n\nApproved from **${version.name}** on ${new Date().toISOString()}.\n\n### Brief\n\n- Objective: ${approvedBrief.objective || 'Unspecified'}\n- Audience: ${approvedBrief.audience || 'Unspecified'}\n- Direction: ${approvedBrief.direction || 'Unspecified'}\n- Product tension: ${approvedBrief.tension || 'Unspecified'}\n- Forbidden clichés: ${approvedBrief.forbidden || 'None recorded'}\n\n### Acceptance criteria\n\n${approvedBrief.acceptanceCriteria.map((criterion) => `- ${criterion}`).join('\n') || '- None recorded'}\n\n### Capability loadout\n\n${capabilityRows || '- None selected'}\n\n### Tokens\n\n| Token | Value | Category |\n| --- | --- | --- |\n${tokenRows}\n\n### Evidence\n\n- Version: \`${version.id}\`\n- Brief: \`${approvedBrief.id}\`\n- Page: ${version.url}\n- DOM: ${version.evidence?.selectedElement ?? 'whole page'}\n- Thread messages: ${version.evidence?.messageCount ?? messages.length}\n${end}`;
     const current = existsSync(designPath) ? readFileSync(designPath, 'utf8') : '# Design\n';
     const pattern = new RegExp(`${start}[\\s\\S]*?${end}`);
-    const next = pattern.test(current) ? current.replace(pattern, block) : `${current.trimEnd()}\n\n${block}\n`;
+    const legacyPattern = new RegExp(`${legacyStart}[\\s\\S]*?${legacyEnd}`);
+    const next = pattern.test(current)
+      ? current.replace(pattern, block)
+      : legacyPattern.test(current)
+        ? current.replace(legacyPattern, block)
+        : `${current.trimEnd()}\n\n${block}\n`;
     writeFileSync(designPath, next);
   };
 
-  const agent = createAgent(options, projectRoot);
-  const agentProvider: AgentProvider = agent?.provider ?? 'none';
-  const agentAvailable = agent?.isAvailable() ?? false;
+  const agentAdapters = createAgents(options, projectRoot);
+  const availability: Record<SupportedAgentProvider, boolean> = {
+    codex: agentAdapters.codex.isAvailable(),
+    claude: agentAdapters.claude.isAvailable()
+  };
+  const configuredProvider = options.agentProvider ?? (availability.codex ? 'codex' : availability.claude ? 'claude' : 'none');
+  let agentSelections: Record<SupportedAgentProvider, { active: boolean; model?: string; effort?: AgentEffort }> = {
+    codex: { active: configuredProvider === 'codex', model: options.codexModel ?? 'default', effort: 'high' },
+    claude: { active: configuredProvider === 'claude', model: 'default', effort: 'high' }
+  };
+  if (existsSync(agentsPath) && options.agentProvider === undefined) {
+    try {
+      const saved = JSON.parse(readFileSync(agentsPath, 'utf8')) as Partial<typeof agentSelections>;
+      for (const provider of ['codex', 'claude'] as const) {
+        const candidate = saved[provider];
+        if (!candidate || typeof candidate.active !== 'boolean') continue;
+        agentSelections[provider] = {
+          active: candidate.active,
+          model: typeof candidate.model === 'string' ? candidate.model : 'default',
+          effort: AGENT_CATALOG[provider].efforts.includes(candidate.effort as AgentEffort) ? candidate.effort : 'high'
+        };
+      }
+    } catch {
+      // Invalid local agent settings fall back to detected defaults.
+    }
+  }
+  const persistAgentSelections = () => writeFileSync(agentsPath, `${JSON.stringify(agentSelections, null, 2)}\n`);
+  const runtimeAgents = (): AgentRuntimeConfig[] => (['codex', 'claude'] as const).map((provider) => ({
+    provider,
+    ...AGENT_CATALOG[provider],
+    ...agentSelections[provider],
+    available: availability[provider],
+    busy: agentAdapters[provider].busy
+  }));
+  const activeProvider = (): AgentProvider => runtimeAgents().find((agent) => agent.active)?.provider ?? 'none';
+  const hasAvailableAgent = () => runtimeAgents().some((agent) => agent.active && agent.available);
   let overlayBundle: string | null = null;
   let lastAudit: { health: number; tokenCoverage: number } | undefined;
 
@@ -248,7 +316,16 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
   app.get('/api/design-system', (context) => context.json(designSystem));
   app.get('/api/versions', (context) => context.json(versions));
   app.get('/api/health', (context) =>
-    context.json({ ok: true, agentAvailable, agentProvider, projectRoot, projectName, allowedOrigins: [...allowedOrigins], skipPermissions: options.skipPermissions ?? false })
+    context.json({
+      ok: true,
+      agentAvailable: hasAvailableAgent(),
+      agentProvider: activeProvider(),
+      agents: runtimeAgents(),
+      projectRoot,
+      projectName,
+      allowedOrigins: [...allowedOrigins],
+      skipPermissions: options.skipPermissions ?? false
+    })
   );
   app.get('/files/versions/:name', (context) => {
     const name = context.req.param('name');
@@ -278,11 +355,82 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
     for (const socket of webSockets.clients) send(socket, message);
   };
 
-  const addMessage = (role: ConversationMessage['role'], content: string, status: ConversationMessage['status'] = 'complete', artifacts?: ConversationMessage['artifacts']) => {
-    const message: ConversationMessage = { id: `m${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, role, content, timestamp: Date.now(), status, artifacts };
+  const addMessage = (
+    role: ConversationMessage['role'],
+    content: string,
+    status: ConversationMessage['status'] = 'complete',
+    artifacts?: ConversationMessage['artifacts'],
+    details: Partial<Pick<ConversationMessage, 'id' | 'provider' | 'model' | 'effort'>> = {}
+  ) => {
+    const message: ConversationMessage = {
+      id: details.id ?? `m${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      role,
+      content,
+      timestamp: Date.now(),
+      status,
+      artifacts,
+      provider: details.provider,
+      model: details.model,
+      effort: details.effort
+    };
     messages.push(message);
     persistMessages();
     return message;
+  };
+
+  const broadcastAgentState = () => broadcast({ type: 'agents-configured', agents: runtimeAgents() });
+
+  const dispatchToAgents = (
+    requestedProviders: SupportedAgentProvider[] | undefined,
+    prompt: string,
+    responseDetail?: string
+  ): number => {
+    const requested = requestedProviders?.length
+      ? [...new Set(requestedProviders)]
+      : runtimeAgents().filter((agent) => agent.active).map((agent) => agent.provider);
+    let launched = 0;
+    for (const provider of requested) {
+      const config = runtimeAgents().find((agent) => agent.provider === provider);
+      if (!config?.active) continue;
+      if (!config.available) {
+        const detail = `${config.label} CLI is not available on this machine.`;
+        addMessage('system', detail, 'error', [{ kind: 'error', label: `${config.label} unavailable` }], { provider });
+        broadcast({ type: 'agent-error', provider, message: detail });
+        continue;
+      }
+      const responseId = `agent-${provider}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      let assistant = '';
+      launched += 1;
+      agentAdapters[provider].send(prompt, {
+        onChunk: (text) => {
+          assistant += text;
+          broadcast({ type: 'agent-chunk', provider, messageId: responseId, content: text });
+        },
+        onDone: (content, sessionId) => {
+          const finalContent = content || assistant;
+          addMessage('assistant', finalContent, 'complete', [{ kind: 'response', label: `${config.label} response`, detail: responseDetail ?? sessionId }], {
+            id: responseId,
+            provider,
+            model: config.model,
+            effort: config.effort
+          });
+          broadcast({ type: 'agent-done', provider, messageId: responseId, content: finalContent, sessionId });
+          broadcastAgentState();
+        },
+        onError: (error) => {
+          addMessage('system', error, 'error', [{ kind: 'error', label: `${config.label} error` }], {
+            id: responseId,
+            provider,
+            model: config.model,
+            effort: config.effort
+          });
+          broadcast({ type: 'agent-error', provider, messageId: responseId, message: error });
+          broadcastAgentState();
+        }
+      }, { model: config.model, effort: config.effort });
+    }
+    if (launched > 0) broadcastAgentState();
+    return launched;
   };
 
   const buildPrompt = (message: Extract<ClientMessage, { type: 'agent-message' }>): string => {
@@ -301,11 +449,20 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
     if (brief.objective || brief.direction || brief.acceptanceCriteria.length) {
       context.push(`Design brief (${brief.status}):\nObjective: ${brief.objective || 'unspecified'}\nAudience: ${brief.audience || 'unspecified'}\nDirection: ${brief.direction || 'unspecified'}\nProduct tension: ${brief.tension || 'unspecified'}\nForbidden clichés: ${brief.forbidden || 'none recorded'}\nAcceptance criteria:\n${brief.acceptanceCriteria.map((criterion) => `- ${criterion}`).join('\n') || '- none recorded'}`);
     }
-    return context.length ? `<design-ide-context>\n${context.join('\n\n')}\n</design-ide-context>\n\n${message.content}` : message.content;
+    const capabilityContext = formatCapabilitiesForAgent(brief.capabilityIds ?? []);
+    if (capabilityContext) context.push(`Selected Fieldwork capabilities:\n${capabilityContext}`);
+    return context.length ? `<fieldwork-context>\n${context.join('\n\n')}\n</fieldwork-context>\n\n${message.content}` : message.content;
   };
 
   webSockets.on('connection', (socket) => {
-    send(socket, { type: 'hello', agentAvailable, agentProvider, projectRoot, projectName });
+    send(socket, {
+      type: 'hello',
+      agentAvailable: hasAvailableAgent(),
+      agentProvider: activeProvider(),
+      agents: runtimeAgents(),
+      projectRoot,
+      projectName
+    });
     send(socket, { type: 'versions', versions });
     send(socket, { type: 'session', messages });
     send(socket, { type: 'brief', brief });
@@ -327,36 +484,40 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
           if (message.context?.audit || message.context?.pageAudit) artifacts.push({ kind: 'audit', label: message.context.pageAudit ? `audit · ${message.context.pageAudit.health}/100` : `element audit · ${message.context.audit?.score}/100` });
           if (message.context?.drawingPath) artifacts.push({ kind: 'drawing', label: 'annotation', path: message.context.drawingPath });
           addMessage('user', message.content, 'complete', artifacts);
-          if (!agent || !agentAvailable) {
-            const detail = `${agentProvider === 'none' ? 'No agent configured' : `${agentProvider} CLI not found`}. Start with --agent claude|codex.`;
+          const launched = dispatchToAgents(message.providers, buildPrompt(message));
+          if (launched === 0 && !runtimeAgents().some((agent) => agent.active)) {
+            const detail = 'No local agent is active. Enable Codex or Claude Code in the Fieldwork dock.';
             addMessage('system', detail, 'error');
             send(socket, { type: 'agent-error', message: detail });
-            return;
           }
-          let assistant = '';
-          agent.send(buildPrompt(message), {
-            onChunk: (text) => {
-              assistant += text;
-              broadcast({ type: 'agent-chunk', content: text });
-            },
-            onDone: (content, sessionId) => {
-              addMessage('assistant', content || assistant, 'complete', [{ kind: 'response', label: `${agentProvider} response`, detail: sessionId }]);
-              broadcast({ type: 'agent-done', content: content || assistant, sessionId });
-            },
-            onError: (error) => {
-              addMessage('system', error, 'error');
-              broadcast({ type: 'agent-error', message: error });
-            }
-          });
           break;
         }
-        case 'abort-agent':
-          agent?.abort();
+        case 'abort-agent': {
+          const targets = message.provider ? [message.provider] : (['codex', 'claude'] as const);
+          for (const provider of targets) agentAdapters[provider].abort();
+          broadcastAgentState();
           break;
+        }
+        case 'configure-agents': {
+          for (const incoming of message.agents) {
+            if (incoming.provider !== 'codex' && incoming.provider !== 'claude') continue;
+            const catalog = AGENT_CATALOG[incoming.provider];
+            agentSelections[incoming.provider] = {
+              active: Boolean(incoming.active),
+              model: typeof incoming.model === 'string' && incoming.model.length <= 120 ? incoming.model : 'default',
+              effort: catalog.efforts.includes(incoming.effort as AgentEffort) ? incoming.effort : 'high'
+            };
+          }
+          persistAgentSelections();
+          broadcastAgentState();
+          break;
+        }
         case 'clear-session':
+          for (const adapter of Object.values(agentAdapters)) adapter.reset();
           messages = [];
           persistMessages();
           broadcast({ type: 'session-cleared' });
+          broadcastAgentState();
           break;
         case 'token-update': {
           const token = designSystem.tokens[message.name];
@@ -380,7 +541,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
             copyWorkspace(projectRoot, join(workspaceDir, id));
             workspaceCaptured = true;
           } catch (error) {
-            console.warn('[design-ide] workspace snapshot failed:', error);
+            console.warn('[fieldwork] workspace snapshot failed:', error);
           }
           const version: VersionRecord = {
             id,
@@ -458,17 +619,8 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
           send(socket, { type: 'drawing-saved', path });
           if (message.sendToAgent) {
             const content = message.note || 'Implement the changes indicated by the annotations.';
-            addMessage('user', `[annotated screenshot] ${content}`);
-            if (agent && agentAvailable) {
-              agent.send(`<design-ide-context>\nPage: ${message.url ?? 'unknown'}\nAnnotated screenshot: ${join(drawingsDir, fileName)}\n</design-ide-context>\n\n${content}`, {
-                onChunk: (text) => broadcast({ type: 'agent-chunk', content: text }),
-                onDone: (content, sessionId) => {
-                  addMessage('assistant', content);
-                  broadcast({ type: 'agent-done', content, sessionId });
-                },
-                onError: (error) => broadcast({ type: 'agent-error', message: error })
-              });
-            }
+            addMessage('user', `[annotated screenshot] ${content}`, 'complete', [{ kind: 'drawing', label: 'annotation', path }]);
+            dispatchToAgents(undefined, `<fieldwork-context>\nPage: ${message.url ?? 'unknown'}\nAnnotated screenshot: ${join(drawingsDir, fileName)}\n</fieldwork-context>\n\n${content}`, 'annotated page');
           }
           break;
         }
@@ -492,6 +644,9 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
             fixtureIds: Array.isArray(incoming.fixtureIds)
               ? incoming.fixtureIds.filter((id): id is string => typeof id === 'string').map((id) => id.slice(0, 500)).slice(0, 50)
               : [],
+            capabilityIds: Array.isArray(incoming.capabilityIds)
+              ? incoming.capabilityIds.filter((id): id is string => typeof id === 'string').map((id) => id.slice(0, 500)).slice(0, 50)
+              : [],
             status: incoming.status === 'locked' ? 'locked' : 'draft',
             updatedAt: Date.now()
           };
@@ -506,11 +661,12 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
     });
   });
 
-  console.log(`[design-ide] daemon on http://127.0.0.1:${port} (project: ${projectRoot}, agent: ${agentAvailable ? agentProvider : 'unavailable'})`);
+  const enabledAgents = runtimeAgents().filter((agent) => agent.active && agent.available).map((agent) => agent.label).join(', ') || 'none';
+  console.log(`[fieldwork] daemon on http://127.0.0.1:${port} (project: ${projectRoot}, agents: ${enabledAgents})`);
   return {
     port,
     close: async () => {
-      agent?.abort();
+      for (const adapter of Object.values(agentAdapters)) adapter.abort();
       for (const client of webSockets.clients) client.terminate();
       await Promise.all([
         new Promise<void>((resolveClose) => webSockets.close(() => resolveClose())),
@@ -523,7 +679,12 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
 export interface DaemonHealth {
   ok: boolean;
   projectRoot: string;
+  projectName: string;
   allowedOrigins: string[];
+  agentAvailable: boolean;
+  agentProvider: AgentProvider;
+  agents: AgentRuntimeConfig[];
+  skipPermissions: boolean;
 }
 
 export async function daemonHealth(port: number): Promise<DaemonHealth | null> {

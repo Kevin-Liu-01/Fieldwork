@@ -1,6 +1,10 @@
 node_modules/
 examples/*/node_modules/
 examples/*/dist/
+examples/*/.next/
+.fieldwork/
+examples/*/.fieldwork/
+# Legacy state directories remain ignored during the Fieldwork migration.
 .design-ide/
 examples/*/.design-ide/
 coverage/

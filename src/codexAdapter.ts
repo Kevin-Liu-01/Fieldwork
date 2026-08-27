@@ -1,6 +1,6 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import type { AgentAdapter, StreamHandlers } from './agentAdapter.js';
-import { DESIGN_IDE_SYSTEM_PROMPT } from './agentAdapter.js';
+import type { AgentAdapter, AgentRunOptions, StreamHandlers } from './agentAdapter.js';
+import { FIELDWORK_SYSTEM_PROMPT } from './agentAdapter.js';
 
 export interface CodexAdapterOptions {
   cwd: string;
@@ -25,12 +25,12 @@ export class CodexAdapter implements AgentAdapter {
     this.binary = options.binary ?? 'codex';
     this.model = options.model;
     this.sandbox = options.sandbox ?? 'workspace-write';
-    this.systemPromptAppend = options.systemPromptAppend ?? DESIGN_IDE_SYSTEM_PROMPT;
+    this.systemPromptAppend = options.systemPromptAppend ?? FIELDWORK_SYSTEM_PROMPT;
   }
 
   isAvailable(): boolean {
     try {
-      return spawnSync(this.binary, ['--version'], { timeout: 10_000, encoding: 'utf8' }).status === 0;
+      return spawnSync(this.binary, ['--version'], { cwd: this.cwd, timeout: 10_000, encoding: 'utf8' }).status === 0;
     } catch {
       return false;
     }
@@ -45,16 +45,26 @@ export class CodexAdapter implements AgentAdapter {
     this.current = null;
   }
 
-  send(prompt: string, handlers: StreamHandlers): void {
+  reset(): void {
+    this.abort();
+    this.threadId = undefined;
+  }
+
+  send(prompt: string, handlers: StreamHandlers, options: AgentRunOptions = {}): void {
     if (this.current) {
       handlers.onError('Agent is still working on the previous message.');
       return;
     }
 
     const fullPrompt = `${this.systemPromptAppend}\n\n${prompt}`;
+    const model = options.model && options.model !== 'default' ? options.model : this.model;
+    const runOptions = [
+      ...(model ? ['-m', model] : []),
+      ...(options.effort ? ['-c', `model_reasoning_effort="${options.effort}"`] : [])
+    ];
     const args = this.threadId
-      ? ['exec', 'resume', '--json', this.threadId, fullPrompt]
-      : ['exec', '--json', '-C', this.cwd, '-s', this.sandbox, ...(this.model ? ['-m', this.model] : []), fullPrompt];
+      ? ['exec', 'resume', '--json', ...runOptions, this.threadId, fullPrompt]
+      : ['exec', '--json', '-C', this.cwd, '-s', this.sandbox, ...runOptions, fullPrompt];
     const child = spawn(this.binary, args, { cwd: this.cwd, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env } });
     this.current = child;
 

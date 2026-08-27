@@ -1,14 +1,14 @@
 import type { Plugin } from 'vite';
 import type { DesignSystemConfig } from './types.js';
 import type { AgentProvider } from './agentAdapter.js';
-export interface DesignIDEPluginOptions {
+export interface FieldworkPluginOptions {
     /** Daemon port. Defaults to 9876. */
     port?: number;
-    /** Design system config; falls back to design-ide.config.json in project root. */
+    /** Design system config; falls back to fieldwork.config.json in project root. */
     designSystem?: DesignSystemConfig;
     /** Claude CLI binary. Defaults to `claude`. */
     claudeBinary?: string;
-    /** Coding agent used for implementation. Defaults to `codex`. */
+    /** Initially active coding agent. All supported local CLIs remain selectable in the overlay. */
     agentProvider?: AgentProvider;
     /** Codex CLI binary. Defaults to `codex`. */
     codexBinary?: string;
@@ -22,6 +22,10 @@ export interface DesignIDEPluginOptions {
     enabled?: boolean;
 }
 export declare function viteAllowedOrigins(appPort: number, https?: boolean, resolvedLocalUrls?: string[]): string[];
-export declare function designIDE(options?: DesignIDEPluginOptions): Plugin;
-export default designIDE;
+export declare function fieldwork(options?: FieldworkPluginOptions): Plugin;
+/** @deprecated Use `fieldwork`. */
+export declare const designIDE: typeof fieldwork;
+/** @deprecated Use `FieldworkPluginOptions`. */
+export type DesignIDEPluginOptions = FieldworkPluginOptions;
+export default fieldwork;
 //# sourceMappingURL=vite-plugin.d.ts.map

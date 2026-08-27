@@ -251,7 +251,7 @@ export class DesignSystemEvaluator {
       .filter((element) => {
         if (!(element instanceof HTMLElement)) return false;
         if (element === document.documentElement || element === document.body) return false;
-        if (element.closest('[data-design-ide]')) return false;
+        if (element.closest('[data-fieldwork], [data-design-ide]')) return false;
         const rect = element.getBoundingClientRect();
         return rect.width > 0 && rect.height > 0 && rect.bottom >= 0 && rect.top <= window.innerHeight;
       })
@@ -293,7 +293,7 @@ export class DesignSystemEvaluator {
     const elements = document.querySelectorAll('*');
 
     elements.forEach(el => {
-      if (el instanceof HTMLElement && el !== document.documentElement && el !== document.body && !el.closest('[data-design-ide]')) {
+      if (el instanceof HTMLElement && el !== document.documentElement && el !== document.body && !el.closest('[data-fieldwork], [data-design-ide]')) {
         const color = window.getComputedStyle(el).color;
         const bg = window.getComputedStyle(el).backgroundColor;
         if (color && color !== 'rgb(0, 0, 0)') colors.push(color);

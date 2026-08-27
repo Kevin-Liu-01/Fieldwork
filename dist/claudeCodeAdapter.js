@@ -2,7 +2,7 @@
 // in headless mode (`-p --output-format stream-json`). Session continuity is
 // kept via `--resume <session_id>` so the chat has memory across messages.
 import { spawn, spawnSync } from 'node:child_process';
-import { DESIGN_IDE_SYSTEM_PROMPT } from './agentAdapter.js';
+import { FIELDWORK_SYSTEM_PROMPT } from './agentAdapter.js';
 export class ClaudeCodeAdapter {
     constructor(opts) {
         this.provider = 'claude';
@@ -10,12 +10,12 @@ export class ClaudeCodeAdapter {
         this.cwd = opts.cwd;
         this.binary = opts.binary ?? 'claude';
         this.permissionMode = opts.permissionMode ?? 'acceptEdits';
-        this.systemPromptAppend = opts.systemPromptAppend ?? DESIGN_IDE_SYSTEM_PROMPT;
+        this.systemPromptAppend = opts.systemPromptAppend ?? FIELDWORK_SYSTEM_PROMPT;
     }
     /** True if the CLI binary is reachable. */
     isAvailable() {
         try {
-            const res = spawnSync(this.binary, ['--version'], { timeout: 10000, encoding: 'utf8' });
+            const res = spawnSync(this.binary, ['--version'], { cwd: this.cwd, timeout: 10000, encoding: 'utf8' });
             return res.status === 0;
         }
         catch {
@@ -31,11 +31,15 @@ export class ClaudeCodeAdapter {
             this.current = null;
         }
     }
+    reset() {
+        this.abort();
+        this.sessionId = undefined;
+    }
     /**
      * Send one user message; streams text deltas via handlers.
      * Only one in-flight message at a time.
      */
-    send(prompt, handlers) {
+    send(prompt, handlers, options = {}) {
         if (this.current) {
             handlers.onError('Agent is still working on the previous message.');
             return;
@@ -52,6 +56,10 @@ export class ClaudeCodeAdapter {
             '--append-system-prompt',
             this.systemPromptAppend
         ];
+        if (options.model && options.model !== 'default')
+            args.push('--model', options.model);
+        if (options.effort)
+            args.push('--effort', options.effort);
         if (this.sessionId)
             args.push('--resume', this.sessionId);
         const child = spawn(this.binary, args, {

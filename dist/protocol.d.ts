@@ -1,5 +1,5 @@
 import type { DesignSystemEvaluationResult, UIElementAudit } from './types.js';
-import type { AgentProvider } from './agentAdapter.js';
+import type { AgentEffort, AgentProvider, AgentRuntimeConfig, SupportedAgentProvider } from './agentAdapter.js';
 export declare const DEFAULT_DAEMON_PORT = 9876;
 export interface DesignBrief {
     id: string;
@@ -10,6 +10,7 @@ export interface DesignBrief {
     forbidden: string;
     acceptanceCriteria: string[];
     fixtureIds: string[];
+    capabilityIds: string[];
     status: 'draft' | 'locked';
     updatedAt: number;
 }
@@ -51,10 +52,21 @@ export interface ConversationMessage {
     timestamp: number;
     status?: 'streaming' | 'complete' | 'error';
     artifacts?: ConversationArtifact[];
+    provider?: SupportedAgentProvider;
+    model?: string;
+    effort?: AgentEffort;
+}
+export interface AgentSelection {
+    provider: SupportedAgentProvider;
+    active: boolean;
+    model?: string;
+    effort?: AgentEffort;
 }
 export interface AgentMessageIn {
     type: 'agent-message';
     content: string;
+    /** Agents selected when the message was sent. Defaults to the active daemon configuration. */
+    providers?: SupportedAgentProvider[];
     /** Optional context injected into the prompt (selected element, audit, etc). */
     context?: {
         url?: string;
@@ -104,6 +116,7 @@ export interface AuditReportIn {
 }
 export interface AbortAgentIn {
     type: 'abort-agent';
+    provider?: SupportedAgentProvider;
 }
 export interface TokenUpdateIn {
     type: 'token-update';
@@ -112,6 +125,10 @@ export interface TokenUpdateIn {
 }
 export interface ClearSessionIn {
     type: 'clear-session';
+}
+export interface ConfigureAgentsIn {
+    type: 'configure-agents';
+    agents: AgentSelection[];
 }
 export interface UpdateVersionIn {
     type: 'update-version';
@@ -133,20 +150,30 @@ export interface PromoteVersionIn {
     type: 'promote-version';
     id: string;
 }
-export type ClientMessage = AgentMessageIn | CaptureVersionIn | DrawingSnapshotIn | ListVersionsIn | AuditReportIn | AbortAgentIn | TokenUpdateIn | ClearSessionIn | UpdateVersionIn | DeleteVersionIn | RestoreVersionIn | PromoteVersionIn | BriefUpdateIn;
+export type ClientMessage = AgentMessageIn | CaptureVersionIn | DrawingSnapshotIn | ListVersionsIn | AuditReportIn | AbortAgentIn | ConfigureAgentsIn | TokenUpdateIn | ClearSessionIn | UpdateVersionIn | DeleteVersionIn | RestoreVersionIn | PromoteVersionIn | BriefUpdateIn;
 export interface AgentChunkOut {
     type: 'agent-chunk';
+    provider: SupportedAgentProvider;
+    messageId: string;
     content: string;
 }
 export interface AgentDoneOut {
     type: 'agent-done';
+    provider: SupportedAgentProvider;
+    messageId: string;
     /** Full final response text. */
     content: string;
     sessionId?: string;
 }
 export interface AgentErrorOut {
     type: 'agent-error';
+    provider?: SupportedAgentProvider;
+    messageId?: string;
     message: string;
+}
+export interface AgentsConfiguredOut {
+    type: 'agents-configured';
+    agents: AgentRuntimeConfig[];
 }
 export interface VersionSavedOut {
     type: 'version-saved';
@@ -176,6 +203,7 @@ export interface HelloOut {
     type: 'hello';
     agentAvailable: boolean;
     agentProvider: AgentProvider;
+    agents: AgentRuntimeConfig[];
     projectRoot: string;
     projectName: string;
 }
@@ -195,5 +223,5 @@ export interface BriefOut {
     type: 'brief';
     brief: DesignBrief;
 }
-export type ServerMessage = AgentChunkOut | AgentDoneOut | AgentErrorOut | VersionSavedOut | VersionUpdatedOut | VersionDeletedOut | VersionRestoredOut | VersionsOut | DrawingSavedOut | HelloOut | SessionOut | SessionClearedOut | TokenUpdatedOut | BriefOut;
+export type ServerMessage = AgentChunkOut | AgentDoneOut | AgentErrorOut | AgentsConfiguredOut | VersionSavedOut | VersionUpdatedOut | VersionDeletedOut | VersionRestoredOut | VersionsOut | DrawingSavedOut | HelloOut | SessionOut | SessionClearedOut | TokenUpdatedOut | BriefOut;
 //# sourceMappingURL=protocol.d.ts.map

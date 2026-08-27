@@ -1,0 +1,17 @@
+import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
+import { ClaudeCode, CodexOpenai } from '@thesvg/react';
+import { BrainCircuit, ChevronDown, Power, Settings2 } from 'lucide-react';
+export function AgentBrandIcon({ provider, size = 20 }) {
+    const props = { width: size, height: size, 'aria-hidden': true };
+    return provider === 'codex'
+        ? _jsx(CodexOpenai, { ...props, variant: "mono" })
+        : _jsx(ClaudeCode, { ...props, variant: "color" });
+}
+function settingLabel(value, fallback) {
+    return !value || value === 'default' ? fallback : value;
+}
+export function AgentSwitcher({ agents, onChange }) {
+    const active = agents.filter((agent) => agent.active && agent.available);
+    return (_jsxs("section", { className: "dide-agent-switchboard", "aria-label": "Local coding agents", children: [_jsxs("header", { className: "dide-agent-switchboard-head", children: [_jsxs("div", { children: [_jsx("span", { className: "dide-eyebrow", children: "Local agents" }), _jsx("strong", { children: active.length === 0 ? 'Choose a worker' : active.length === 1 ? active[0].label : `${active.length} agents active` })] }), _jsxs("span", { className: "dide-agent-count", "data-active": active.length > 0, children: [_jsx("i", {}), active.length > 0 ? `${active.length} connected` : 'offline'] })] }), _jsx("div", { className: "dide-agent-list", children: agents.map((agent) => (_jsx("article", { className: "dide-agent-card", "data-active": agent.active, "data-available": agent.available, children: _jsxs("div", { className: "dide-agent-card-main", children: [_jsx("span", { className: "dide-agent-brand", "data-provider": agent.provider, children: _jsx(AgentBrandIcon, { provider: agent.provider, size: 22 }) }), _jsxs("span", { className: "dide-agent-identity", children: [_jsx("strong", { children: agent.label }), _jsx("small", { children: agent.available ? agent.busy ? 'working on this localhost' : 'CLI ready' : 'CLI not installed' })] }), _jsx("button", { type: "button", className: "dide-agent-power", role: "switch", "aria-checked": agent.active, "aria-label": `${agent.active ? 'Deactivate' : 'Activate'} ${agent.label}`, disabled: !agent.available, onClick: () => onChange(agent.provider, { active: !agent.active }), children: _jsx(Power, { size: 13 }) })] }) }, agent.provider))) }), active.map((agent) => (_jsxs("div", { className: "dide-agent-settings", children: [_jsxs("label", { children: [_jsxs("span", { children: [_jsx(Settings2, { size: 10 }), agent.label, " model"] }), _jsxs("span", { className: "dide-agent-select", children: [_jsx("select", { "aria-label": `${agent.label} model`, value: agent.model ?? 'default', onChange: (event) => onChange(agent.provider, { model: event.target.value }), children: agent.models.map((model) => _jsx("option", { value: model, children: settingLabel(model, 'Use CLI default') }, model)) }), _jsx(ChevronDown, { size: 10 })] })] }), _jsxs("label", { children: [_jsxs("span", { children: [_jsx(BrainCircuit, { size: 10 }), "Thinking"] }), _jsx("span", { className: "dide-effort-picker", children: agent.efforts.map((effort) => (_jsx("button", { type: "button", "aria-label": `${agent.label} ${effort} thinking`, "aria-pressed": agent.effort === effort, "data-active": agent.effort === effort, onClick: () => onChange(agent.provider, { effort }), children: effort === 'medium' ? 'med' : effort }, effort))) })] })] }, `${agent.provider}-settings`)))] }));
+}
+//# sourceMappingURL=AgentSwitcher.js.map

@@ -1,4 +1,21 @@
-export type AgentProvider = 'claude' | 'codex' | 'none';
+export type SupportedAgentProvider = 'claude' | 'codex';
+export type AgentProvider = SupportedAgentProvider | 'none';
+export type AgentEffort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+
+export interface AgentRunOptions {
+  model?: string;
+  effort?: AgentEffort;
+}
+
+export interface AgentRuntimeConfig extends AgentRunOptions {
+  provider: SupportedAgentProvider;
+  label: string;
+  active: boolean;
+  available: boolean;
+  busy: boolean;
+  models: string[];
+  efforts: AgentEffort[];
+}
 
 export interface StreamHandlers {
   onChunk: (text: string) => void;
@@ -7,15 +24,16 @@ export interface StreamHandlers {
 }
 
 export interface AgentAdapter {
-  readonly provider: Exclude<AgentProvider, 'none'>;
+  readonly provider: SupportedAgentProvider;
   isAvailable(): boolean;
   readonly busy: boolean;
   abort(): void;
-  send(prompt: string, handlers: StreamHandlers): void;
+  reset(): void;
+  send(prompt: string, handlers: StreamHandlers, options?: AgentRunOptions): void;
 }
 
-export const DESIGN_IDE_SYSTEM_PROMPT = [
-  'You are embedded in Design IDE, a browser-native visual development environment.',
+export const FIELDWORK_SYSTEM_PROMPT = [
+  'You are embedded in Fieldwork, a browser-native visual development environment.',
   'The user is looking at the running app and may provide a selected DOM element, design audit,',
   'token changes, source fixtures, or an annotated screenshot. Read the project instructions first.',
   'When asked to change the interface, edit the project source directly, preserve its product identity,',

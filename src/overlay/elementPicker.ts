@@ -1,5 +1,5 @@
 // Element picker: hover-highlight any element on the page, click to select.
-// Ignores the Design IDE's own UI (anything inside [data-design-ide]).
+// Ignores Fieldwork's own UI, including the legacy marker during migration.
 
 export interface PickedElement {
   element: HTMLElement;
@@ -41,27 +41,28 @@ export class ElementPicker {
 
   constructor() {
     this.highlight = document.createElement('div');
-    this.highlight.setAttribute('data-design-ide', 'highlight');
+    this.highlight.setAttribute('data-fieldwork', 'highlight');
     Object.assign(this.highlight.style, {
       position: 'fixed',
       pointerEvents: 'none',
-      border: '2px solid #2364ff',
-      background: 'rgba(35, 100, 255, 0.12)',
-      borderRadius: '2px',
+      border: '1px solid #ff643f',
+      background: 'rgba(255, 100, 63, 0.08)',
+      borderRadius: '6px',
       zIndex: '2147483645',
       display: 'none',
       transition: 'top 60ms ease-out, left 60ms ease-out, width 60ms ease-out, height 60ms ease-out'
     });
     this.label = document.createElement('div');
-    this.label.setAttribute('data-design-ide', 'highlight-label');
+    this.label.setAttribute('data-fieldwork', 'highlight-label');
     Object.assign(this.label.style, {
       position: 'fixed',
       pointerEvents: 'none',
-      background: '#171512',
-      color: '#fff',
-      font: '11px/1.4 ui-monospace, monospace',
-      padding: '2px 6px',
-      borderRadius: '3px',
+      background: '#f7f6f2',
+      color: '#1c1c1a',
+      border: '1px solid rgba(28, 28, 26, 0.2)',
+      font: '600 11px/1.4 Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+      padding: '4px 7px',
+      borderRadius: '6px',
       zIndex: '2147483646',
       display: 'none',
       maxWidth: '60vw',
@@ -98,7 +99,7 @@ export class ElementPicker {
   private targetAt(e: MouseEvent): HTMLElement | null {
     const el = document.elementFromPoint(e.clientX, e.clientY);
     if (!(el instanceof HTMLElement)) return null;
-    if (el.closest('[data-design-ide]')) return null;
+    if (el.closest('[data-fieldwork], [data-design-ide]')) return null;
     return el;
   }
 
@@ -141,7 +142,7 @@ export class ElementPicker {
       this.onCancel?.();
       return;
     }
-    if (e.key === 'Enter' && document.activeElement instanceof HTMLElement && !document.activeElement.closest('[data-design-ide]')) {
+    if (e.key === 'Enter' && document.activeElement instanceof HTMLElement && !document.activeElement.closest('[data-fieldwork], [data-design-ide]')) {
       e.preventDefault();
       const element = document.activeElement;
       const picked = { element, selector: cssSelectorFor(element) };

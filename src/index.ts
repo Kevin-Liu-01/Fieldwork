@@ -1,4 +1,4 @@
-// Design IDE public API.
+// Fieldwork public API.
 
 export type {
   TokenDefinition,
@@ -10,6 +10,7 @@ export type {
   DrawingAnnotation,
   DrawingSnapshot,
   AgentInstruction,
+  FieldworkState,
   DesignIDEState,
   DesignSystemEvaluationResult
 } from './types.js';
@@ -26,19 +27,46 @@ export {
 } from './componentLibrary.js';
 
 export { startDaemon, daemonAlive, daemonHealth, type DaemonOptions, type Daemon, type DaemonHealth } from './daemon.js';
-export { designIDE, type DesignIDEPluginOptions } from './vite-plugin.js';
+export { fieldwork, type FieldworkPluginOptions, designIDE, type DesignIDEPluginOptions } from './vite-plugin.js';
 export { ClaudeCodeAdapter, type ClaudeCodeAdapterOptions } from './claudeCodeAdapter.js';
 export { CodexAdapter, type CodexAdapterOptions } from './codexAdapter.js';
-export type { AgentAdapter, AgentProvider, StreamHandlers } from './agentAdapter.js';
+export type {
+  AgentAdapter,
+  AgentEffort,
+  AgentProvider,
+  AgentRunOptions,
+  AgentRuntimeConfig,
+  StreamHandlers,
+  SupportedAgentProvider
+} from './agentAdapter.js';
 export { DESIGN_FIXTURES, type DesignFixture } from './designFixtures.js';
-export { DEFAULT_DAEMON_PORT, type ClientMessage, type ServerMessage, type VersionRecord, type DesignBrief } from './protocol.js';
+export {
+  FIELDWORK_CAPABILITIES,
+  formatCapabilitiesForAgent,
+  getFieldworkCapabilities,
+  getFieldworkCapability,
+  type FieldworkCapability,
+  type FieldworkCapabilityKind,
+  type FieldworkCapabilitySource,
+  type FieldworkCapabilityStage,
+  type FieldworkCapabilityStatus
+} from './fieldworkCapabilities.js';
+export {
+  DEFAULT_DAEMON_PORT,
+  type AgentSelection,
+  type ClientMessage,
+  type ConversationMessage,
+  type ServerMessage,
+  type VersionRecord,
+  type DesignBrief
+} from './protocol.js';
 
 import type { DesignSystemConfig, TokenDefinition } from './types.js';
 
 /** Inject the overlay into any running page by loading the daemon's bundle. */
 export function injectOverlay(options: { port?: number } = {}): void {
   const port = options.port ?? 9876;
-  (window as any).__DESIGN_IDE_PORT__ = port;
+  (window as any).__FIELDWORK_PORT__ = port;
   const script = document.createElement('script');
   script.src = `http://127.0.0.1:${port}/overlay.js`;
   script.defer = true;

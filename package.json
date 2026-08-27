@@ -1,7 +1,15 @@
 {
-  "name": "@kevinliu/design-ide",
+  "name": "@kevinliu/fieldwork",
   "version": "0.2.0",
-  "description": "Browser-native visual development studio for coding agents, design-system audits, annotations, and reversible UI iteration",
+  "description": "A right-side localhost dock for local coding agents, visual context, and reversible UI iteration",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Kevin-Liu-01/fieldwork.git"
+  },
+  "homepage": "https://github.com/Kevin-Liu-01/fieldwork#readme",
+  "bugs": {
+    "url": "https://github.com/Kevin-Liu-01/fieldwork/issues"
+  },
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -17,10 +25,25 @@
     "./daemon": {
       "types": "./dist/daemon.d.ts",
       "import": "./dist/daemon.js"
+    },
+    "./capabilities": {
+      "types": "./dist/fieldworkCapabilities.d.ts",
+      "import": "./dist/fieldworkCapabilities.js"
+    },
+    "./next": {
+      "types": "./dist/next.d.ts",
+      "import": "./dist/next.js"
+    },
+    "./brand": {
+      "types": "./dist/brand.d.ts",
+      "import": "./dist/brand.js"
     }
   },
   "bin": {
-    "design-ide": "dist/cli.js"
+    "fieldwork": "dist/cli.js"
+  },
+  "engines": {
+    "node": ">=20"
   },
   "files": [
     "dist"
@@ -32,14 +55,17 @@
     "type-check": "tsc --noEmit",
     "test": "vitest run",
     "check": "npm run type-check && npm test && npm run build",
-    "example": "npm --prefix examples/vite-app run dev -- --host 127.0.0.1"
+    "example": "npm --prefix examples/vite-app run dev -- --host 127.0.0.1",
+    "demo": "npm --prefix examples/next-app run dev",
+    "demo:fieldwork": "npm --prefix examples/next-app run dev:fieldwork",
+    "demo:build": "npm --prefix examples/next-app run build"
   },
   "dependencies": {
-    "@hono/node-server": "^1.13.7",
+    "@hono/node-server": "^2.0.11",
+    "@thesvg/react": "^3.3.1",
     "esbuild": "^0.25.12",
     "hono": "^4.6.14",
     "lucide-react": "^0.376.0",
-    "motion": "^12.42.2",
     "ws": "^8.18.0"
   },
   "devDependencies": {
@@ -56,11 +82,18 @@
     "vitest": "^4.1.10"
   },
   "peerDependencies": {
+    "react": ">=18",
     "vite": ">=4"
   },
   "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    },
     "vite": {
       "optional": true
     }
+  },
+  "overrides": {
+    "postcss": "^8.5.21"
   }
 }

@@ -1,4 +1,4 @@
-// Browser-side WebSocket client for the Design IDE daemon.
+// Browser-side WebSocket client for the Fieldwork daemon.
 // Auto-reconnects, queues messages while disconnected, dispatches typed events.
 
 import type { ClientMessage, ServerMessage } from '../protocol.js';

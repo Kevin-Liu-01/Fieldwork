@@ -1,0 +1,32 @@
+{
+  "name": "fieldwork-showcase",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --hostname 127.0.0.1 --port 3000",
+    "dev:fieldwork": "concurrently -k -n site,fieldwork -c cyan,green \"NEXT_PUBLIC_FIELDWORK_OVERLAY=1 next dev --hostname 127.0.0.1 --port 3000\" \"node ../../dist/cli.js --root . --origin http://127.0.0.1:3000\"",
+    "build": "next build",
+    "start": "next start --hostname 0.0.0.0 --port 3000",
+    "type-check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@gsap/react": "^2.1.2",
+    "@kevinliu/fieldwork": "file:../..",
+    "gsap": "^3.15.0",
+    "lenis": "^1.3.25",
+    "motion": "^12.42.2",
+    "next": "^16.2.11",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.33",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "concurrently": "^9.2.1",
+    "typescript": "^5.9.3"
+  },
+  "overrides": {
+    "postcss": "^8.5.21"
+  }
+}

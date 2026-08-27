@@ -1,4 +1,4 @@
-import type { AgentAdapter, StreamHandlers } from './agentAdapter.js';
+import type { AgentAdapter, AgentRunOptions, StreamHandlers } from './agentAdapter.js';
 export interface CodexAdapterOptions {
     cwd: string;
     binary?: string;
@@ -19,6 +19,7 @@ export declare class CodexAdapter implements AgentAdapter {
     isAvailable(): boolean;
     get busy(): boolean;
     abort(): void;
-    send(prompt: string, handlers: StreamHandlers): void;
+    reset(): void;
+    send(prompt: string, handlers: StreamHandlers, options?: AgentRunOptions): void;
 }
 //# sourceMappingURL=codexAdapter.d.ts.map

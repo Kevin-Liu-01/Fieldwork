@@ -1,4 +1,4 @@
-// Vite plugin: injects the Design IDE overlay into the app's HTML during dev
+// Vite plugin: injects the Fieldwork overlay into the app's HTML during dev
 // and boots the daemon alongside the Vite dev server.
 
 import type { Plugin } from 'vite';
@@ -8,14 +8,14 @@ import { DEFAULT_DAEMON_PORT } from './protocol.js';
 import type { DesignSystemConfig } from './types.js';
 import type { AgentProvider } from './agentAdapter.js';
 
-export interface DesignIDEPluginOptions {
+export interface FieldworkPluginOptions {
   /** Daemon port. Defaults to 9876. */
   port?: number;
-  /** Design system config; falls back to design-ide.config.json in project root. */
+  /** Design system config; falls back to fieldwork.config.json in project root. */
   designSystem?: DesignSystemConfig;
   /** Claude CLI binary. Defaults to `claude`. */
   claudeBinary?: string;
-  /** Coding agent used for implementation. Defaults to `codex`. */
+  /** Initially active coding agent. All supported local CLIs remain selectable in the overlay. */
   agentProvider?: AgentProvider;
   /** Codex CLI binary. Defaults to `codex`. */
   codexBinary?: string;
@@ -41,7 +41,7 @@ export function viteAllowedOrigins(appPort: number, https = false, resolvedLocal
   ])];
 }
 
-export function designIDE(options: DesignIDEPluginOptions = {}): Plugin {
+export function fieldwork(options: FieldworkPluginOptions = {}): Plugin {
   const port = options.port ?? DEFAULT_DAEMON_PORT;
   const enabled = options.enabled ?? true;
   let daemon: Daemon | null = null;
@@ -50,7 +50,7 @@ export function designIDE(options: DesignIDEPluginOptions = {}): Plugin {
   let daemonBoot: Promise<void> = Promise.resolve();
 
   return {
-    name: 'design-ide',
+    name: 'fieldwork',
     apply: 'serve',
 
     configResolved(config) {
@@ -70,13 +70,13 @@ export function designIDE(options: DesignIDEPluginOptions = {}): Plugin {
               const originsMatch = appOrigins.every((origin) => existing.allowedOrigins?.includes(origin));
               if (resolve(existing.projectRoot) === resolve(server.config.root) && originsMatch) {
                 daemonReady = true;
-                server.config.logger.info(`[design-ide] reusing daemon on :${port}`);
+                server.config.logger.info(`[fieldwork] reusing daemon on :${port}`);
                 return;
               }
               const reason = resolve(existing.projectRoot) !== resolve(server.config.root)
                 ? `belongs to ${existing.projectRoot}`
                 : 'was started for a different Vite origin';
-              server.config.logger.error(`[design-ide] port ${port} ${reason}; restart it or choose another Design IDE port for ${server.config.root}`);
+              server.config.logger.error(`[fieldwork] port ${port} ${reason}; restart it or choose another Fieldwork port for ${server.config.root}`);
               return;
             }
             daemon = await startDaemon({
@@ -94,7 +94,7 @@ export function designIDE(options: DesignIDEPluginOptions = {}): Plugin {
             daemonReady = true;
             server.httpServer?.on('close', () => daemon?.close());
           } catch (error) {
-            server.config.logger.error(`[design-ide] failed to start daemon: ${error}`);
+            server.config.logger.error(`[fieldwork] failed to start daemon: ${error}`);
           } finally {
             resolveBoot();
           }
@@ -115,7 +115,7 @@ export function designIDE(options: DesignIDEPluginOptions = {}): Plugin {
         },
         {
           tag: 'script',
-          children: `window.__DESIGN_IDE_PORT__ = ${port};`,
+          children: `window.__FIELDWORK_PORT__ = ${port};`,
           injectTo: 'head'
         }
       ];
@@ -123,4 +123,9 @@ export function designIDE(options: DesignIDEPluginOptions = {}): Plugin {
   };
 }
 
-export default designIDE;
+/** @deprecated Use `fieldwork`. */
+export const designIDE = fieldwork;
+/** @deprecated Use `FieldworkPluginOptions`. */
+export type DesignIDEPluginOptions = FieldworkPluginOptions;
+
+export default fieldwork;

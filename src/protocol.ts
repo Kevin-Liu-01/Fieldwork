@@ -1,6 +1,6 @@
 // WebSocket protocol shared between daemon and overlay client.
 import type { DesignSystemEvaluationResult, UIElementAudit } from './types.js';
-import type { AgentProvider } from './agentAdapter.js';
+import type { AgentEffort, AgentProvider, AgentRuntimeConfig, SupportedAgentProvider } from './agentAdapter.js';
 
 export const DEFAULT_DAEMON_PORT = 9876;
 
@@ -13,6 +13,7 @@ export interface DesignBrief {
   forbidden: string;
   acceptanceCriteria: string[];
   fixtureIds: string[];
+  capabilityIds: string[];
   status: 'draft' | 'locked';
   updatedAt: number;
 }
@@ -54,6 +55,16 @@ export interface ConversationMessage {
   timestamp: number;
   status?: 'streaming' | 'complete' | 'error';
   artifacts?: ConversationArtifact[];
+  provider?: SupportedAgentProvider;
+  model?: string;
+  effort?: AgentEffort;
+}
+
+export interface AgentSelection {
+  provider: SupportedAgentProvider;
+  active: boolean;
+  model?: string;
+  effort?: AgentEffort;
 }
 
 // ---- Client -> Server ----
@@ -61,6 +72,8 @@ export interface ConversationMessage {
 export interface AgentMessageIn {
   type: 'agent-message';
   content: string;
+  /** Agents selected when the message was sent. Defaults to the active daemon configuration. */
+  providers?: SupportedAgentProvider[];
   /** Optional context injected into the prompt (selected element, audit, etc). */
   context?: {
     url?: string;
@@ -113,6 +126,7 @@ export interface AuditReportIn {
 
 export interface AbortAgentIn {
   type: 'abort-agent';
+  provider?: SupportedAgentProvider;
 }
 
 export interface TokenUpdateIn {
@@ -123,6 +137,11 @@ export interface TokenUpdateIn {
 
 export interface ClearSessionIn {
   type: 'clear-session';
+}
+
+export interface ConfigureAgentsIn {
+  type: 'configure-agents';
+  agents: AgentSelection[];
 }
 
 export interface UpdateVersionIn {
@@ -156,6 +175,7 @@ export type ClientMessage =
   | ListVersionsIn
   | AuditReportIn
   | AbortAgentIn
+  | ConfigureAgentsIn
   | TokenUpdateIn
   | ClearSessionIn
   | UpdateVersionIn
@@ -168,11 +188,15 @@ export type ClientMessage =
 
 export interface AgentChunkOut {
   type: 'agent-chunk';
+  provider: SupportedAgentProvider;
+  messageId: string;
   content: string;
 }
 
 export interface AgentDoneOut {
   type: 'agent-done';
+  provider: SupportedAgentProvider;
+  messageId: string;
   /** Full final response text. */
   content: string;
   sessionId?: string;
@@ -180,7 +204,14 @@ export interface AgentDoneOut {
 
 export interface AgentErrorOut {
   type: 'agent-error';
+  provider?: SupportedAgentProvider;
+  messageId?: string;
   message: string;
+}
+
+export interface AgentsConfiguredOut {
+  type: 'agents-configured';
+  agents: AgentRuntimeConfig[];
 }
 
 export interface VersionSavedOut {
@@ -217,6 +248,7 @@ export interface HelloOut {
   type: 'hello';
   agentAvailable: boolean;
   agentProvider: AgentProvider;
+  agents: AgentRuntimeConfig[];
   projectRoot: string;
   projectName: string;
 }
@@ -245,6 +277,7 @@ export type ServerMessage =
   | AgentChunkOut
   | AgentDoneOut
   | AgentErrorOut
+  | AgentsConfiguredOut
   | VersionSavedOut
   | VersionUpdatedOut
   | VersionDeletedOut

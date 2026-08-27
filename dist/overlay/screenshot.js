@@ -1,9 +1,9 @@
-// Page screenshot via html-to-image, excluding the Design IDE's own UI.
+// Page screenshot via html-to-image, excluding Fieldwork's own UI.
 import { toPng } from 'html-to-image';
 export async function capturePage() {
     return toPng(document.body, {
         filter: (node) => {
-            if (node instanceof HTMLElement && node.hasAttribute('data-design-ide'))
+            if (node instanceof HTMLElement && (node.hasAttribute('data-fieldwork') || node.hasAttribute('data-design-ide')))
                 return false;
             return true;
         },

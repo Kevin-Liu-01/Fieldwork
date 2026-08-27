@@ -103,7 +103,7 @@ export interface AgentInstruction {
         suggestedComponents?: ComponentSuggestion[];
     };
 }
-export interface DesignIDEState {
+export interface FieldworkState {
     sessionId: string;
     currentUrl: string;
     snapshots: UIStateSnapshot[];
@@ -117,6 +117,8 @@ export interface DesignIDEState {
         timestamp: number;
     }>;
 }
+/** @deprecated Use `FieldworkState`. */
+export type DesignIDEState = FieldworkState;
 export interface DesignSystemEvaluationResult {
     health: number;
     tokenCoverage: number;
