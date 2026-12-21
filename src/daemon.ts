@@ -1,4 +1,4 @@
-// Local Design IDE daemon: serves the injected studio, persists sessions and
+// Local Fieldwork daemon: serves the injected studio, persists sessions and
 // evidence, and delegates implementation work to a configured coding agent.
 
 import { createRequire } from 'node:module';
@@ -96,7 +96,7 @@ function loadDesignSystem(projectRoot: string, explicit?: DesignSystemConfig): D
     try {
       return JSON.parse(readFileSync(configPath, 'utf8')) as DesignSystemConfig;
     } catch (error) {
-      console.warn(`[design-ide] Failed to parse ${configPath}:`, error);
+      console.warn(`[fieldwork] Failed to parse ${configPath}:`, error);
     }
   }
   return structuredClone(DEFAULT_DESIGN_SYSTEM);
@@ -256,7 +256,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
     const start = '<!-- design-ide:approved start -->';
     const end = '<!-- design-ide:approved end -->';
     const tokenRows = Object.values(designSystem.tokens).map((token) => `| \`${token.name}\` | \`${token.value}\` | ${token.category} |`).join('\n');
-    const block = `${start}\n## Approved Design IDE contract\n\nApproved from **${version.name}** on ${new Date().toISOString()}.\n\n### Brief\n\n- Objective: ${approvedBrief.objective || 'Unspecified'}\n- Audience: ${approvedBrief.audience || 'Unspecified'}\n- Direction: ${approvedBrief.direction || 'Unspecified'}\n- Product tension: ${approvedBrief.tension || 'Unspecified'}\n- Forbidden clichés: ${approvedBrief.forbidden || 'None recorded'}\n\n### Acceptance criteria\n\n${approvedBrief.acceptanceCriteria.map((criterion) => `- ${criterion}`).join('\n') || '- None recorded'}\n\n### Tokens\n\n| Token | Value | Category |\n| --- | --- | --- |\n${tokenRows}\n\n### Evidence\n\n- Version: \`${version.id}\`\n- Brief: \`${approvedBrief.id}\`\n- Page: ${version.url}\n- DOM: ${version.evidence?.selectedElement ?? 'whole page'}\n- Thread messages: ${version.evidence?.messageCount ?? messages.length}\n${end}`;
+    const block = `${start}\n## Approved Fieldwork contract\n\nApproved from **${version.name}** on ${new Date().toISOString()}.\n\n### Brief\n\n- Objective: ${approvedBrief.objective || 'Unspecified'}\n- Audience: ${approvedBrief.audience || 'Unspecified'}\n- Direction: ${approvedBrief.direction || 'Unspecified'}\n- Product tension: ${approvedBrief.tension || 'Unspecified'}\n- Forbidden clichés: ${approvedBrief.forbidden || 'None recorded'}\n\n### Acceptance criteria\n\n${approvedBrief.acceptanceCriteria.map((criterion) => `- ${criterion}`).join('\n') || '- None recorded'}\n\n### Tokens\n\n| Token | Value | Category |\n| --- | --- | --- |\n${tokenRows}\n\n### Evidence\n\n- Version: \`${version.id}\`\n- Brief: \`${approvedBrief.id}\`\n- Page: ${version.url}\n- DOM: ${version.evidence?.selectedElement ?? 'whole page'}\n- Thread messages: ${version.evidence?.messageCount ?? messages.length}\n${end}`;
     const current = existsSync(designPath) ? readFileSync(designPath, 'utf8') : '# Design\n';
     const pattern = new RegExp(`${start}[\\s\\S]*?${end}`);
     const next = pattern.test(current) ? current.replace(pattern, block) : `${current.trimEnd()}\n\n${block}\n`;
@@ -678,7 +678,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
             copyWorkspace(projectRoot, join(workspaceDir, id));
             workspaceCaptured = true;
           } catch (error) {
-            console.warn('[design-ide] workspace snapshot failed:', error);
+            console.warn('[fieldwork] workspace snapshot failed:', error);
           }
           const version: VersionRecord = {
             id,
@@ -778,7 +778,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
     });
   });
 
-  console.log(`[design-ide] daemon on http://127.0.0.1:${port} (project: ${projectRoot}, agent: ${agentAvailable ? agentProvider : 'unavailable'})`);
+  console.log(`[fieldwork] daemon on http://127.0.0.1:${port} (project: ${projectRoot}, agent: ${agentAvailable ? agentProvider : 'unavailable'})`);
   return {
     port,
     close: async () => {

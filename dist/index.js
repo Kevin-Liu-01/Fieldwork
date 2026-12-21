@@ -1,9 +1,9 @@
-// Design IDE public API.
+// Fieldwork public API.
 export { ComponentLibrary } from './types.js';
 export { DesignSystemEvaluator } from './designSystemEvaluator.js';
 export { COMPONENT_LIBRARY_INDEX, COMPONENT_CATEGORIES, getComponentLibraryByNeed, getComponentsByCategory } from './componentLibrary.js';
 export { startDaemon, daemonAlive, daemonHealth } from './daemon.js';
-export { designIDE } from './vite-plugin.js';
+export { designIDE, designIDE as fieldwork } from './vite-plugin.js';
 export { ClaudeCodeAdapter } from './claudeCodeAdapter.js';
 export { CodexAdapter } from './codexAdapter.js';
 export { DESIGN_FIXTURES } from './designFixtures.js';

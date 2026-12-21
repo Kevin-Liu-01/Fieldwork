@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Standalone daemon launcher: `design-ide [--port 9876] [--root .] [--agent codex|claude|none]`
+// Standalone daemon launcher: `fieldwork [--port 9876] [--root .] [--agent codex|claude|none]`
 // Use this when the app isn't Vite — add the overlay script tag manually:
 //   <script src="http://127.0.0.1:9876/overlay.js" defer></script>
 import { startDaemon } from './daemon.js';
@@ -25,9 +25,9 @@ if (!['codex', 'claude', 'none'].includes(agentProvider)) {
 }
 startDaemon({ port, projectRoot, skipPermissions, agentProvider, codexModel, allowedOrigins: [allowedOrigin] }).then(({ port: p }) => {
     console.log(`
-  Design IDE daemon running.
+  Fieldwork daemon running.
 
-  Vite apps:      add designIDE() from '@kevinliu/design-ide/vite' to plugins.
+  Vite apps:      add fieldwork() from '@kevinliu/fieldwork/vite' to plugins.
   Any other app:  add to your HTML:
                   <script src="http://127.0.0.1:${p}/overlay.js" defer></script>
 

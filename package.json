@@ -1,7 +1,10 @@
 {
-  "name": "@kevinliu/design-ide",
+  "name": "@kevinliu/fieldwork",
   "version": "0.2.0",
-  "description": "Browser-native visual development studio for coding agents, design-system audits, annotations, and reversible UI iteration",
+  "description": "A visual editor for running websites. Pick elements, edit CSS, and work with local coding agents.",
+  "license": "MIT",
+  "repository": "github:Kevin-Liu-01/fieldwork",
+  "homepage": "https://fieldwork.kevinliu.studio/",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -20,6 +23,7 @@
     }
   },
   "bin": {
+    "fieldwork": "dist/cli.js",
     "design-ide": "dist/cli.js"
   },
   "files": [

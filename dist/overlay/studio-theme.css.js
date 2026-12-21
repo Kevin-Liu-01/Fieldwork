@@ -147,9 +147,14 @@ export const STUDIO_CSS = `
   & .dide-rulers .dide-y i { transform:translateX(var(--y,-8px)); }
   & .dide-rulers i:before { content:''; position:absolute; left:-4px; border:4.5px solid transparent; border-top:6px solid #55afff; }
   & .dide-logo { flex:none; width:36px; height:34px; padding:0; color:var(--text); background:none; }
-  & .dide-logo .dide-monogram { width:30px; height:23px; filter:drop-shadow(0 1px 1px #0005); overflow:visible; }
-  & .dide-monogram .dide-rays { fill:#7fc5ff; transition:translate var(--spring),fill var(--feedback); }
-  & .dide-logo:hover .dide-rays { translate:2px 0; fill:#afdfff; }
+  & .dide-logo .dide-monogram { width:27px; height:27px; }
+  & .dide-header .dide-wordmark { color:var(--text); font-size:17px; letter-spacing:-.035em; font-weight:650; text-decoration:none; margin-left:-7px; }
+  & .dide-header .dide-wordmark:hover { color:var(--tint); }
+  @media(max-width:620px) {
+    & .dide-header .dide-wordmark { font-size:14px; margin:0 4px 0 0; }
+    & .dide-header .dide-logo { width:27px; }
+    & .dide-logo .dide-monogram { width:22px; height:22px; }
+  }
   & .dide-project {
     color:var(--text); font-size:14px; letter-spacing:-.025em; font-weight:610; min-width:0; max-width:168px;
     white-space:nowrap; text-overflow:ellipsis; overflow:hidden;

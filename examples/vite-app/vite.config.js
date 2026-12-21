@@ -1,8 +1,8 @@
 import { defineConfig } from 'vite';
-import { designIDE } from '@kevinliu/design-ide/vite';
+import { fieldwork } from '@kevinliu/fieldwork/vite';
 
 export default defineConfig({
-  plugins: [designIDE({
+  plugins: [fieldwork({
     agentProvider: 'codex',
     liveStylesheets: ['guide.css'],
     liveSources: 'auto',

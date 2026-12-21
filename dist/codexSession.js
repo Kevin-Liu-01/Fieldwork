@@ -26,7 +26,7 @@ export class CodexSession {
             }
             if (msg.method && msg.id !== undefined) {
                 // The overlay is non-interactive. Never grant tool/permission requests.
-                this.write({ id: msg.id, error: { code: -32601, message: 'Not supported in Design IDE' } });
+                this.write({ id: msg.id, error: { code: -32601, message: 'Not supported in Fieldwork' } });
             }
             else if (msg.method) {
                 if (this.active && msg.params?.threadId === this.active.threadId)

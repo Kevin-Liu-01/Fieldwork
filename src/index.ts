@@ -1,4 +1,4 @@
-// Design IDE public API.
+// Fieldwork public API.
 
 export type {
   TokenDefinition,
@@ -26,7 +26,7 @@ export {
 } from './componentLibrary.js';
 
 export { startDaemon, daemonAlive, daemonHealth, type DaemonOptions, type Daemon, type DaemonHealth } from './daemon.js';
-export { designIDE, type DesignIDEPluginOptions } from './vite-plugin.js';
+export { designIDE, designIDE as fieldwork, type DesignIDEPluginOptions, type DesignIDEPluginOptions as FieldworkPluginOptions } from './vite-plugin.js';
 export { ClaudeCodeAdapter, type ClaudeCodeAdapterOptions } from './claudeCodeAdapter.js';
 export { CodexAdapter, type CodexAdapterOptions } from './codexAdapter.js';
 export type { AgentAdapter, AgentProvider, StreamHandlers } from './agentAdapter.js';

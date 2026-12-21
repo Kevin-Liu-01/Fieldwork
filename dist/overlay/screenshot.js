@@ -1,4 +1,4 @@
-// Page screenshot via html-to-image, excluding the Design IDE's own UI.
+// Page screenshot via html-to-image, excluding the Fieldwork's own UI.
 import { toPng } from 'html-to-image';
 export async function capturePage(document = window.document) {
     const view = document.defaultView;

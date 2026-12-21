@@ -31,5 +31,6 @@ export interface DesignIDEPluginOptions {
 export declare function viteAllowedOrigins(appPort: number, https?: boolean, resolvedLocalUrls?: string[]): string[];
 export declare function clientSources(root: string, graph: Pick<ViteDevServer['moduleGraph'], 'getModuleById'>): string[];
 export declare function designIDE(options?: DesignIDEPluginOptions): Plugin;
+export { designIDE as fieldwork, type DesignIDEPluginOptions as FieldworkPluginOptions };
 export default designIDE;
 //# sourceMappingURL=vite-plugin.d.ts.map

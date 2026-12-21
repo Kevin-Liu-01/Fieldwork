@@ -47,7 +47,7 @@ const client={
   onMessage(fn:typeof emit){emit=fn;return ()=>{emit=()=>{};};},
   connect(){
     connect();
-    emit({type:'hello',agentAvailable:false,agentProvider:'none',projectRoot:'',projectName:'Design IDE'});
+    emit({type:'hello',agentAvailable:false,agentProvider:'none',projectRoot:'',projectName:'Fieldwork'});
   },
   send(msg:ClientMessage){
     if(msg.type==='capture-version'){
@@ -66,7 +66,7 @@ const client={
       }
     }else if(msg.type==='drawing-snapshot'){
       const a=document.createElement('a');
-      a.download='design-ide-sketch.png';
+      a.download='fieldwork-sketch.png';
       a.href=msg.screenshot;
       a.click();
       emit({type:'drawing-saved',path:''});

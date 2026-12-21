@@ -1,4 +1,4 @@
-// Vite plugin: injects the Design IDE overlay into the app's HTML during dev
+// Vite plugin: injects the Fieldwork overlay into the app's HTML during dev
 // and boots the daemon alongside the Vite dev server.
 import { readFileSync } from 'node:fs';
 import { parse } from 'parse5';
@@ -80,13 +80,13 @@ export function designIDE(options = {}) {
                             const originsMatch = appOrigins.every((origin) => existing.allowedOrigins?.includes(origin));
                             if (resolve(existing.projectRoot) === resolve(server.config.root) && originsMatch) {
                                 daemonReady = true;
-                                server.config.logger.info(`[design-ide] reusing daemon on :${port}`);
+                                server.config.logger.info(`[fieldwork] reusing daemon on :${port}`);
                                 return;
                             }
                             const reason = resolve(existing.projectRoot) !== resolve(server.config.root)
                                 ? `belongs to ${existing.projectRoot}`
                                 : 'was started for a different Vite origin';
-                            server.config.logger.error(`[design-ide] port ${port} ${reason}; restart it or choose another Design IDE port for ${server.config.root}`);
+                            server.config.logger.error(`[fieldwork] port ${port} ${reason}; restart it or choose another Fieldwork port for ${server.config.root}`);
                             return;
                         }
                         daemon = await startDaemon({
@@ -108,7 +108,7 @@ export function designIDE(options = {}) {
                         server.httpServer?.on('close', () => daemon?.close());
                     }
                     catch (error) {
-                        server.config.logger.error(`[design-ide] failed to start daemon: ${error}`);
+                        server.config.logger.error(`[fieldwork] failed to start daemon: ${error}`);
                     }
                     finally {
                         resolveBoot();
@@ -172,6 +172,7 @@ export function designIDE(options = {}) {
             } }
     };
 }
+export { designIDE as fieldwork };
 export default designIDE;
 // Serialized into the development entry. Only accept code via Vite's module
 // graph, never via an event carrying HTML from the page or an agent message.

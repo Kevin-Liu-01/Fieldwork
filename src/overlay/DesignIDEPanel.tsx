@@ -1609,7 +1609,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
   </div>;
 
   if (!isOpen) {
-    return <button data-design-ide="handle" className="dide-handle" onClick={() => setIsOpen(true)} title="Open Design IDE" aria-label="Open Design IDE"><IdeMark size={21}/></button>;
+    return <button data-design-ide="handle" className="dide-handle" onClick={() => setIsOpen(true)} title="Open Fieldwork" aria-label="Open Fieldwork"><IdeMark size={21}/></button>;
   }
 
   return (
@@ -1618,7 +1618,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
         <MousePointer2 size={15}/>Pick for {viewLabel}
         <button onClick={()=>setPicking(false)}>Cancel</button>
       </div>}
-      <aside data-design-ide="root" data-picking={picking} className="dide-rail" data-drag={dragAxis} data-peek={peek} data-sidebar-open={sidebarOpen} data-responsive={responsive} style={{'--panel':panelWidth+'px'} as React.CSSProperties} aria-label="Design IDE">
+      <aside data-design-ide="root" data-picking={picking} className="dide-rail" data-drag={dragAxis} data-peek={peek} data-sidebar-open={sidebarOpen} data-responsive={responsive} style={{'--panel':panelWidth+'px'} as React.CSSProperties} aria-label="Fieldwork">
         {ready && (picking || (!browsing && !peek && !commandOpen && !streaming)) && <CanvasTools page={page} selected={selectedSelector}
           highlight={!picking && (contextAction || sidebarOpen)} panelOpen={sidebarOpen} picking={picking}
           onSelect={selectComponent} onStyles={editStyles} onPreview={enterPreview} notice={setNotice}
@@ -1634,7 +1634,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
         {sidebarOpen && <div
           className="dide-resize"
           role="separator"
-          aria-label="Resize Design IDE panel"
+          aria-label="Resize Fieldwork panel"
           aria-orientation="vertical"
           aria-valuemin={300}
           aria-valuemax={620}
@@ -1662,10 +1662,11 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
         />}
         <header className="dide-header">
           <div className="dide-brand">
-            <button className="dide-logo" title="Minimize Design IDE" aria-label="Minimize Design IDE" onClick={() => setIsOpen(false)}>
+            <button className="dide-logo" title="Minimize Fieldwork" aria-label="Minimize Fieldwork" onClick={() => setIsOpen(false)}>
               <IdeMark size={23}/>
             </button>
-            <span className="dide-project" title={projectName}>{projectName}</span>
+            {sandbox ? <a className="dide-wordmark" href="/about/" title="About Fieldwork" target="_blank" rel="noopener">Fieldwork</a>
+              : <span className="dide-project" title={projectName}>{projectName}</span>}
             <VersionRail
               onCapture={captureVersion} onHistory={()=>viewHistory()} disabled={capturing || connection!=='open'}
               versions={versions}
@@ -1872,7 +1873,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
             {sandbox ? <>
               <span className="dide-demo-tip">{selectedElement?'CSS saves in this browser':'Select any element to edit'}</span>
               <button aria-label="Reset demo" title="Reset demo" onClick={()=>{if(confirm('Reset your playground CSS to the original?'))resetDemo?.();}}><RotateCcw size={16}/></button>
-              <a className="dide-demo-repo" href="https://github.com/Kevin-Liu-01/fieldwork/tree/codex/design-ide-responsive-canvas#run-locally" target="_blank" rel="noreferrer">Run locally <ArrowUpRight size={14}/></a>
+              <a className="dide-demo-repo" href="https://github.com/Kevin-Liu-01/fieldwork#run-locally" target="_blank" rel="noreferrer">Run locally <ArrowUpRight size={14}/></a>
             </> : <><form className="dide-quick-command" onSubmit={event=>{
               event.preventDefault();
               if (streaming || !input.trim()) return;
@@ -1974,7 +1975,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
         </div>
       </dialog>}
       {commandOpen && (
-        <dialog ref={commandDialogRef} className="dide-command-backdrop" data-design-ide="commands" aria-label="Design IDE commands" onCancel={() => setCommandOpen(false)} onMouseDown={(event) => { if (event.target === event.currentTarget) setCommandOpen(false); }}>
+        <dialog ref={commandDialogRef} className="dide-command-backdrop" data-design-ide="commands" aria-label="Fieldwork commands" onCancel={() => setCommandOpen(false)} onMouseDown={(event) => { if (event.target === event.currentTarget) setCommandOpen(false); }}>
           <div className="dide-command"><div className="dide-search"><Search size={14} /><input aria-label="Search commands" autoFocus className="dide-input" value={commandQuery} onChange={event => { setCommandIndex(0);setCommandQuery(event.target.value); }}
             onKeyDown={event => {
               if (!visibleCommands.length) return;
@@ -1989,7 +1990,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
                 setCommandIndex(index);
                 commandDialogRef.current?.querySelectorAll('.dide-command-item')[index]?.scrollIntoView({block:'nearest'});
               }
-            }} placeholder="Run a Design IDE command…" /></div><div className="dide-command-list">{!visibleCommands.length && <div className="dide-empty">No matching tools</div>}{visibleCommands.map((command,index) => <button data-active={commandIndex===index} className="dide-command-item" key={command.name} onClick={() => { command.action(); setCommandOpen(false); setCommandQuery(''); }}><command.icon size={15} /><span><strong>{command.name}</strong><span>{command.detail}</span></span></button>)}</div></div>
+            }} placeholder="Run a Fieldwork command…" /></div><div className="dide-command-list">{!visibleCommands.length && <div className="dide-empty">No matching tools</div>}{visibleCommands.map((command,index) => <button data-active={commandIndex===index} className="dide-command-item" key={command.name} onClick={() => { command.action(); setCommandOpen(false); setCommandQuery(''); }}><command.icon size={15} /><span><strong>{command.name}</strong><span>{command.detail}</span></span></button>)}</div></div>
         </dialog>
       )}
     </>
