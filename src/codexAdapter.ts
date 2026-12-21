@@ -155,7 +155,7 @@ export class CodexAdapter implements AgentAdapter {
         const result=await session.run(source.prompt+'\n'+prompt,'compose',handlers,image,output=>{
           if (session!==this.session || conflict) return;
           try {
-            source.push(output,(...args)=>handlers.onEdit?.(...args));
+            source.push(output,(...args)=>handlers.onEdit?.(...args),handlers.onWriting);
             const draft=source.preview(output);
             if (draft) handlers.onWriting?.(draft);
           } catch (e) { conflict=e as Error; }

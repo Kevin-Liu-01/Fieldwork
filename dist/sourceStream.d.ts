@@ -3,6 +3,11 @@ export declare function inspectSource(root: string, allowed: string[], file: str
     before: string;
     text: string;
 }): string;
+type SourceDraft = {
+    file: string;
+    text: string;
+    cursor: number;
+};
 /** Only the local project can opt files in. Browser data never chooses a path. */
 export declare function planSource(root: string, files: string[], request: string, viewportWidth?: number): {
     prompt: string;
@@ -13,8 +18,9 @@ export declare function planSource(root: string, files: string[], request: strin
         text: string;
         cursor: number;
     } | undefined;
-    push(output: string, saved: (file: string, line: number, code: string) => void): void;
+    push(output: string, saved: (file: string, line: number, code: string) => void, ready?: (draft: SourceDraft) => void): void;
     complete(output: string): boolean;
 } | undefined;
 export type SourcePlan = NonNullable<ReturnType<typeof planSource>>;
+export {};
 //# sourceMappingURL=sourceStream.d.ts.map

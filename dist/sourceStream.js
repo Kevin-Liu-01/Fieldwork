@@ -203,7 +203,7 @@ function openSource(root, file) {
             closed = undefined;
         },
         get appended() { return (edits.get(eof)?.length ?? 1) - 1; },
-        commit(start, end, insert, code, grouped = false, maxWidth) {
+        commit(start, end, insert, code, grouped = false, maxWidth, ready) {
             if (loader === 'html' && insert && /^\s*<\/style>\s*$/i.test(original[start - 1]) && /^\s*[^<>]+\{/.test(code)) {
                 start--;
                 end--;
@@ -283,6 +283,12 @@ function openSource(root, file) {
             staged = undefined;
             if (after === text)
                 return 'pending';
+            // The last model token can include the newline that commits this hunk.
+            // Publish that complete revision before the write, not just its prefix.
+            if (/^[jt]sx?$/.test(loader) && ready) {
+                const cursor = original.slice(0, start).flatMap((line, i) => next.get(i + 1) ?? [line]).join('\n').length;
+                ready({ file, text: after, cursor });
+            }
             save(text, after);
             text = after;
             return true;
@@ -291,7 +297,10 @@ function openSource(root, file) {
 const instruction = /^([A-P])(\d+)(?:-(\d+))?([+=]) ?([\s\S]+)$/;
 /** Only the local project can opt files in. Browser data never chooses a path. */
 export function planSource(root, files, request, viewportWidth) {
-    if (!files.length || !/^(?:please )?(?:create|build|make|change|move|add|insert|redesign|replace|rewrite|implement|turn|restyle|update|remove|put|give|rework|design)\b/i.test(request.trim())
+    // "In src/Card.tsx change …" is an edit, just like "Change … in src/Card.tsx".
+    // Only strip the prefix for an explicitly approved source.
+    const command = request.trim().replace(/^in ([\w./-]+),?\s+/i, (prefix, file) => files.includes(file) ? '' : prefix);
+    if (!files.length || !/^(?:please )?(?:create|build|make|change|move|add|insert|redesign|replace|rewrite|implement|turn|restyle|update|remove|put|give|rework|design)\b/i.test(command)
         || /\b(?:preview only|do not (?:edit|modify|implement)|don't edit|explain|no changes|read[- ]only|plan only)\b/i.test(request))
         return;
     if (files.length > 16)
@@ -302,7 +311,20 @@ export function planSource(root, files, request, viewportWidth) {
     const sheet = named.length === 1 ? named[0] : styles.length === 1 ? styles[0] : undefined;
     const candidate = sheet && openSource(root, sheet);
     const maxWidth = candidate ? mobileScope(request, candidate.original.join('\n'), viewportWidth) : undefined;
-    const sources = maxWidth && candidate ? [candidate] : unique.map(file => candidate && candidate.file === file ? candidate : openSource(root, file));
+    // Vite accepts implicit document bodies. An uneditable template should
+    // not prevent streaming into its valid TSX modules.
+    const sources = maxWidth && candidate ? [candidate] : unique.flatMap(file => {
+        try {
+            return [candidate && candidate.file === file ? candidate : openSource(root, file)];
+        }
+        catch (error) {
+            if (file.endsWith('.html') && error instanceof Error && error.message === 'HTML requires an explicit body')
+                return [];
+            throw error;
+        }
+    });
+    if (!sources.length)
+        return;
     if (sources.reduce((n, s) => n + s.original.join('\n').length, 0) > 38000)
         return;
     const prompt = sources.map((source, index) => {
@@ -344,7 +366,7 @@ export function planSource(root, files, request, viewportWidth) {
             const src = sources[m[1].charCodeAt(0) - 65];
             return src?.preview(last && !tail.startsWith(last + '\n') ? [last, tail] : [tail], maxWidth);
         },
-        push(output, saved) {
+        push(output, saved, ready) {
             let end;
             while (!invalid && (end = output.indexOf('\n', cursor)) !== -1) {
                 const raw = output.slice(cursor, end);
@@ -400,7 +422,7 @@ export function planSource(root, files, request, viewportWidth) {
                 }
                 const m = instruction.exec(line);
                 const src = m && sources[m[1].charCodeAt(0) - 65];
-                const result = m && src && m[5].length <= 12000 && src.commit(+m[2], +(m[3] || m[2]), m[4] === '+', m[5], group, maxWidth);
+                const result = m && src && m[5].length <= 12000 && src.commit(+m[2], +(m[3] || m[2]), m[4] === '+', m[5], group, maxWidth, ready);
                 if (!m || !src || !result) {
                     invalid = true;
                     return;

@@ -16,6 +16,27 @@ describe('incremental frontend edits',()=>{
   });
   afterEach(()=>rmSync(root,{recursive:true,force:true}));
 
+  it('streams a named client component even when the Vite shell omits body tags',()=>{
+    write('index.html','<!doctype html><div id="root"></div>');
+    write('Card.tsx','export default () => <button>Save</button>');
+    const files=['index.html','Card.tsx'];
+    expect(planSource(root,files,'In Card.tsx change the label')?.prompt).toContain('A Card.tsx');
+    expect(planSource(root,files,'In Server.tsx change the label')).toBeUndefined();
+    expect(planSource(root,files,'In Card.tsx change the label, plan only')).toBeUndefined();
+  });
+
+  it('publishes a complete TSX draft before saving a newline-terminated patch',()=>{
+    const before='export default () => <button>Save</button>';
+    const after=before.replace('Save','Share');
+    write('Card.tsx',before);
+    const order:string[]=[];
+    plan('Card.tsx').push('A1='+after+'\nDONE\n',()=>order.push(read('Card.tsx')),draft=>{
+      expect(draft).toMatchObject({file:'Card.tsx',text:after,cursor:after.length});
+      order.push(read('Card.tsx'));
+    });
+    expect(order).toEqual([before,after]);
+  });
+
   it('projects partial code at shifted lines without writing an unfinished draft',()=>{
     write('ui.js','let a;\nrun();');
     const src=plan('index.html','ui.js');

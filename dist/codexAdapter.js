@@ -140,7 +140,7 @@ export class CodexAdapter {
                     if (session !== this.session || conflict)
                         return;
                     try {
-                        source.push(output, (...args) => handlers.onEdit?.(...args));
+                        source.push(output, (...args) => handlers.onEdit?.(...args), handlers.onWriting);
                         const draft = source.preview(output);
                         if (draft)
                             handlers.onWriting?.(draft);
