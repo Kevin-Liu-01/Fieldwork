@@ -123,9 +123,13 @@ dd { margin-top:10px; font-size:clamp(22px,2vw,34px); font-weight:550; white-spa
   #description { font-size:16px; }
   .trail-actions { gap:6px; }
   .carousel { display:none; }
-  .trail-picker { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-top:24px; }
-  .trail-choice { min-height:72px; padding:10px 12px; }
-  .trail-choice strong { margin-top:5px; font-size:18px; }
+  .trail-picker { grid-template-columns:1fr; gap:8px; }
+  .trail-choice:not([hidden]) { display:grid; grid-template-columns:minmax(0,1fr); align-content:center; min-height:76px; padding:10px 12px 10px calc(33% + 14px); border-radius:10px; }
+  .trail-choice img { width:33%; right:auto; opacity:.82; }
+  .trail-choice::before { background:linear-gradient(90deg,#07151220 0%,#07151242 30%,#071512c9 38%,#07151275 100%); }
+  .trail-choice strong { margin:0; font-size:19px; line-height:1.15; }
+  .trail-choice span { font-size:10px; letter-spacing:1.2px; }
+  .trail-choice span + span { margin-top:3px; }
   .trail-actions #view { height:42px; padding:0 14px; font-size:14px; gap:8px; }
   .carousel button,.trail-actions #save { width:42px; height:42px; }
   .summary dl { display:grid; grid-template-columns:1fr 1fr; }
