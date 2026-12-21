@@ -1,4 +1,4 @@
-import type { AgentAdapter, AgentRunOptions, StreamHandlers } from './agentAdapter.js';
+import type { AgentAdapter, StreamHandlers } from './agentAdapter.js';
 export interface ClaudeCodeAdapterOptions {
     /** Working directory the agent operates in (the app's project root). */
     cwd: string;
@@ -22,12 +22,11 @@ export declare class ClaudeCodeAdapter implements AgentAdapter {
     isAvailable(): boolean;
     get busy(): boolean;
     abort(): void;
-    reset(): void;
     /**
      * Send one user message; streams text deltas via handlers.
      * Only one in-flight message at a time.
      */
-    send(prompt: string, handlers: StreamHandlers, options?: AgentRunOptions): void;
+    send(prompt: string, handlers: StreamHandlers): void;
     private handleEvent;
 }
 //# sourceMappingURL=claudeCodeAdapter.d.ts.map

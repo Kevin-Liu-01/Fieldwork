@@ -3,8 +3,8 @@
 // kept via `--resume <session_id>` so the chat has memory across messages.
 
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import type { AgentAdapter, AgentRunOptions, StreamHandlers } from './agentAdapter.js';
-import { FIELDWORK_SYSTEM_PROMPT } from './agentAdapter.js';
+import type { AgentAdapter, StreamHandlers } from './agentAdapter.js';
+import { DESIGN_IDE_SYSTEM_PROMPT } from './agentAdapter.js';
 
 export interface ClaudeCodeAdapterOptions {
   /** Working directory the agent operates in (the app's project root). */
@@ -30,13 +30,13 @@ export class ClaudeCodeAdapter implements AgentAdapter {
     this.cwd = opts.cwd;
     this.binary = opts.binary ?? 'claude';
     this.permissionMode = opts.permissionMode ?? 'acceptEdits';
-    this.systemPromptAppend = opts.systemPromptAppend ?? FIELDWORK_SYSTEM_PROMPT;
+    this.systemPromptAppend = opts.systemPromptAppend ?? DESIGN_IDE_SYSTEM_PROMPT;
   }
 
   /** True if the CLI binary is reachable. */
   isAvailable(): boolean {
     try {
-      const res = spawnSync(this.binary, ['--version'], { cwd: this.cwd, timeout: 10_000, encoding: 'utf8' });
+      const res = spawnSync(this.binary, ['--version'], { timeout: 10_000, encoding: 'utf8' });
       return res.status === 0;
     } catch {
       return false;
@@ -54,16 +54,11 @@ export class ClaudeCodeAdapter implements AgentAdapter {
     }
   }
 
-  reset(): void {
-    this.abort();
-    this.sessionId = undefined;
-  }
-
   /**
    * Send one user message; streams text deltas via handlers.
    * Only one in-flight message at a time.
    */
-  send(prompt: string, handlers: StreamHandlers, options: AgentRunOptions = {}): void {
+  send(prompt: string, handlers: StreamHandlers): void {
     if (this.current) {
       handlers.onError('Agent is still working on the previous message.');
       return;
@@ -81,8 +76,6 @@ export class ClaudeCodeAdapter implements AgentAdapter {
       '--append-system-prompt',
       this.systemPromptAppend
     ];
-    if (options.model && options.model !== 'default') args.push('--model', options.model);
-    if (options.effort) args.push('--effort', options.effort);
     if (this.sessionId) args.push('--resume', this.sessionId);
 
     const child = spawn(this.binary, args, {

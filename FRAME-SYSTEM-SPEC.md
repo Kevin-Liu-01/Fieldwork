@@ -1,22 +1,10 @@
-# Retired frame-system decision
+# Drafting canvas
 
-Status: retired and removed from the runtime on 2026-08-27.
+The running app is the canvas. Do not change its layout, typography or viewport to accommodate tools. Do not draw an ornamental border around the page.
 
-Fieldwork briefly explored a full-viewport perimeter chassis with SVG bays, a left version rail, a bottom tool dock, and a separate conversation tray. Browser testing showed that the construction competed with the application, duplicated navigation, and made the tool harder to understand.
-
-The replacement is deliberately smaller:
-
-```text
-localhost page                         Fieldwork
-┌──────────────────────────────┬────────────────┐
-│                              │ header         │
-│ real application             ├────────────────┤
-│ remains the canvas           │ view + actions │
-│                              ├────────────────┤
-│                              │ one workspace  │
-└──────────────────────────────┴────────────────┘
-```
-
-The active contract lives in [`DESIGN.md`](DESIGN.md). The implementation is `src/overlay/FieldworkPanel.tsx`, `src/overlay/AgentSwitcher.tsx`, and `src/overlay/agent-dock-theme.css.ts`.
-
-The old frame modules and layered cream/studio themes were deleted. New work must not recreate detached rails, duplicate conversation surfaces, perimeter geometry, or hidden command navigation. Every capability should remain reachable through the single view selector or persistent action row.
+- Project and versions belong on the left of the header. Keep screen presets centered and settings on the right. Move presets to Settings on small screens.
+- Top and left scales measure CSS pixels. Tick clicks, drags, keyboard steps and presets share a responsive iframe. Resize directly during a drag, animate the entire surface between presets and checkpoint each drag once. Keep the frame mounted through all tool changes. Selectors and captures use the active document; only highlights and menus convert to editor coordinates.
+- Select (V) targets components and right-click reveals actions. Browse (H) passes touches, clicks and typing through to the site. Draw (D) annotates the active viewport. Group these tools beside the prompt, Chat and Preview. Reveal history and artifacts above it. Move the agent pointer between real targets only.
+- The inspector overlays the app. Keep the dock centered until it would collide, then translate it without rewrapping. Crossfade inspector pages within fixed bounds. Respect reduced motion.
+- Hover Preview for the saved page. Click to stay. Escape returns to the same workspace and draft. P previews current edits. Touch users can tap directly.
+- Use Katagami Round, graphite controls, blue focus and text or icons for status. Respect reduced motion. Check toolbar reachability, hover dismissal, keyboard and touch at desktop, tablet and phone sizes.

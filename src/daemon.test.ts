@@ -1,8 +1,9 @@
 import { createServer } from 'node:net';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { CodexAdapter } from './codexAdapter.js';
 import WebSocket from 'ws';
 import { copyWorkspace, startDaemon, type Daemon } from './daemon.js';
 import type { DesignBrief, ServerMessage } from './protocol.js';
@@ -38,14 +39,187 @@ describe('daemon', () => {
   let root: string | undefined;
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     await daemon?.close();
     if (root) rmSync(root, { recursive: true, force: true });
     daemon = undefined;
     root = undefined;
   });
 
+  it('scopes source editing to opted-in project files and rejects invalid and stale writes',async()=>{
+    root=mkdtempSync(join(tmpdir(),'design-ide-source-'));
+    const port=await availablePort();
+    const path=join(root,'ui.css');
+    const before='main {display:grid}';
+    writeFileSync(path,before);
+    writeFileSync(join(root,'private.js'),'const secret = 1;');
+    daemon=await startDaemon({port,projectRoot:root,agentProvider:'none',liveSources:['ui.css']});
+    const call=(action:string,fields:object={},origin='http://127.0.0.1:5173')=>fetch('http://127.0.0.1:'+port+'/api/inspect',{
+      method:'POST',headers:{'Content-Type':'application/json',...(origin?{Origin:origin}:{})},
+      body:JSON.stringify({action,file:'ui.css',before,...fields})
+    });
+    expect((await call('list',{},'')).status).toBe(403);
+    expect((await call('read',{},'http://example.org')).status).toBe(403);
+    expect(await (await call('list')).json()).toEqual({files:['ui.css']});
+    expect((await call('read',{file:'private.js'})).status).toBe(403);
+    expect(await (await call('read')).json()).toEqual({text:before});
+    expect((await call('format',{file:'private.js',text:before})).status).toBe(403);
+    expect(await (await call('format',{text:before})).json()).toEqual({text:'main {\n  display: grid;\n}\n'});
+    expect(readFileSync(path,'utf8')).toBe(before);
+    expect((await call('save',{text:'.bad {'})).ok).toBe(false);
+    expect(readFileSync(path,'utf8')).toBe(before);
+    const text='main {display:flex}';
+    expect((await call('save',{text})).ok).toBe(true);
+    expect((await call('save',{text:before})).ok).toBe(false);
+    expect(readFileSync(path,'utf8')).toBe(text);
+  });
+
+  it('streams only tracked drafts, appends deltas and clears an aborted revision without saving',async()=>{
+    const dir=root=mkdtempSync(join(tmpdir(),'design-ide-writing-'));
+    const port=await availablePort();
+    writeFileSync(join(dir,'ui.css'),'a{}\n');
+    vi.spyOn(CodexAdapter.prototype,'isAvailable').mockReturnValue(true);
+    vi.spyOn(CodexAdapter.prototype,'warmUp').mockImplementation(()=>{});
+    vi.spyOn(CodexAdapter.prototype,'send').mockImplementation((_prompt,handlers)=>{
+      const diff='@@ -1 +1 @@\n-a{}\n+a{color:red}\n';
+      handlers.onPatch?.('private.css',diff);
+      handlers.onWriting?.({file:'private.css',text:'secret',cursor:6});
+      handlers.onPatch?.('ui.css',diff);
+      handlers.onWriting?.({file:'ui.css',text:'a{color:red};\n',cursor:13});
+      handlers.onError('Cancelled');
+    });
+    daemon=await startDaemon({port,projectRoot:dir,liveSources:['ui.css']});
+    const socket=new WebSocket(`ws://127.0.0.1:${port}/ws`,{origin:'http://127.0.0.1:5173'});
+    await nextMessage(socket,'brief');
+    const events:ServerMessage[]=[];
+    socket.on('message',raw=>{
+      const msg=JSON.parse(raw.toString());
+      if(['agent-edit','agent-writing','agent-append'].includes(msg.type))events.push(msg);
+    });
+    const error=nextMessage(socket,'agent-error');
+    socket.send(JSON.stringify({type:'agent-message',content:'Update the theme'}));
+    await error;
+    socket.close();
+    expect(events).toEqual([
+      {type:'agent-writing',draft:{file:'ui.css',before:'a{}\n',files:['ui.css'],text:'a{color:red}\n',cursor:12}},
+      {type:'agent-append',added:';'},
+      {type:'agent-writing'}
+    ]);
+    expect(readFileSync(join(dir,'ui.css'),'utf8')).toBe('a{}\n');
+  });
+
+  it('follows saved revisions only, including a final shell change with no edit callback',async()=>{
+    const dir=root=mkdtempSync(join(tmpdir(),'design-ide-follow-'));
+    const port=await availablePort();
+    const path=join(dir,'ui.css');
+    writeFileSync(path,'a{}\nb{}');
+    vi.spyOn(CodexAdapter.prototype,'isAvailable').mockReturnValue(true);
+    vi.spyOn(CodexAdapter.prototype,'warmUp').mockImplementation(()=>{});
+    vi.spyOn(CodexAdapter.prototype,'send').mockImplementation((_prompt,handlers)=>{
+      writeFileSync(join(dir,'private.js'),'not opted in');
+      handlers.onEdit?.('private.js',1,'not opted in');
+      writeFileSync(path,'a{}\nx{}\nb{}');
+      handlers.onEdit?.('ui.css',1,'x{}');
+      handlers.onEdit?.('ui.css',1,'x{}');
+      writeFileSync(path,'a{}\nx{}\ny{}');
+      handlers.onDone('Done');
+    });
+    daemon=await startDaemon({port,projectRoot:dir,liveSources:['ui.css']});
+    const socket=new WebSocket(`ws://127.0.0.1:${port}/ws`,{origin:'http://127.0.0.1:5173'});
+    await nextMessage(socket,'brief');
+    const edits:ServerMessage[]=[];
+    socket.on('message',raw=>{
+      const msg=JSON.parse(raw.toString());
+      if(msg.type==='agent-edit') edits.push(msg);
+    });
+    const done=nextMessage(socket,'agent-done');
+    socket.send(JSON.stringify({type:'agent-message',content:'Update the theme'}));
+    await done;
+    socket.close();
+    expect(edits).toMatchObject([
+      {file:'ui.css',files:['ui.css'],text:'a{}\nx{}\nb{}',line:2,ranges:[{from:2,to:2}]},
+      {file:'ui.css',text:'a{}\nx{}\ny{}',line:3,ranges:[{from:3,to:3}]}
+    ]);
+  });
+
+  it('attaches a saved drawing and its targets only on explicit implementation', async () => {
+    root = mkdtempSync(join(tmpdir(), 'design-ide-draw-'));
+    writeFileSync(join(root, 'guide.css'), '#view { background:#87eac1; }\n#view:hover { background:#b3f6dc; }');
+    const port = await availablePort();
+    vi.spyOn(CodexAdapter.prototype, 'isAvailable').mockReturnValue(true);
+    const run = vi.spyOn(CodexAdapter.prototype, 'send').mockImplementation((_prompt, handlers) => {
+      handlers.onDone('Changed the button');
+    });
+    daemon = await startDaemon({port, projectRoot:root});
+    const socket = new WebSocket(`ws://127.0.0.1:${port}/ws`, {origin:'http://127.0.0.1:5173'});
+    await nextMessage(socket,'brief');
+    const drawing = {
+      type:'drawing-snapshot', note:'Make the button orange', url:'http://127.0.0.1:5173/#seceda',
+      screenshot:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9WlDKT8AAAAASUVORK5CYII=',
+      marks:[{tool:'arrow',selector:'#view',x:10,y:20,width:60,height:70}],
+      styleHint:'/guide.css #view { background-color:rgb(135, 234, 193) }\n/guide.css #view:hover { background-color:rgb(179, 246, 220) }',
+      viewport:{width:1440,height:900,scrollX:0,scrollY:0}
+    };
+    const saved = nextMessage(socket,'drawing-saved');
+    socket.send(JSON.stringify(drawing));
+    await saved;
+    expect(run).not.toHaveBeenCalled();
+    const viewer = new WebSocket(`ws://127.0.0.1:${port}/ws`, {origin:'http://127.0.0.1:5173'});
+    await nextMessage(viewer,'brief');
+    const mirrored = nextMessage(viewer,'session');
+    const receipt = nextMessage(socket,'session');
+    const done = nextMessage(socket,'agent-done');
+    socket.send(JSON.stringify({...drawing,sendToAgent:true}));
+    const message = (await receipt).messages[0];
+    expect(await mirrored).toMatchObject({agentBusy:true, messages:[message]});
+    viewer.close();
+    expect((await done).content).toBe('Changed the button');
+    socket.close();
+    expect(run).toHaveBeenCalledTimes(1);
+    const [prompt,,image] = run.mock.calls[0];
+    expect(prompt).toContain('#view');
+    expect(prompt).toContain('guide.css:1\n#view { background:#87eac1; }');
+    expect(prompt).toContain('guide.css:2\n#view:hover { background:#b3f6dc; }');
+    expect(prompt).toContain('1440');
+    expect(prompt).toContain(drawing.note);
+    expect(image).toMatch(/drawings[/\\]draw-.*\.png$/);
+    expect(readFileSync(image!).toString('base64')).toBe(drawing.screenshot.split(',')[1]);
+    expect(message.artifacts).toEqual(expect.arrayContaining([expect.objectContaining({kind:'drawing'})]));
+  });
+
+  it('separates research from edits, deduplicates sources and handles pinned context', async () => {
+    root = mkdtempSync(join(tmpdir(),'design-ide-references-'));
+    const port = await availablePort();
+    vi.spyOn(CodexAdapter.prototype,'isAvailable').mockReturnValue(true);
+    vi.spyOn(CodexAdapter.prototype,'warmUp').mockImplementation(()=>{});
+    const run = vi.spyOn(CodexAdapter.prototype,'send').mockImplementation((_prompt,handlers)=>{
+      handlers.onSource?.('javascript:alert(1)');
+      handlers.onSource?.('https://example.com/trails','Trail guide');
+      handlers.onDone('See [Trail guide](https://example.com/trails)');
+    });
+    daemon = await startDaemon({port,projectRoot:root,liveStylesheets:[]});
+    const socket = new WebSocket(`ws://127.0.0.1:${port}/ws`,{origin:'http://127.0.0.1:5173'});
+    expect((await nextMessage(socket,'hello')).canExplore).toBe(true);
+    const cards = nextMessage(socket,'agent-artifacts');
+    const done = nextMessage(socket,'agent-done');
+    socket.send(JSON.stringify({type:'agent-message',explore:true,content:'Find trail designs'}));
+    expect((await cards).artifacts).toEqual([{kind:'source',label:'Trail guide',path:'https://example.com/trails'}]);
+    expect((await done).artifacts).toHaveLength(1);
+    expect(run.mock.calls[0][4]).toBe(true);
+    const receipt = nextMessage(socket,'session');
+    const viewport={width:375,height:730,scrollX:0,scrollY:132};
+    socket.send(JSON.stringify({type:'agent-message',content:'Use it',context:{viewport},references:['file:///secret','https://example.com/trails']}));
+    const messages = (await receipt).messages;
+    expect(messages[1]).toMatchObject({role:'assistant',provider:'codex'});
+    expect(messages[2].artifacts).toEqual([{kind:'source',label:'example.com',path:'https://example.com/trails'}]);
+    expect(run.mock.calls[1][0]).toContain('Pinned design references');
+    expect(run.mock.calls[1][0]).toContain('Viewport in CSS pixels: '+JSON.stringify(viewport));
+    expect(run.mock.calls[1][0]).not.toContain('file:///secret');
+    socket.close();
+  });
+
   it('reports configured provider state without requiring an agent binary', async () => {
-    root = mkdtempSync(join(tmpdir(), 'fieldwork-test-'));
+    root = mkdtempSync(join(tmpdir(), 'design-ide-test-'));
     const port = await availablePort();
     daemon = await startDaemon({ port, projectRoot: root, agentProvider: 'none' });
 
@@ -58,10 +232,6 @@ describe('daemon', () => {
       ok: true,
       agentProvider: 'none',
       agentAvailable: false,
-      agents: [
-        { provider: 'codex', label: 'Codex', active: false },
-        { provider: 'claude', label: 'Claude Code', active: false }
-      ],
       allowedOrigins: ['http://127.0.0.1:5173', 'http://localhost:5173']
     });
     expect(config.tokens['color.accent'].value).toBe('#ef4f32');
@@ -70,118 +240,8 @@ describe('daemon', () => {
     expect(acceptedOrigin.headers.get('access-control-allow-origin')).toBe('http://127.0.0.1:5173');
   });
 
-  it('persists runtime agent settings and tags streamed conversations by provider', async () => {
-    root = mkdtempSync(join(tmpdir(), 'fieldwork-agents-'));
-    const fakeCodex = join(root, 'fake-codex.mjs');
-    writeFileSync(fakeCodex, `#!/usr/bin/env node
-import { writeFileSync } from 'node:fs';
-writeFileSync('agent-args.json', JSON.stringify(process.argv.slice(2)));
-if (!process.argv.includes('--version')) {
-  console.log(JSON.stringify({ type: 'thread.started', thread_id: '00000000-0000-4000-8000-000000000001' }));
-  console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'Applied the localhost fix.' } }));
-}
-`);
-    chmodSync(fakeCodex, 0o755);
-    const port = await availablePort();
-    daemon = await startDaemon({ port, projectRoot: root, agentProvider: 'codex', codexBinary: fakeCodex, claudeBinary: join(root, 'missing-claude') });
-    const socket = new WebSocket(`ws://127.0.0.1:${port}/ws`, { origin: 'http://127.0.0.1:5173' });
-    await new Promise<void>((resolve, reject) => { socket.once('open', resolve); socket.once('error', reject); });
-
-    const configured = nextMessage(socket, 'agents-configured');
-    socket.send(JSON.stringify({
-      type: 'configure-agents',
-      agents: [
-        { provider: 'codex', active: true, model: 'gpt-5.6-terra', effort: 'xhigh' },
-        { provider: 'claude', active: false, model: 'default', effort: 'high' }
-      ]
-    }));
-    expect((await configured).agents.find((agent) => agent.provider === 'codex')).toMatchObject({ active: true, model: 'gpt-5.6-terra', effort: 'xhigh' });
-
-    const chunk = nextMessage(socket, 'agent-chunk');
-    const done = nextMessage(socket, 'agent-done');
-    socket.send(JSON.stringify({ type: 'agent-message', content: 'Fix the hero.', providers: ['codex'], context: { url: 'http://127.0.0.1:5173' } }));
-    expect(await chunk).toMatchObject({ provider: 'codex', content: 'Applied the localhost fix.' });
-    const completed = await done;
-    expect(completed.provider).toBe('codex');
-    expect(completed.messageId).toMatch(/^agent-codex-/);
-    socket.close();
-
-    const args = JSON.parse(readFileSync(join(root, 'agent-args.json'), 'utf8')) as string[];
-    expect(args).toContain('gpt-5.6-terra');
-    expect(args).toContain('model_reasoning_effort="xhigh"');
-    expect(JSON.parse(readFileSync(join(root, '.fieldwork', 'agents.json'), 'utf8')).codex).toMatchObject({ active: true, model: 'gpt-5.6-terra', effort: 'xhigh' });
-    expect(JSON.parse(readFileSync(join(root, '.fieldwork', 'session.json'), 'utf8')).at(-1)).toMatchObject({ role: 'assistant', provider: 'codex', model: 'gpt-5.6-terra', effort: 'xhigh' });
-  });
-
-  it('fans one visual instruction into separate Codex and Claude Code conversations', async () => {
-    root = mkdtempSync(join(tmpdir(), 'fieldwork-fanout-'));
-    const fakeCodex = join(root, 'fake-codex.mjs');
-    const fakeClaude = join(root, 'fake-claude.mjs');
-    writeFileSync(fakeCodex, `#!/usr/bin/env node
-if (!process.argv.includes('--version')) {
-  console.log(JSON.stringify({ type: 'thread.started', thread_id: '00000000-0000-4000-8000-000000000003' }));
-  console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'Codex visual fix.' } }));
-}
-`);
-    writeFileSync(fakeClaude, `#!/usr/bin/env node
-if (!process.argv.includes('--version')) {
-  console.log(JSON.stringify({ type: 'result', result: 'Claude visual fix.', session_id: '00000000-0000-4000-8000-000000000004' }));
-}
-`);
-    chmodSync(fakeCodex, 0o755);
-    chmodSync(fakeClaude, 0o755);
-    const port = await availablePort();
-    daemon = await startDaemon({ port, projectRoot: root, agentProvider: 'none', codexBinary: fakeCodex, claudeBinary: fakeClaude });
-    const socket = new WebSocket(`ws://127.0.0.1:${port}/ws`, { origin: 'http://127.0.0.1:5173' });
-    await new Promise<void>((resolve, reject) => { socket.once('open', resolve); socket.once('error', reject); });
-
-    const configured = nextMessage(socket, 'agents-configured');
-    socket.send(JSON.stringify({
-      type: 'configure-agents',
-      agents: [
-        { provider: 'codex', active: true, model: 'default', effort: 'high' },
-        { provider: 'claude', active: true, model: 'sonnet', effort: 'medium' }
-      ]
-    }));
-    await configured;
-
-    const completions = new Promise<Array<Extract<ServerMessage, { type: 'agent-done' }>>>((resolve, reject) => {
-      const messages: Array<Extract<ServerMessage, { type: 'agent-done' }>> = [];
-      const timeout = setTimeout(() => reject(new Error('Timed out waiting for both providers')), 3_000);
-      socket.on('message', (raw) => {
-        const message = JSON.parse(raw.toString()) as ServerMessage;
-        if (message.type !== 'agent-done') return;
-        messages.push(message);
-        if (messages.length === 2) {
-          clearTimeout(timeout);
-          resolve(messages);
-        }
-      });
-    });
-    socket.send(JSON.stringify({ type: 'agent-message', content: 'Fix the selected card.', providers: ['codex', 'claude'], context: { selectedElement: '.card' } }));
-
-    const done = await completions;
-    expect(new Set(done.map((message) => message.provider))).toEqual(new Set(['codex', 'claude']));
-    expect(done.find((message) => message.provider === 'codex')?.content).toBe('Codex visual fix.');
-    expect(done.find((message) => message.provider === 'claude')?.content).toBe('Claude visual fix.');
-    const session = JSON.parse(readFileSync(join(root, '.fieldwork', 'session.json'), 'utf8')) as Array<{ role: string; provider?: string }>;
-    expect(session.filter((message) => message.role === 'assistant').map((message) => message.provider).sort()).toEqual(['claude', 'codex']);
-    socket.close();
-  });
-
-  it('migrates legacy local state into the Fieldwork directory', async () => {
-    root = mkdtempSync(join(tmpdir(), 'fieldwork-migration-'));
-    mkdirSync(join(root, '.design-ide'));
-    writeFileSync(join(root, '.design-ide', 'session.json'), '[]');
-    const port = await availablePort();
-
-    daemon = await startDaemon({ port, projectRoot: root, agentProvider: 'none' });
-
-    expect(existsSync(join(root, '.fieldwork', 'session.json'))).toBe(true);
-  });
-
   it('rejects websocket clients from non-loopback web origins', async () => {
-    root = mkdtempSync(join(tmpdir(), 'fieldwork-origin-'));
+    root = mkdtempSync(join(tmpdir(), 'design-ide-origin-'));
     const port = await availablePort();
     daemon = await startDaemon({ port, projectRoot: root, agentProvider: 'none' });
 
@@ -196,7 +256,7 @@ if (!process.argv.includes('--version')) {
   });
 
   it('promotes the immutable brief captured with a version', async () => {
-    root = mkdtempSync(join(tmpdir(), 'fieldwork-brief-'));
+    root = mkdtempSync(join(tmpdir(), 'design-ide-brief-'));
     const port = await availablePort();
     daemon = await startDaemon({ port, projectRoot: root, agentProvider: 'none' });
     const socket = new WebSocket(`ws://127.0.0.1:${port}/ws`, { origin: 'http://127.0.0.1:5173' });
@@ -210,11 +270,10 @@ if (!process.argv.includes('--version')) {
       objective: 'Partial but valid brief',
       acceptanceCriteria: [],
       fixtureIds: [],
-      capabilityIds: [],
       status: 'draft'
     });
 
-    const briefA: DesignBrief = { id: 'brief-a', objective: 'Preserve brief A', audience: 'operators', direction: 'precise', tension: 'dense yet calm', forbidden: 'generic cards', acceptanceCriteria: ['Proof stays linked'], fixtureIds: [], capabilityIds: ['design-review'], status: 'locked', updatedAt: 1 };
+    const briefA: DesignBrief = { id: 'brief-a', objective: 'Preserve brief A', audience: 'operators', direction: 'precise', tension: 'dense yet calm', forbidden: 'generic cards', acceptanceCriteria: ['Proof stays linked'], fixtureIds: [], status: 'locked', updatedAt: 1 };
     const briefAResponse = nextMessage(socket, 'brief');
     socket.send(JSON.stringify({ type: 'brief-update', brief: briefA }));
     await briefAResponse;
@@ -237,14 +296,12 @@ if (!process.argv.includes('--version')) {
     socket.close();
 
     const contract = readFileSync(join(root, 'DESIGN.md'), 'utf8');
-    expect(contract).toContain('Approved Fieldwork contract');
     expect(contract).toContain('Preserve brief A');
-    expect(contract).toContain('Design Review');
     expect(contract).not.toContain('New brief B');
   });
 
   it('persists visual-context artifacts with conversation messages', async () => {
-    root = mkdtempSync(join(tmpdir(), 'fieldwork-artifacts-'));
+    root = mkdtempSync(join(tmpdir(), 'design-ide-artifacts-'));
     const port = await availablePort();
     daemon = await startDaemon({ port, projectRoot: root, agentProvider: 'none' });
     const socket = new WebSocket(`ws://127.0.0.1:${port}/ws`, { origin: 'http://127.0.0.1:5173' });
@@ -281,19 +338,19 @@ if (!process.argv.includes('--version')) {
   });
 
   it('snapshots a project into its local state directory without recursing', () => {
-    root = mkdtempSync(join(tmpdir(), 'fieldwork-snapshot-'));
+    root = mkdtempSync(join(tmpdir(), 'design-ide-snapshot-'));
     writeFileSync(join(root, 'index.html'), '<main>specimen</main>');
     mkdirSync(join(root, 'src'));
     writeFileSync(join(root, 'src', 'app.ts'), 'export const ready = true;');
     mkdirSync(join(root, 'node_modules'));
     writeFileSync(join(root, 'node_modules', 'ignored.js'), 'ignored');
 
-    const destination = join(root, '.fieldwork', 'workspaces', 'v1');
+    const destination = join(root, '.design-ide', 'workspaces', 'v1');
     copyWorkspace(root, destination);
 
     expect(existsSync(join(destination, 'index.html'))).toBe(true);
     expect(existsSync(join(destination, 'src', 'app.ts'))).toBe(true);
     expect(existsSync(join(destination, 'node_modules'))).toBe(false);
-    expect(existsSync(join(destination, '.fieldwork'))).toBe(false);
+    expect(existsSync(join(destination, '.design-ide'))).toBe(false);
   });
 });

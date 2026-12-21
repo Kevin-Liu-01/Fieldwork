@@ -1,18 +1,17 @@
-// Fieldwork public API.
+// Design IDE public API.
 export { ComponentLibrary } from './types.js';
 export { DesignSystemEvaluator } from './designSystemEvaluator.js';
 export { COMPONENT_LIBRARY_INDEX, COMPONENT_CATEGORIES, getComponentLibraryByNeed, getComponentsByCategory } from './componentLibrary.js';
 export { startDaemon, daemonAlive, daemonHealth } from './daemon.js';
-export { fieldwork, designIDE } from './vite-plugin.js';
+export { designIDE } from './vite-plugin.js';
 export { ClaudeCodeAdapter } from './claudeCodeAdapter.js';
 export { CodexAdapter } from './codexAdapter.js';
 export { DESIGN_FIXTURES } from './designFixtures.js';
-export { FIELDWORK_CAPABILITIES, formatCapabilitiesForAgent, getFieldworkCapabilities, getFieldworkCapability } from './fieldworkCapabilities.js';
 export { DEFAULT_DAEMON_PORT } from './protocol.js';
 /** Inject the overlay into any running page by loading the daemon's bundle. */
 export function injectOverlay(options = {}) {
     const port = options.port ?? 9876;
-    window.__FIELDWORK_PORT__ = port;
+    window.__DESIGN_IDE_PORT__ = port;
     const script = document.createElement('script');
     script.src = `http://127.0.0.1:${port}/overlay.js`;
     script.defer = true;

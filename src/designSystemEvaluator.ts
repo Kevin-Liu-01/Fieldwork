@@ -6,6 +6,7 @@ import {
   ComponentSuggestion
 } from './types.js';
 import { COMPONENT_LIBRARY_INDEX, getComponentLibraryByNeed } from './componentLibrary.js';
+import {normalizeColor} from './elementChecks.js';
 
 /** getPropertyValue requires kebab-case; accept camelCase everywhere. */
 function readStyle(styles: CSSStyleDeclaration, prop: string): string {
@@ -19,7 +20,7 @@ export class DesignSystemEvaluator {
    * Audit a single DOM element against design system
    */
   auditElement(element: HTMLElement, selector: string): UIElementAudit {
-    const computedStyles = window.getComputedStyle(element);
+    const computedStyles = element.ownerDocument.defaultView!.getComputedStyle(element);
     const violations: AuditViolation[] = [];
     const appliedTokens: string[] = [];
 
@@ -51,7 +52,7 @@ export class DesignSystemEvaluator {
       selector,
       tag: element.tagName.toLowerCase(),
       computedStyles: this.serializeStyles(computedStyles),
-      appliedTokens,
+      appliedTokens: [...new Set(appliedTokens)],
       violations,
       score,
       suggestions
@@ -60,21 +61,25 @@ export class DesignSystemEvaluator {
 
   private checkColors(element: HTMLElement, styles: CSSStyleDeclaration, appliedTokens: string[]): AuditViolation[] {
     const violations: AuditViolation[] = [];
-    const colorProps = ['color', 'backgroundColor', 'borderColor'];
+    const colorProps = ['color', 'background-color'];
+    for (const edge of ['top','right','bottom','left']) {
+      if (parseFloat(styles.getPropertyValue('border-'+edge+'-width'))>0) colorProps.push('border-'+edge+'-color');
+    }
 
     for (const prop of colorProps) {
       const value = readStyle(styles, prop);
       if (!value || value === 'transparent' || value === 'rgba(0, 0, 0, 0)') continue;
 
+      if (prop.startsWith('border-') && violations.some(v=>v.property?.startsWith('border-') && v.actual===value)) continue;
       const tokenMatch = this.findMatchingToken(value, 'color');
       if (tokenMatch) {
         appliedTokens.push(tokenMatch);
       } else if (this.designSystem.enforceRules.banHardcodedColors && this.isHardcodedColor(value)) {
         violations.push({
           type: 'color',
-          severity: 'error',
-          message: `Hardcoded color detected: ${value}. Use design system token instead.`,
-          suggestion: `Map to a semantic color token like color.text.primary or color.surface.page`
+          severity: 'info', property:prop, actual:value,
+          message: `${prop}: ${value} does not match a project color.`,
+          suggestion: 'Check the palette before adding a new token.'
         });
       }
     }
@@ -84,7 +89,11 @@ export class DesignSystemEvaluator {
 
   private checkSpacing(element: HTMLElement, styles: CSSStyleDeclaration, appliedTokens: string[]): AuditViolation[] {
     const violations: AuditViolation[] = [];
-    const spacingProps = ['margin', 'padding', 'gap', 'rowGap', 'columnGap'];
+    const spacingProps = ['margin', 'padding'];
+    if (/flex|grid/.test(styles.display)) {
+      if (styles.rowGap===styles.columnGap) spacingProps.push('gap');
+      else spacingProps.push('row-gap','column-gap');
+    }
 
     for (const prop of spacingProps) {
       const value = readStyle(styles, prop);
@@ -95,8 +104,7 @@ export class DesignSystemEvaluator {
         appliedTokens.push(tokenMatch);
       } else if (this.designSystem.enforceRules.banArbitrarySpacing && !this.isTokenValue(value)) {
         const pixelValues = [...value.matchAll(/(-?\d+(?:\.\d+)?)px/g)]
-          .map((match) => Math.abs(Number(match[1])))
-          .filter((px) => px > 0);
+          .map((match) => Number(match[1])).filter(px=>px>0);
 
         for (const px of [...new Set(pixelValues)]) {
           const nearest = this.findNearestSpacingToken(px);
@@ -106,7 +114,9 @@ export class DesignSystemEvaluator {
           }
 
           violations.push({
-            type: 'spacing',
+            type: 'spacing',property:prop,actual:value,token:nearest.name,
+            replacement:Math.abs(px-parseFloat(nearest.value))<=4 ?
+              value.split(' ').map(v=>v===px+'px'?nearest.value:v).join(' ') : undefined,
             severity: 'warning',
             message: `Arbitrary ${prop}: ${px}px. Use a design system spacing token.`,
             suggestion: `Use ${nearest.name} (${nearest.value})`
@@ -131,7 +141,7 @@ export class DesignSystemEvaluator {
       const px = parseInt(radiusValue);
       if (px > 12 && element.className.includes('card')) {
         violations.push({
-          type: 'radius',
+          type: 'radius', property:'border-radius',actual:radiusValue,
           severity: 'info',
           message: `Large border radius (${radiusValue}) on card. Cards typically use radius.8 or smaller.`,
           suggestion: `Consider radius.8 (8px) for operational surfaces, or radius.16 (16px) for consumer surfaces`
@@ -147,14 +157,13 @@ export class DesignSystemEvaluator {
     const fontSize = readStyle(styles, 'fontSize');
     const fontFamily = readStyle(styles, 'fontFamily');
 
-    if (fontSize && this.findMatchingToken(fontSize, 'typography')) {
-      appliedTokens.push(`typography.size.${fontSize}`);
-    }
+    const sizeToken = this.findMatchingToken(fontSize, 'typography');
+    if (sizeToken) appliedTokens.push(sizeToken);
 
     // Check for viewport-scaled font sizes (bad practice)
     if (fontSize && fontSize.includes('vw')) {
       violations.push({
-        type: 'color',
+        type: 'typography',
         severity: 'error',
         message: `Viewport-scaled font size: ${fontSize}. Use stable type scales instead.`,
         suggestion: `Use design system typography tokens for consistent sizing`
@@ -166,21 +175,13 @@ export class DesignSystemEvaluator {
 
   private checkMotion(element: HTMLElement, styles: CSSStyleDeclaration, appliedTokens: string[]): AuditViolation[] {
     const violations: AuditViolation[] = [];
-    const transition = readStyle(styles, 'transition');
-
-    if (transition === 'all') {
+    if (styles.transitionProperty==='all' && parseFloat(styles.transitionDuration)>0) {
       violations.push({
         type: 'motion',
         severity: 'warning',
         message: `transition: all detected. Animate transform and opacity instead.`,
         suggestion: `Use transition: transform 300ms ease, opacity 300ms ease`
       });
-    }
-
-    // Check for respect of prefers-reduced-motion
-    const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (!prefersReduced && transition && transition !== 'none') {
-      appliedTokens.push('motion.applied');
     }
 
     return violations;
@@ -196,7 +197,7 @@ export class DesignSystemEvaluator {
         appliedTokens.push(tokenMatch);
       } else if (this.designSystem.enforceRules.banRandomZIndex) {
         violations.push({
-          type: 'color',
+          type: 'shadow',property:'box-shadow',actual:shadow,
           severity: 'warning',
           message: `Non-token shadow: ${shadow}. Use design system shadow tokens.`,
           suggestion: `Use a semantic shadow token like shadow.sm or shadow.lg`
@@ -246,14 +247,15 @@ export class DesignSystemEvaluator {
   /**
    * Evaluate entire page/viewport
    */
-  evaluateViewport(): DesignSystemEvaluationResult {
+  evaluateViewport(document:Document=window.document): DesignSystemEvaluationResult {
+    const view=document.defaultView!;
     const elements = Array.from(document.querySelectorAll('[class], button, input, select, textarea, form'))
       .filter((element) => {
-        if (!(element instanceof HTMLElement)) return false;
+        if (!(element instanceof view.HTMLElement)) return false;
         if (element === document.documentElement || element === document.body) return false;
-        if (element.closest('[data-fieldwork], [data-design-ide]')) return false;
+        if (element.closest('[data-design-ide]')) return false;
         const rect = element.getBoundingClientRect();
-        return rect.width > 0 && rect.height > 0 && rect.bottom >= 0 && rect.top <= window.innerHeight;
+        return rect.width > 0 && rect.height > 0 && rect.bottom >= 0 && rect.top <= view.innerHeight;
       })
       .slice(0, 300);
     const audits: UIElementAudit[] = [];
@@ -261,7 +263,7 @@ export class DesignSystemEvaluator {
     let totalScore = 0;
 
     elements.forEach((el, idx) => {
-      if (el instanceof HTMLElement) {
+      if (el instanceof view.HTMLElement) {
         const audit = this.auditElement(el, `element-${idx}`);
         audits.push(audit);
         allViolations.push(...audit.violations);
@@ -276,7 +278,7 @@ export class DesignSystemEvaluator {
     const insights = this.generateInsights(allViolations, audits);
 
     // Palette analysis
-    const palette = this.analyzeColorPalette();
+    const palette = this.analyzeColorPalette(document);
 
     return {
       health,
@@ -288,14 +290,15 @@ export class DesignSystemEvaluator {
     };
   }
 
-  private analyzeColorPalette() {
+  private analyzeColorPalette(document:Document) {
+    const view=document.defaultView!;
     const colors: string[] = [];
     const elements = document.querySelectorAll('*');
 
     elements.forEach(el => {
-      if (el instanceof HTMLElement && el !== document.documentElement && el !== document.body && !el.closest('[data-fieldwork], [data-design-ide]')) {
-        const color = window.getComputedStyle(el).color;
-        const bg = window.getComputedStyle(el).backgroundColor;
+      if (el instanceof view.HTMLElement && el !== document.documentElement && el !== document.body && !el.closest('[data-design-ide]')) {
+        const color = view.getComputedStyle(el).color;
+        const bg = view.getComputedStyle(el).backgroundColor;
         if (color && color !== 'rgb(0, 0, 0)') colors.push(color);
         if (bg && bg !== 'transparent') colors.push(bg);
       }
@@ -346,7 +349,8 @@ export class DesignSystemEvaluator {
 
   private findMatchingToken(value: string, category: string): string | null {
     for (const [name, token] of Object.entries(this.designSystem.tokens)) {
-      if (token.category === (category as any) && token.value === value) {
+      if (token.category === category && (token.value === value ||
+        (category==='color' && normalizeColor(token.value)===normalizeColor(value)))) {
         return name;
       }
     }
@@ -369,7 +373,7 @@ export class DesignSystemEvaluator {
     const candidates = Object.entries(this.designSystem.tokens)
       .filter(([, token]) => token.category === 'space')
       .map(([name, token]) => ({ name, value: token.value, px: Number.parseFloat(token.value) }))
-      .filter((token) => Number.isFinite(token.px));
+      .filter((token) => Number.isFinite(token.px) && token.value.endsWith('px'));
 
     if (candidates.length === 0) return null;
     const nearest = candidates.reduce((previous, current) =>

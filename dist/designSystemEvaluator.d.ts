@@ -19,7 +19,7 @@ export declare class DesignSystemEvaluator {
     /**
      * Evaluate entire page/viewport
      */
-    evaluateViewport(): DesignSystemEvaluationResult;
+    evaluateViewport(document?: Document): DesignSystemEvaluationResult;
     private analyzeColorPalette;
     private extractSemanticColors;
     private findMissingTokens;

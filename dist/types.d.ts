@@ -28,6 +28,10 @@ export interface UIElementAudit {
     suggestions: ComponentSuggestion[];
 }
 export interface AuditViolation {
+    property?: string;
+    actual?: string;
+    replacement?: string;
+    token?: string;
     type: 'color' | 'spacing' | 'radius' | 'typography' | 'motion' | 'shadow';
     severity: 'error' | 'warning' | 'info';
     message: string;
@@ -103,7 +107,7 @@ export interface AgentInstruction {
         suggestedComponents?: ComponentSuggestion[];
     };
 }
-export interface FieldworkState {
+export interface DesignIDEState {
     sessionId: string;
     currentUrl: string;
     snapshots: UIStateSnapshot[];
@@ -117,8 +121,6 @@ export interface FieldworkState {
         timestamp: number;
     }>;
 }
-/** @deprecated Use `FieldworkState`. */
-export type DesignIDEState = FieldworkState;
 export interface DesignSystemEvaluationResult {
     health: number;
     tokenCoverage: number;

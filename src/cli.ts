@@ -1,268 +1,47 @@
 #!/usr/bin/env node
+// Standalone daemon launcher: `design-ide [--port 9876] [--root .] [--agent codex|claude|none]`
+// Use this when the app isn't Vite — add the overlay script tag manually:
+//   <script src="http://127.0.0.1:9876/overlay.js" defer></script>
 
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { spawnSync } from 'node:child_process';
-
-import type { AgentProvider } from './agentAdapter.js';
-import { daemonHealth, DEFAULT_DESIGN_SYSTEM, startDaemon, type DaemonHealth } from './daemon.js';
+import { startDaemon } from './daemon.js';
 import { DEFAULT_DAEMON_PORT } from './protocol.js';
 
-type Framework = 'vite' | 'next' | 'html';
-type CliCommand = 'attach' | 'init' | 'doctor' | 'status' | 'help' | 'version';
-
-interface RuntimeProjectConfig {
-  port?: number;
-  origins?: string[];
-  agent?: AgentProvider;
-  model?: string;
+function argValue(flag: string): string | undefined {
+  const idx = process.argv.indexOf(flag);
+  return idx !== -1 ? process.argv[idx + 1] : undefined;
 }
 
-interface FieldworkProjectConfig extends Record<string, unknown> {
-  runtime?: RuntimeProjectConfig;
+function hasFlag(flag: string): boolean {
+  return process.argv.includes(flag);
 }
 
-export interface ParsedCliArguments {
-  command: CliCommand;
-  port?: number;
-  root: string;
-  origins: string[];
-  agent?: AgentProvider;
-  model?: string;
-  json: boolean;
-  skipPermissions: boolean;
+const port = Number(argValue('--port') ?? process.env.DESIGN_IDE_PORT ?? DEFAULT_DAEMON_PORT);
+const projectRoot = argValue('--root') ?? process.cwd();
+const skipPermissions = hasFlag('--dangerously-skip-permissions');
+const agentProvider = (argValue('--agent') ?? process.env.DESIGN_IDE_AGENT ?? 'codex') as 'codex' | 'claude' | 'none';
+const codexModel = argValue('--model') ?? process.env.DESIGN_IDE_MODEL;
+const allowedOrigin = argValue('--origin') ?? process.env.DESIGN_IDE_ORIGIN ?? 'http://127.0.0.1:5173';
+
+if (!Number.isInteger(port) || port < 1024 || port > 65535) {
+  throw new Error(`Invalid --port: ${port}. Choose an integer from 1024 to 65535.`);
+}
+if (!['codex', 'claude', 'none'].includes(agentProvider)) {
+  throw new Error(`Invalid --agent: ${agentProvider}. Use codex, claude, or none.`);
 }
 
-export interface DoctorResult {
-  root: string;
-  projectName: string;
-  framework: Framework;
-  packageFound: boolean;
-  configFound: boolean;
-  codexInstalled: boolean;
-  claudeInstalled: boolean;
-  daemon: DaemonHealth | null;
-}
+startDaemon({ port, projectRoot, skipPermissions, agentProvider, codexModel, allowedOrigins: [allowedOrigin] }).then(({ port: p }) => {
+  console.log(`
+  Design IDE daemon running.
 
-const HELP = `
-Fieldwork — local visual control surface for coding agents
+  Vite apps:      add designIDE() from '@kevinliu/design-ide/vite' to plugins.
+  Any other app:  add to your HTML:
+                  <script src="http://127.0.0.1:${p}/overlay.js" defer></script>
 
-Usage
-  fieldwork init [--root .] [--origin http://localhost:5173]
-  fieldwork attach [--root .] [--port 9876] [--agent codex|claude|none]
-  fieldwork doctor [--root .] [--port 9876] [--json]
-  fieldwork status [--port 9876] [--json]
+  Agent:          ${agentProvider}${codexModel ? ` (${codexModel})` : ''}
+  Browser origin: ${allowedOrigin}
+  Overlay:        open the DESIGN handle on the right edge of your app.
+  ${skipPermissions ? '\n  WARNING: Auto-approving agent actions (--dangerously-skip-permissions enabled)' : ''}
+`);
+});
 
-Commands
-  init      Detect the app and create fieldwork.config.json
-  attach    Start the local daemon and serve the right-side overlay (default)
-  doctor    Check project setup, agent CLIs, and daemon connectivity
-  status    Show the currently running local daemon
-
-Options
-  --origin <url>                     Browser origin allowed to connect; repeatable
-  --model <name>                     Initial model override
-  --dangerously-skip-permissions     Let agents edit without their normal guardrails
-  --help                             Show this help
-  --version                          Show the installed version
-`;
-
-function valuesFor(argv: string[], flag: string): string[] {
-  const values: string[] = [];
-  argv.forEach((value, index) => {
-    if (value === flag && argv[index + 1] && !argv[index + 1].startsWith('--')) values.push(argv[index + 1]);
-    if (value.startsWith(`${flag}=`)) values.push(value.slice(flag.length + 1));
-  });
-  return values;
-}
-
-function valueFor(argv: string[], flag: string): string | undefined {
-  return valuesFor(argv, flag).at(-1);
-}
-
-function flag(argv: string[], name: string): boolean {
-  return argv.includes(name);
-}
-
-function validPort(value: string | number | undefined): number | undefined {
-  if (value === undefined || value === '') return undefined;
-  const port = Number(value);
-  if (!Number.isInteger(port) || port < 1024 || port > 65535) {
-    throw new Error(`Invalid port: ${value}. Choose an integer from 1024 to 65535.`);
-  }
-  return port;
-}
-
-function validAgent(value: string | undefined): AgentProvider | undefined {
-  if (!value) return undefined;
-  if (!['codex', 'claude', 'none'].includes(value)) throw new Error(`Invalid agent: ${value}. Use codex, claude, or none.`);
-  return value as AgentProvider;
-}
-
-export function parseCliArguments(argv: string[], cwd = process.cwd()): ParsedCliArguments {
-  const first = argv.find((value) => !value.startsWith('-'));
-  const knownCommands: CliCommand[] = ['attach', 'init', 'doctor', 'status', 'help', 'version'];
-  let command: CliCommand = first && knownCommands.includes(first as CliCommand) ? first as CliCommand : 'attach';
-  if (flag(argv, '--help') || flag(argv, '-h')) command = 'help';
-  if (flag(argv, '--version') || flag(argv, '-v')) command = 'version';
-  return {
-    command,
-    port: validPort(valueFor(argv, '--port')),
-    root: resolve(cwd, valueFor(argv, '--root') ?? '.'),
-    origins: valuesFor(argv, '--origin'),
-    agent: validAgent(valueFor(argv, '--agent')),
-    model: valueFor(argv, '--model'),
-    json: flag(argv, '--json'),
-    skipPermissions: flag(argv, '--dangerously-skip-permissions')
-  };
-}
-
-function readJson(path: string): Record<string, unknown> | null {
-  if (!existsSync(path)) return null;
-  try {
-    return JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
-  } catch (error) {
-    throw new Error(`Could not parse ${path}: ${error instanceof Error ? error.message : String(error)}`);
-  }
-}
-
-export function detectFramework(root: string): Framework {
-  const packageJson = readJson(join(root, 'package.json'));
-  const dependencies = {
-    ...((packageJson?.dependencies as Record<string, string> | undefined) ?? {}),
-    ...((packageJson?.devDependencies as Record<string, string> | undefined) ?? {})
-  };
-  if (dependencies.next || existsSync(join(root, 'next.config.js')) || existsSync(join(root, 'next.config.mjs'))) return 'next';
-  if (dependencies.vite || ['vite.config.ts', 'vite.config.js', 'vite.config.mts', 'vite.config.mjs'].some((name) => existsSync(join(root, name)))) return 'vite';
-  return 'html';
-}
-
-function loadProjectConfig(root: string): FieldworkProjectConfig {
-  return (readJson(join(root, 'fieldwork.config.json')) ?? {}) as FieldworkProjectConfig;
-}
-
-export function initializeProject(root: string, origins: string[] = []): { created: boolean; path: string; framework: Framework } {
-  const path = join(root, 'fieldwork.config.json');
-  const framework = detectFramework(root);
-  if (existsSync(path)) return { created: false, path, framework };
-  const runtime: RuntimeProjectConfig = {
-    port: DEFAULT_DAEMON_PORT,
-    origins: origins.length ? origins : ['http://127.0.0.1:5173', 'http://localhost:5173'],
-    agent: 'none'
-  };
-  const config = { ...DEFAULT_DESIGN_SYSTEM, runtime };
-  writeFileSync(path, `${JSON.stringify(config, null, 2)}\n`, 'utf8');
-  return { created: true, path, framework };
-}
-
-function binaryAvailable(binary: string): boolean {
-  const result = spawnSync(binary, ['--version'], { encoding: 'utf8', timeout: 2_000, stdio: 'ignore' });
-  return result.status === 0;
-}
-
-export async function inspectProject(root: string, port = DEFAULT_DAEMON_PORT): Promise<DoctorResult> {
-  return {
-    root,
-    projectName: basename(root),
-    framework: detectFramework(root),
-    packageFound: existsSync(join(root, 'package.json')),
-    configFound: existsSync(join(root, 'fieldwork.config.json')),
-    codexInstalled: binaryAvailable(process.env.FIELDWORK_CODEX_BINARY ?? 'codex'),
-    claudeInstalled: binaryAvailable(process.env.FIELDWORK_CLAUDE_BINARY ?? 'claude'),
-    daemon: await daemonHealth(port)
-  };
-}
-
-function setupInstructions(framework: Framework, port: number): string {
-  if (framework === 'vite') {
-    return `Add Fieldwork to vite.config.ts:\n\n  import { fieldwork } from '@kevinliu/fieldwork/vite'\n  plugins: [fieldwork()]\n\nThen run your normal Vite dev command. The dock is injected automatically.`;
-  }
-  if (framework === 'next') {
-    return `Render the client component in your development layout:\n\n  import { FieldworkOverlay } from '@kevinliu/fieldwork/next'\n  <FieldworkOverlay />\n\nRun \`fieldwork attach\` beside your normal Next dev command.`;
-  }
-  return `Run \`fieldwork attach\`, then add this before </body>:\n\n  <script src="http://127.0.0.1:${port}/overlay.js" defer></script>`;
-}
-
-function printDoctor(result: DoctorResult): string {
-  const row = (ok: boolean, label: string, detail: string) => `${ok ? '✓' : '·'} ${label.padEnd(16)} ${detail}`;
-  return [
-    `Fieldwork doctor — ${result.projectName}`,
-    '',
-    row(result.packageFound, 'Project', result.root),
-    row(result.configFound, 'Configuration', result.configFound ? 'fieldwork.config.json' : 'run fieldwork init'),
-    row(true, 'Framework', result.framework),
-    row(result.codexInstalled, 'Codex', result.codexInstalled ? 'CLI available' : 'not installed'),
-    row(result.claudeInstalled, 'Claude Code', result.claudeInstalled ? 'CLI available' : 'not installed'),
-    row(Boolean(result.daemon), 'Daemon', result.daemon ? `running for ${result.daemon.projectRoot}` : 'not running'),
-    ...(result.daemon ? [row(result.daemon.agentAvailable, 'Active agents', result.daemon.agents.filter((agent) => agent.active && agent.available).map((agent) => `${agent.label} (${agent.model}, ${agent.effort})`).join(', ') || 'none selected')] : [])
-  ].join('\n');
-}
-
-async function packageVersion(): Promise<string> {
-  const packageJson = readJson(resolve(new URL('..', import.meta.url).pathname, 'package.json'));
-  return typeof packageJson?.version === 'string' ? packageJson.version : 'unknown';
-}
-
-export async function runCli(argv = process.argv.slice(2)): Promise<number> {
-  const args = parseCliArguments(argv);
-  if (args.command === 'help') {
-    console.log(HELP.trim());
-    return 0;
-  }
-  if (args.command === 'version') {
-    console.log(await packageVersion());
-    return 0;
-  }
-
-  const projectConfig = loadProjectConfig(args.root);
-  const runtime = projectConfig.runtime ?? {};
-  const port = args.port ?? validPort(process.env.FIELDWORK_PORT ?? process.env.DESIGN_IDE_PORT) ?? runtime.port ?? DEFAULT_DAEMON_PORT;
-
-  if (args.command === 'init') {
-    const result = initializeProject(args.root, args.origins);
-    console.log(`${result.created ? 'Created' : 'Using'} ${result.path}\n\n${setupInstructions(result.framework, port)}\n\nRun \`fieldwork doctor\` to verify local agents.`);
-    return 0;
-  }
-  if (args.command === 'doctor') {
-    const result = await inspectProject(args.root, port);
-    console.log(args.json ? JSON.stringify(result, null, 2) : printDoctor(result));
-    return result.packageFound ? 0 : 1;
-  }
-  if (args.command === 'status') {
-    const health = await daemonHealth(port);
-    if (args.json) console.log(JSON.stringify(health ?? { ok: false, port }, null, 2));
-    else console.log(health ? `Fieldwork is running on :${port}\nProject: ${health.projectRoot}\nAgents: ${health.agents.filter((agent) => agent.active && agent.available).map((agent) => `${agent.label} · ${agent.model} · ${agent.effort}`).join(', ') || 'none selected'}\nOrigins: ${health.allowedOrigins.join(', ')}` : `No Fieldwork daemon is running on :${port}.`);
-    return health ? 0 : 1;
-  }
-
-  const configuredOrigins = args.origins.length
-    ? args.origins
-    : (process.env.FIELDWORK_ORIGIN ? [process.env.FIELDWORK_ORIGIN] : runtime.origins ?? ['http://127.0.0.1:5173', 'http://localhost:5173']);
-  const configuredAgent = args.agent ?? validAgent(process.env.FIELDWORK_AGENT ?? process.env.DESIGN_IDE_AGENT) ?? runtime.agent;
-  const model = args.model ?? process.env.FIELDWORK_MODEL ?? process.env.DESIGN_IDE_MODEL ?? runtime.model;
-  const daemon = await startDaemon({
-    port,
-    projectRoot: args.root,
-    skipPermissions: args.skipPermissions,
-    agentProvider: configuredAgent,
-    codexModel: model,
-    allowedOrigins: configuredOrigins
-  });
-  console.log(`\nFieldwork attached to ${basename(args.root)}.\n\n${setupInstructions(detectFramework(args.root), daemon.port)}\n\nOpen your localhost app; the right-side dock connects automatically.\nAgents: ${configuredAgent && configuredAgent !== 'none' ? configuredAgent : 'choose available agents in the dock'}\nOrigins: ${configuredOrigins.join(', ')}${args.skipPermissions ? '\nWARNING: agent permission checks are bypassed' : ''}\n`);
-
-  await new Promise<void>((resolveClose) => {
-    const close = () => void daemon.close().finally(resolveClose);
-    process.once('SIGINT', close);
-    process.once('SIGTERM', close);
-  });
-  return 0;
-}
-
-const invokedPath = process.argv[1] ? pathToFileURL(resolve(process.argv[1])).href : '';
-if (import.meta.url === invokedPath) {
-  runCli().then((code) => { process.exitCode = code; }).catch((error) => {
-    console.error(`Fieldwork: ${error instanceof Error ? error.message : String(error)}`);
-    process.exitCode = 1;
-  });
-}
+process.on('SIGINT', () => process.exit(0));

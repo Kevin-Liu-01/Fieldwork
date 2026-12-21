@@ -2,27 +2,29 @@ import { jsx as _jsx } from "react/jsx-runtime";
 import { createRoot } from 'react-dom/client';
 import { DEFAULT_DAEMON_PORT } from '../protocol.js';
 import { OverlayClient } from './client.js';
-import { FieldworkPanel } from './FieldworkPanel.js';
+import { DesignIDEPanel } from './DesignIDEPanel.js';
 async function boot() {
-    if (window.__fieldwork || window.__designIde)
+    if (window.frameElement?.hasAttribute('data-design-ide'))
+        return;
+    if (window.__designIde)
         return; // already mounted (HMR / double inject)
-    const port = window.__FIELDWORK_PORT__ ?? window.__DESIGN_IDE_PORT__ ?? DEFAULT_DAEMON_PORT;
+    const port = window.__DESIGN_IDE_PORT__ ?? DEFAULT_DAEMON_PORT;
     let designSystem;
     try {
         const res = await fetch(`http://127.0.0.1:${port}/api/design-system`);
         designSystem = await res.json();
     }
     catch (e) {
-        console.warn('[fieldwork] daemon unreachable, overlay not mounted:', e);
+        console.warn('[design-ide] daemon unreachable, overlay not mounted:', e);
         return;
     }
     const container = document.createElement('div');
-    container.setAttribute('data-fieldwork', 'container');
+    container.setAttribute('data-design-ide', 'container');
     document.body.appendChild(container);
     const client = new OverlayClient(port);
-    window.__fieldwork = { client, port };
-    createRoot(container).render(_jsx(FieldworkPanel, { designSystem: designSystem, client: client, port: port }));
-    console.log(`[fieldwork] overlay mounted (daemon :${port})`);
+    window.__designIde = { client, port };
+    createRoot(container).render(_jsx(DesignIDEPanel, { designSystem: designSystem, client: client, port: port }));
+    console.log(`[design-ide] overlay mounted (daemon :${port})`);
 }
 if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', () => void boot());

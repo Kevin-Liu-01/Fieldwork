@@ -1,23 +1,21 @@
-# Fieldwork Architecture
+# Design IDE Architecture
 
 ## Boundary
 
-Fieldwork is a local development harness around a running web application. It owns visual context, design-system evaluation, agent routing, evidence, and iteration state. It does not own the host framework, production runtime, source repository, or coding-agent credentials.
+Design IDE is a local development harness around a running web application. It owns visual context, design-system evaluation, agent routing, evidence, and iteration state. It does not own the host framework, production runtime, source repository, or coding-agent credentials.
 
 ## Runtime topology
 
 ```mermaid
 flowchart LR
-  APP["Running application"] --> OVERLAY["Injected right-side Fieldwork dock"]
+  APP["Running application"] --> OVERLAY["Injected Design IDE frame"]
   OVERLAY --> DOM["DOM picker and evaluator"]
   OVERLAY --> MEDIA["Screenshot and annotation capture"]
   OVERLAY <--> WS["Typed WebSocket protocol"]
   WS <--> DAEMON["Local Hono daemon"]
-  DAEMON --> ROUTER["Runtime agent router"]
-  ROUTER --> CODEX["Codex adapter + session"]
-  ROUTER --> CLAUDE["Claude Code adapter + session"]
-  DAEMON --> STATE[".fieldwork evidence store"]
-  DAEMON --> CONFIG["fieldwork.config.json"]
+  DAEMON --> AGENT["Codex or Claude adapter"]
+  DAEMON --> STATE[".design-ide evidence store"]
+  DAEMON --> CONFIG["design-ide.config.json"]
   DAEMON --> CONTRACT["approved DESIGN.md contract"]
   AGENT --> SOURCE["Project source tree"]
   SOURCE --> APP
@@ -25,34 +23,29 @@ flowchart LR
 
 ### Browser studio
 
-`src/overlay/FieldworkPanel.tsx` is the single product entry point. It owns:
+`src/overlay/DesignIDEPanel.tsx` is the single product entry point. It owns:
 
-- one bounded right-side dock that overlays localhost without changing host document width or application breakpoints;
-- a primary local-agent switchboard with live CLI readiness, activation, model, thinking effort, and busy state;
-- one explicit selector for Conversation, Inspect, History, Overview, Brief, Library, and Tokens;
-- one persistent action row for DOM selection, drawing, capture, and audit;
-- provider-labelled persistent conversations;
-- selected-version state and evidence actions inside History;
+- an overlay inspector, a prompt dock, a single application bar and optional rulers without changing the host document width;
+- selected-version state and actions for the keyboard-accessible project menu;
+- an independently toggleable conversation tray at the prompt with message-level artifact receipts;
+- compact projection of the last prompt/result and latest visual receipt around the live website;
 - persistent Vision Constructor brief;
 - DOM selection through `ElementPicker`;
 - element/page audit presentation;
-- persistent multi-agent thread projection;
+- persistent agent thread projection;
 - live SVG annotations, a canvas export surface, reversible stroke history, and screenshot composition;
 - iteration history and comparison controls;
 - Design Board fixtures and component-source routes;
-- a provenance-backed Fieldwork capability registry whose selected UI, motion, improvement, verification, and artifact routes become part of the brief and agent context;
 - token preview/writeback controls;
-- workspace undo/redo checkpoints and keyboard behavior.
+- animated context-view routing, workspace undo/redo checkpoints, command routing, and keyboard behavior.
 
 Workspace undo/redo is an in-memory browser concern. Checkpoints restore local view state and send the existing typed persistence messages when a reversible value also owns durable daemon state, such as brief fields, token values, or version approval status. Drawing strokes use an independent canvas history while Draw is active, so undo never conflates a mark with a workspace navigation change. Focused text controls retain the browser's native editing history.
 
-The overlay is marked with `data-fieldwork` and all capture/audit code must exclude those nodes. It is bundled as a single browser IIFE by esbuild.
+The overlay is marked with `data-design-ide` and all capture/audit code must exclude those nodes. It is bundled as a single browser IIFE by esbuild.
 
-Framework attachment is deliberately thin. Vite owns a development plugin; Next.js App Router uses the inert-by-default `FieldworkOverlay` client bridge from `@kevinliu/fieldwork/next`; other frameworks can inject the daemon script manually. All three routes converge on the same overlay bundle and typed daemon protocol.
+The header, pointer-tracking `CanvasRulers`, `VersionRail` and floating tools live in the overlay. Rulers track viewport coordinates via scoped CSS variables, not React renders.
 
-The active presentation is split into `AgentSwitcher.tsx` and one standalone `agent-dock-theme.css.ts`. The switcher owns only agent identity and settings; `FieldworkPanel` owns orchestration and the typed protocol. Brand marks are bundled through `@thesvg/react`. The experimental perimeter chassis and layered themes were deleted when the product moved to one dock.
-
-The dock keeps `html.dide-docked` at zero right margin so instrumentation never changes host breakpoints. At mobile widths it occupies a ten-pixel viewport inset. On short viewports, agent cards and composer controls compact while the transcript remains the only scrolling region.
+The right inspector overlays the website. Only the available work area of the overlay changes when the inspector opens. The dock translates just enough to avoid the inspector. Chat opens above it without reflowing the prompt. Ruler drags and device presets share one preview iframe, preserving its state between resizes. A drag records one undo checkpoint.
 
 ### Local daemon
 
@@ -60,7 +53,7 @@ The dock keeps `html.dide-docked` at zero right margin so instrumentation never 
 
 - serving the overlay and design-system configuration;
 - WebSocket coordination;
-- runtime coding-agent discovery, settings persistence, and process execution;
+- coding-agent process execution;
 - persisted conversation history and per-message artifact receipts;
 - screenshots, drawings, version metadata, and source snapshots;
 - token configuration writeback;
@@ -77,23 +70,19 @@ interface AgentAdapter {
   provider: 'codex' | 'claude';
   isAvailable(): boolean;
   busy: boolean;
-  send(prompt: string, handlers: StreamHandlers, options?: AgentRunOptions): void;
+  send(prompt: string, handlers: StreamHandlers): void;
   abort(): void;
-  reset(): void;
 }
 ```
 
-The daemon creates one adapter and resumable conversation per supported provider. `.fieldwork/agents.json` stores activation, model, and effort settings. A message can target one or several active adapters; each stream carries a provider and response ID so the browser can interleave results without conflating them. Codex receives `--model` and `model_reasoning_effort`; Claude Code receives `--model` and `--effort`. The prompt pack includes only requested visual context. Codex uses workspace-write by default and Claude uses its edit-accepting permission mode.
-
-The locked brief also carries selected capability IDs. `src/fieldworkCapabilities.ts` resolves those IDs into bounded agent instructions and required outputs. This makes skills and scripts visible to both the human and agent without pasting the entire Kevin-Wiki corpus into every request.
+The prompt pack includes only requested context: page URL, selected selector, element audit, page audit, or annotated screenshot path. Codex uses workspace-write by default. Claude uses its edit-accepting permission mode. The CLI exposes the chosen provider instead of silently falling back between agents.
 
 ## Data contracts
 
 `src/protocol.ts` contains discriminated client/server messages. Major flows:
 
 ```text
-configure-agents → agents-configured
-agent-message(providers[]) → provider-tagged agent-chunk* → agent-done | agent-error
+agent-message → agent-chunk* → agent-done | agent-error
 capture-version → version-saved
 brief-update → brief
 update-version → version-updated
@@ -120,7 +109,7 @@ visual state
   + approval status
 ```
 
-The source snapshot copies the project while excluding dependency, build, VCS, and Fieldwork state directories. Restore first creates a rescue snapshot, then overlays captured files. It intentionally leaves newer files in place. This is safer than claiming a perfect destructive rollback.
+The source snapshot copies the project while excluding dependency, build, VCS, and Design IDE state directories. Restore first creates a rescue snapshot, then overlays captured files. It intentionally leaves newer files in place. This is safer than claiming a perfect destructive rollback.
 
 ## Design-system model
 
@@ -130,7 +119,7 @@ Design tokens have category and tier:
 - semantic: role/intent;
 - component: narrow local override.
 
-The browser evaluator compares computed styles with configured values. Token coverage is the percentage of audited visible elements that match at least one token. The page audit excludes Fieldwork nodes, document chrome, hidden elements, and elements outside the viewport.
+The browser evaluator compares computed styles with configured values. Token coverage is the percentage of audited visible elements that match at least one token. The page audit excludes Design IDE nodes, document chrome, hidden elements, and elements outside the viewport.
 
 Token edits update a browser CSS variable and the local configuration. The application chooses whether those variables are already canonical or require later agent promotion into its token compiler.
 
@@ -155,7 +144,7 @@ This allows visual examples to become testable product expectations instead of a
 - Restore creates a rescue snapshot.
 - Auto-approved agent execution is an explicit dangerous option.
 - The package applies only during development when used as a Vite plugin.
-- `.fieldwork` state is local and gitignored.
+- `.design-ide` state is local and gitignored.
 
 ## Verification contract
 
@@ -164,14 +153,13 @@ Before release:
 1. `npm run type-check`
 2. `npm test`
 3. `npm run build`
-4. `npm run demo:build`
-5. Run the example application and Next.js showcase.
-6. Exercise all seven dock views, agent readiness and settings, persistent page actions, collapse/reopen, context prompts, and responsive states in a graphical browser.
-7. Confirm the browser console contains no application errors.
+4. Run the example application.
+5. Exercise the frame, tool dock, context views, Inspect, agent readiness, Evidence, Sources, Colors, commands, collapse/resizing, and responsive states in a graphical browser.
+6. Confirm the browser console contains no application errors.
 
 ## Extension points
 
-- framework injection adapters beyond Vite and Next.js App Router;
+- framework injection adapters beyond Vite;
 - source-map/component-owner lookup;
 - native browser/CDP multi-viewport screenshots;
 - diff overlays and perceptual metrics;

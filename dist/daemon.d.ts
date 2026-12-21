@@ -1,4 +1,5 @@
-import type { AgentProvider, AgentRuntimeConfig } from './agentAdapter.js';
+import type { AgentProvider } from './agentAdapter.js';
+import { type CodexAdapterOptions } from './codexAdapter.js';
 import type { DesignSystemConfig } from './types.js';
 export interface DaemonOptions {
     port?: number;
@@ -8,6 +9,10 @@ export interface DaemonOptions {
     claudeBinary?: string;
     codexBinary?: string;
     codexModel?: string;
+    codexReasoningEffort?: CodexAdapterOptions['reasoningEffort'];
+    /** Enable persistent Codex streaming and allow direct patches to these project stylesheets. */
+    liveStylesheets?: string[];
+    liveSources?: string[] | (() => string[]);
     permissionMode?: string;
     skipPermissions?: boolean;
     /** Exact browser origins allowed to connect to this project daemon. */
@@ -17,18 +22,12 @@ export interface Daemon {
     port: number;
     close: () => Promise<void>;
 }
-export declare const DEFAULT_DESIGN_SYSTEM: DesignSystemConfig;
 export declare function copyWorkspace(from: string, to: string): void;
 export declare function startDaemon(options?: DaemonOptions): Promise<Daemon>;
 export interface DaemonHealth {
     ok: boolean;
     projectRoot: string;
-    projectName: string;
     allowedOrigins: string[];
-    agentAvailable: boolean;
-    agentProvider: AgentProvider;
-    agents: AgentRuntimeConfig[];
-    skipPermissions: boolean;
 }
 export declare function daemonHealth(port: number): Promise<DaemonHealth | null>;
 export declare function daemonAlive(port: number): Promise<boolean>;

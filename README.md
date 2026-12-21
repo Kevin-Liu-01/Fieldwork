@@ -1,314 +1,137 @@
-<img src="assets/fieldwork-mark.svg" alt="Fieldwork mark" width="64" height="64" />
+# ![Design IDE](docs/design-ide.svg)
 
-# Fieldwork
+Edit a running website by clicking the thing you want to change. **Styles and Code edit the same CSS draft.** Drag a slider, see the declaration change, refine it in the editor, and save from either panel.
 
-Fieldwork is a browser-native control dock for local coding agents. Install it in an app, start localhost normally, and a bounded panel appears on the right side of the running product. From there you can activate Codex, Claude Code, or both; choose their model and thinking level; describe a change; and watch the resulting source edits appear through the app's normal hot reload.
+[Open the playground](https://ide.kevinliu.studio/) · [Run locally](#run-locally) · [Add to a Vite project](#add-to-a-vite-project) · [Troubleshooting](#troubleshooting)
 
-The running application remains the canvas. Fieldwork keeps the local-agent conversations, exact DOM, design-system findings, annotations, screenshots, and reversible source snapshots beside it instead of moving the work into a separate dashboard.
+[![Design IDE with the Explore trail button selected and its CSS visible alongside the Altura trail guide](docs/playground.jpg)](https://ide.kevinliu.studio/)
 
-Runtime requirement: Node.js 20 or newer.
+## Try it in a minute
 
-## What ships
+1. Open [Altura](https://ide.kevinliu.studio/). On a phone, tap **Explore trail** to select it. On desktop it starts selected.
+2. In **Styles**, expand the stylesheet name and drag **Radius**. The preview and CSS change together.
+3. Switch to **Code** and edit `border-radius`. Go back to **Styles** to see the new value. Use **Original** to compare and **Save** to keep the change.
+4. Choose **Browse** to follow links and use the trail search. **Select** returns to editing.
 
-- **Right-side local-agent dock:** a compact panel overlays localhost without resizing or reframing the host application.
-- **Runtime agent switchboard:** Codex and Claude Code are detected from the machine, activated or deactivated in the UI, and configured with real CLI model and thinking-effort arguments.
-- **Parallel persistent conversations:** one instruction can fan out to every active agent. Responses are streamed and labeled per provider while each CLI retains its own resumable session.
-- **TheSVG brand system:** Codex and Claude Code identity marks come from `@thesvg/react`; general interaction controls use the existing interface icon set.
-- **One clear workspace:** a single view selector exposes Conversation, Inspect, History, Overview, Brief, Library, and Tokens without detached rails or duplicate trays.
-- **Persistent page actions:** Select, Draw, Capture, and Audit stay in one predictable row above every workspace.
-- **Vision Constructor:** a persistent objective, audience, product tension, forbidden-cliché list, fixture set, and acceptance criteria that can be locked before implementation.
-- **DOM inspector:** select the exact rendered element, generate a stable selector, audit its computed styles, and route relevant component sources.
-- **Context prompts:** selecting a DOM element opens a compact prompt beside that element; finishing a drawn stroke opens the same prompt beside the marked area, with the correct visual context already attached.
-- **Page audit:** design-token, color, spacing, typography, radius, shadow, and motion findings with health and coverage metrics.
-- **Local coding agents:** Codex and Claude Code are both discoverable at runtime; no restart is required to switch or combine them.
-- **Persistent thread:** conversation history and message-level artifact receipts survive reloads under `.fieldwork/session.json`.
-- **Annotations:** draw directly over the application, attach a precise instruction, save it, or send it to the agent.
-- **Iteration history:** capture screenshot, source, audit, DOM, drawing, brief, and thread receipts; compare, revise, approve/reject, promote, delete, or restore.
-- **Design Board:** first-class evaluation fixtures plus a routed component-library shelf.
-- **Capability loadouts:** Kevin-Wiki UI, motion, improvement, verification, and artifact skills/scripts are exposed as a searchable, provenance-backed registry; selected routes travel with the brief and agent prompt.
-- **Live tokens:** preview project tokens as CSS variables and persist changes to `fieldwork.config.json`.
-- **Reversible workspace:** Command/Ctrl+Z and redo shortcuts restore IDE changes, while Draw mode keeps independent stroke history and focused text fields retain native editing undo.
+The playground also runs at [ide.kevinliu.app](https://ide.kevinliu.app/) and [ide.kevinliu.design](https://ide.kevinliu.design/). Each origin stores its own CSS in your browser. The reset arrow clears that copy. Screenshots last for the session; sketches download as PNGs. No account, project access or AI connection is needed. Trail data is illustrative.
 
-The implementation and framework bridges are TypeScript. The injected UI uses a host-independent system sans-serif stack.
+## Run locally
 
-## Quick start
+This is the **Design IDE** branch of [Fieldwork](https://github.com/Kevin-Liu-01/fieldwork). The default branch may have a different interface and package name. Use Node.js 22.12+ or 24 and npm.
 
-```bash
-npm install @kevinliu/fieldwork
-npx fieldwork init
-npx fieldwork doctor
+```sh
+git clone --branch codex/design-ide-responsive-canvas https://github.com/Kevin-Liu-01/fieldwork.git design-ide
+cd design-ide
+npm ci
+npm run build
+npm ci --prefix examples/vite-app
+npm run example
 ```
 
-`fieldwork init` detects Vite, Next.js, or a plain HTML app, creates a non-destructive `fieldwork.config.json`, and prints the one framework-specific mount step. `fieldwork doctor` verifies the project, configuration, local Codex and Claude Code CLIs, and any running daemon.
+Open the URL Vite prints, normally [127.0.0.1:5173](http://127.0.0.1:5173/). The plugin starts a local daemon on port 9876. The example uses the files under [examples/vite-app](examples/vite-app), so **Save writes to disk**. Use a clean checkout or take a snapshot before experimenting.
 
-Add the Vite plugin:
+## Add to a Vite project
+
+After building this checkout, install it from the app you want to edit:
+
+```sh
+npm install -D /absolute/path/to/design-ide
+```
+
+Add the plugin alongside your existing plugins. Replace the example paths with files relative to your Vite root.
 
 ```ts
-// vite.config.ts
 import { defineConfig } from 'vite';
-import { fieldwork } from '@kevinliu/fieldwork/vite';
+import { designIDE } from '@kevinliu/design-ide/vite';
 
 export default defineConfig({
   plugins: [
-    fieldwork()
-  ]
+    designIDE({
+      agentProvider: 'none',
+      liveStylesheets: ['src/app.css'],
+      liveSources: ['index.html', 'src/main.ts'],
+    }),
+  ],
 });
 ```
 
-Start the app normally. Fieldwork appears only during `vite serve`; production builds are untouched.
-
-For a non-Vite application, attach the daemon and add its development-only script:
-
-```bash
-npx fieldwork attach --root . --origin http://127.0.0.1:3000
-```
-
-```html
-<script src="http://127.0.0.1:9876/overlay.js" defer></script>
-```
-
-`--origin` is the exact browser origin allowed to connect to this project daemon. It prevents another localhost application from issuing agent, capture, restore, or promotion commands.
-
-## Local coding agents
-
-Start Fieldwork without an `--agent` flag to detect supported CLIs and restore the last switchboard settings from `.fieldwork/agents.json`:
-
-```bash
-npx fieldwork
-```
-
-The dock can then activate Codex, Claude Code, or both. Model and thinking controls are passed to the actual CLI invocation, and every provider keeps its own resumable session. A legacy startup preference is still supported:
-
-```bash
-npx fieldwork --agent codex --model gpt-5.6-terra
-npx fieldwork --agent claude
-```
-
-Useful executable checks:
-
-```bash
-npx fieldwork status
-npx fieldwork doctor --json
-```
-
-Disable agent execution while retaining audit, board, token, annotation, and version surfaces:
-
-```bash
-npx fieldwork --agent none
-```
-
-The daemon probes local CLI availability and reports it in the switchboard. It does not copy credentials into the project. Activating multiple agents is explicit because they may edit the same working tree concurrently.
-
-## Configuration
-
-`fieldwork.config.json` is the durable design-system surface:
-
-```json
-{
-  "name": "My product",
-  "version": "1.0.0",
-  "tokens": {
-    "color.accent": {
-      "name": "color.accent",
-      "value": "#ef4f32",
-      "category": "color",
-      "tier": "semantic"
-    },
-    "space.8": {
-      "name": "space.8",
-      "value": "8px",
-      "category": "space",
-      "tier": "primitive"
-    }
-  },
-  "presets": {},
-  "enforceRules": {
-    "banHardcodedColors": true,
-    "banArbitrarySpacing": true,
-    "banRandomZIndex": true,
-    "requireTokenDocumentation": false
-  },
-  "runtime": {
-    "port": 9876,
-    "origins": [
-      "http://127.0.0.1:5173",
-      "http://localhost:5173"
-    ],
-    "agent": "none"
-  }
-}
-```
-
-The optional `runtime` object supplies the CLI defaults. Agent activation, model, and thinking level selected in the dock remain in `.fieldwork/agents.json`, so switching providers never requires a server restart.
-
-The Tokens surface writes here immediately. The **Promote** action writes the approved brief, acceptance criteria, evidence pointer, and current tokens into a managed section of the project’s canonical `DESIGN.md` without replacing surrounding documentation.
-
-## Reversible iterations
-
-Capturing an iteration writes:
-
-```text
-.fieldwork/
-├── agents.json
-├── session.json
-├── brief.json
-├── versions.json
-├── versions/
-│   └── v<timestamp>.png
-├── drawings/
-│   └── draw-<timestamp>.png
-└── workspaces/
-    └── v<timestamp>/
-```
-
-Workspace snapshots exclude `.git`, `.fieldwork`, `node_modules`, `dist`, `.next`, `coverage`, and `.turbo`. Restore requires explicit confirmation and creates a rescue snapshot before replacing captured files. Files created after the captured iteration are left intact, making restore conservative rather than destructive.
+Start your usual Vite development server. The overlay runs during development only. The [example config](examples/vite-app/vite.config.js) shows the Codex setup and `liveSources: 'auto'`, which follows client imports from the project's HTML entry.
 
-`.fieldwork/` should remain gitignored. `fieldwork.config.json` may be committed when it is the project’s intended configuration. Existing `.design-ide/` state and `design-ide.config.json` are migrated or read as legacy inputs.
+**Trust boundary:** Only enable editing for a trusted local app. Scripts on its allowed origin can read and write approved frontend files (64 KB per file). List only browser-safe sources. The file list limits the editor and fast writers, not the actions a local coding agent can take.
 
-## Component and fixture routing
+## Edit a page
 
-The Design Board has two source classes:
+| View | What follows the selection |
+| --- | --- |
+| Styles | Color, contrast, typography, spacing, radius, element checks, matching rules, inherited properties and computed values. |
+| Code | Relevant CSS rules, markup or script blocks. Switch to **Full file** to change shared source. |
+| Ideas | Reference suggestions based on the kind of element. Pin references for a local agent request. |
+| Tokens | CSS variable references and matching project values. **All tokens** opens the full project palette. |
 
-- **Fixtures** are user-selected examples with a stated reason and an observable quality or workflow requirement.
-- **Libraries** are implementation candidates ranked by role and tier.
+**Pick element** temporarily clears the panel out of the way. Click to select, double-click to open Styles, or right-click for contextual actions. Shift-right-click keeps the browser menu. Clear the selection to see page colors and typography. Project settings contains the page audit and design brief.
 
-An X post is not considered integrated simply because its URL appears in the board. Its useful pattern must influence a workflow, evaluation, implementation decision, or approval artifact.
+### What Save means
 
-## Package API
+- **Styles** changes the CSS file shown above the controls. Expand its name to watch the rule. **Code** opens the formatted selection without rewriting the file. Use **Format** to format the visible code explicitly.
+- A shared rule can match many elements. Visual edits create a targeted override in the active rule's context. Use **Full file** to edit the shared class directly. Markup and script edits affect the actual block and may affect multiple instances.
+- **Original** and **Reset** in Styles apply to the selected rule. **Save** writes the entire active file, including pending changes to other elements. Undo in a text field belongs to that field; workspace undo does not roll back disk writes.
+- CSS previews as you type. HTML and scripts update after saving through Vite. Optional script/markup auto-save waits 400 ms. Apps without a hot boundary may reload.
+- With no writable stylesheet, local CSS is preview-only. If another editor changes a file before you save, copy your draft and review the on-disk version before retrying.
 
-```ts
-import {
-  DesignSystemEvaluator,
-  DESIGN_FIXTURES,
-  FIELDWORK_CAPABILITIES,
-  fieldwork,
-  CodexAdapter,
-  ClaudeCodeAdapter,
-  startDaemon,
-  parseDesignSystemMarkdown
-} from '@kevinliu/fieldwork';
-```
+### Canvas and shortcuts
 
-Vite plugin options:
+| Shortcut | Action |
+| --- | --- |
+| V / H / D | Select, browse, draw |
+| P / Esc | Preview, return or dismiss |
+| ⌘/Ctrl S | Save the stylesheet in Styles or the file in Code |
+| ⌘/Ctrl Z · ⌘/Ctrl Shift Z · Ctrl Y | Undo or redo in the active editor, drawing or workspace |
+| ⌘/Ctrl K | Commands |
+| ⌘/Ctrl Enter | Implement an annotated request locally |
 
-```ts
-fieldwork({
-  enabled: true,
-  port: 9876,
-  agentProvider: 'codex',
-  codexBinary: 'codex',
-  codexModel: undefined,
-  claudeBinary: 'claude',
-  designSystem: undefined,
-  skipPermissions: false
-});
-```
+Drag the top and left rulers to set a viewport or use the device presets. Pinch, Ctrl-scroll or use the zoom controls to change magnification without changing the layout width. Scroll between drawing strokes and keep the marks you want to submit in view.
 
-`skipPermissions` expands the selected agent’s authority and should only be used inside an externally isolated environment.
+## Work with a local agent
 
-## Local testing
+Choose `agentProvider: 'codex'` or `'claude'` and install and authenticate the corresponding CLI. Use `'none'` for the visual and source editors alone. In the Altura example, set `DESIGN_IDE_MODEL` before starting Vite to override its model. Codex defaults to low reasoning effort for interactive changes; `codexReasoningEffort: 'inherit'` uses the CLI default.
 
-Install both the package and showcase dependencies, then build the overlay once:
+Select an element or draw an arrow toward it, then ask for a concrete change. For example:
 
-```bash
-npm install
-npm --prefix examples/next-app install
-npm run build
-```
+> Add a clear button inside the trail search. Hide it when the field is empty. Keep the mobile layout intact.
 
-Choose the surface you want to exercise:
+The local dock accepts a typed or dictated prompt. Review the included page context, selection and pins before sending. Browser dictation may use an external speech service. **Explore**, when available, is a separate read-only Codex thread. The drawing save button stores an annotation without sending an implementation request.
 
-| Command | URL | Purpose |
-| --- | --- | --- |
-| `npm run example` | [127.0.0.1:5173](http://127.0.0.1:5173) | Minimal Vite specimen with Fieldwork attached automatically. |
-| `npm run demo` | [127.0.0.1:3000](http://127.0.0.1:3000) | Next.js product showcase without the local overlay. |
-| `npm run demo:fieldwork` | [127.0.0.1:3000](http://127.0.0.1:3000) | Next.js showcase plus the real Fieldwork overlay, daemon, and Codex adapter. |
+**Writing** shows an incoming draft when the adapter provides one. Complete edits update the page through the project's preview or reload path. Tools that report only a patch or a finished write show that revision instead. Click or scroll the editor to pause following; use **Resume** or **Jump to edit** to return. A manual draft takes priority. Stopping an agent does not undo completed writes.
 
-For the main end-to-end test, run:
+### Versions, design tokens and project state
 
-```bash
-npm run demo:fieldwork
-```
+Open **Versions** beside the project name to capture a screenshot and workspace snapshot. **Version history** compares captures, filters by element and exposes approval, revision and restore actions. Restore asks for confirmation and takes a rescue snapshot. Files created after the original capture are left intact. Keep using Git for source history.
 
-Then verify:
+| Local path | Purpose |
+| --- | --- |
+| [design-ide.config.json](examples/vite-app/design-ide.config.json) | Project tokens, presets and audit rules. Token edits persist separately from stylesheet saves. |
+| `.design-ide/session.json` and `brief.json` | Conversation and design brief |
+| `.design-ide/versions.json`, `versions/`, `drawings/`, `workspaces/` | Receipts, screenshots, annotations and captured source |
+| `DESIGN.md` | Promoting an approved version updates its managed design section. |
 
-1. The five-stage GSAP/Lenis story pins and advances from Inspect through Preserve.
-2. The Fieldwork dock mounts at the right edge and reports locally available Codex and Claude Code CLIs.
-3. DOM selection ignores Fieldwork’s own chrome and returns a selector from the showcase.
-4. Page Audit produces health and token-coverage findings.
-5. Capability filters show 5 Build, 8 Motion, 5 Improve, 7 Verify, and 4 Artifact routes.
-6. A captured iteration writes evidence under `examples/next-app/.fieldwork/`.
-7. Agent activation, model, and thinking settings survive reloads through `.fieldwork/agents.json`.
-8. The view selector reaches all seven workspaces; Command/Ctrl+Z restores a reversible workspace change.
+Keep `.design-ide/` out of source control. It can contain private screenshots, source and prompts.
 
-Run the automated release gate separately:
+## Troubleshooting
 
-```bash
-npm run check
-npm run demo:build
-npm audit --omit=dev
-npm --prefix examples/next-app audit --omit=dev
-```
+- **No overlay:** Check the Vite terminal for the daemon URL. If port 9876 belongs to another project, set a different plugin `port` and restart. A production build of your host app intentionally omits the IDE.
+- **Save disabled:** Select an element, check the stylesheet name, and verify the file is listed in your configuration. Resolve any syntax errors or unsaved non-CSS draft first. The preview can keep the last valid CSS while you type.
+- **No matching source:** Open the project file picker. Generated DOM, runtime styles, cross-origin stylesheets and source maps may not resolve to the original component. Use Computed to inspect what the browser actually rendered.
+- **Not using Vite:** Run `npx design-ide --root . --agent codex --origin http://127.0.0.1:3000` and include `<script src="http://127.0.0.1:9876/overlay.js" defer></script>` only in development. Substitute your exact app origin. The standalone CLI does not opt files into the source editor.
 
-Stop a local test with `Ctrl+C`. The Vite specimen intentionally contains design-system violations so its inspector and audit surfaces have useful evidence.
+## Development
 
-## Product showcase
+| Command | Purpose |
+| --- | --- |
+| `npm run check` | Type-check, run unit/integration tests and rebuild the tracked distribution |
+| `npm run test:sync` | Run Chrome against a temporary Vite fixture. Checks both editing directions, sibling isolation, save, reload and conflicts. Run after building; uses ports 15893 and 19076. |
+| `npm run build:demo` | Build the browser-only playground in `demo-dist/`. Serve this directory over HTTP. |
+| `npm run build:overlay` | Rebundle the local editor after a full build |
 
-The deployable Next.js 16 showcase lives in `examples/next-app`. It renders the live capability registry, uses Lenis and GSAP ScrollTrigger for a pinned five-stage product film, and keeps Emil-style direction-aware entrances, stagger, crossfade, and rapid-reversal behavior bounded to interface state.
+The [Vite plugin](src/vite-plugin.ts) connects the [overlay](src/overlay/DesignIDEPanel.tsx) to the [local daemon](src/daemon.ts). The [source editor](src/overlay/sourceEditor.ts) owns the shared draft. [Selection edits](src/overlay/cssDraft.ts) operate on parsed rule ranges. The [hosted playground](demo/playground.tsx) replaces disk access with browser storage.
 
-```bash
-npm --prefix examples/next-app install
-npm run demo
-```
-
-To run the showcase with the actual Fieldwork overlay and local Codex daemon attached:
-
-```bash
-npm run build
-npm run demo:fieldwork
-```
-
-Open [http://127.0.0.1:3000](http://127.0.0.1:3000). The site is deployment-ready from `examples/next-app`; its `vercel.json` selects the Next.js framework preset.
-
-Next.js App Router projects can attach the development overlay from their root layout without maintaining a manual script tag:
-
-```tsx
-import { FieldworkOverlay } from '@kevinliu/fieldwork/next';
-
-<FieldworkOverlay enabled={process.env.NODE_ENV === 'development'} />
-```
-
-## Architecture
-
-```text
-running app
-  └─ injected React studio
-       ├─ DOM picker + design evaluator
-       ├─ annotations + screenshot capture
-       ├─ Design Board + token controls
-       └─ typed WebSocket protocol
-            └─ local Hono daemon
-                 ├─ configured coding-agent adapter
-                 ├─ session + design config
-                 └─ screenshots + conservative source snapshots
-```
-
-See [ARCHITECTURE.md](./ARCHITECTURE.md) and [DESIGN.md](./DESIGN.md).
-
-The audited requirement matrix is in [WHITEBOARD-COVERAGE.md](./WHITEBOARD-COVERAGE.md).
-
-## Fieldwork capability registry
-
-`FIELDWORK_CAPABILITIES` is the executable projection of Kevin-Wiki design knowledge. Each entry declares a stage (`build`, `motion`, `improve`, `verify`, or `artifact`), invocation, expected outputs, status, agent instruction, tags, and source provenance. Loading a capability in the board attaches it to the current brief. The daemon then includes the exact loadout in agent context and the approved `DESIGN.md` contract.
-
-Frontend and server consumers that only need the registry can use the tree-shakeable subpath without loading the daemon graph:
-
-```ts
-import { FIELDWORK_CAPABILITIES } from '@kevinliu/fieldwork/capabilities';
-```
-
-The registry deliberately separates installed routes from native, planned, and reference-only capabilities. A source post does not become an active dependency merely because it appears in the board.
-
-## Current boundary
-
-Fieldwork currently injects through Vite, the Next.js App Router bridge, or a manual development script. Arbitrary remote-page/browser-extension attachment, user-uploaded board media, perceptual diff overlays, source-map-to-component navigation, backend adapters beyond local Codex/Claude, and shared/team history remain explicit follow-on work.
+The sample uses Instrument Serif and illustrative trail data. The overlay uses Katagami Round and locally bundled agent marks from [Lobe Icons](scripts/lobe-icons.LICENSE).

@@ -1,0 +1,67 @@
+{
+  "name": "Altura",
+  "version": "1.0.0+1784097912679",
+  "tokens": {
+    "color.accent": {
+      "name": "color.accent",
+      "value": "#d1f785",
+      "category": "color",
+      "tier": "semantic"
+    },
+    "color.surface": {
+      "name": "color.surface",
+      "value": "#faf9f4",
+      "category": "color",
+      "tier": "semantic"
+    },
+    "space.4": {
+      "name": "space.4",
+      "value": "4px",
+      "category": "space",
+      "tier": "primitive"
+    },
+    "space.8": {
+      "name": "space.8",
+      "value": "8px",
+      "category": "space",
+      "tier": "primitive"
+    },
+    "space.12": {
+      "name": "space.12",
+      "value": "12px",
+      "category": "space",
+      "tier": "primitive"
+    },
+    "space.16": {
+      "name": "space.16",
+      "value": "16px",
+      "category": "space",
+      "tier": "primitive"
+    },
+    "space.24": {
+      "name": "space.24",
+      "value": "24px",
+      "category": "space",
+      "tier": "primitive"
+    },
+    "radius.4": {
+      "name": "radius.4",
+      "value": "4px",
+      "category": "radius",
+      "tier": "primitive"
+    },
+    "radius.8": {
+      "name": "radius.8",
+      "value": "8px",
+      "category": "radius",
+      "tier": "primitive"
+    }
+  },
+  "presets": {},
+  "enforceRules": {
+    "banHardcodedColors": true,
+    "banArbitrarySpacing": true,
+    "banRandomZIndex": true,
+    "requireTokenDocumentation": false
+  }
+}

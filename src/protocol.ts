@@ -1,6 +1,6 @@
 // WebSocket protocol shared between daemon and overlay client.
 import type { DesignSystemEvaluationResult, UIElementAudit } from './types.js';
-import type { AgentEffort, AgentProvider, AgentRuntimeConfig, SupportedAgentProvider } from './agentAdapter.js';
+import type { AgentProvider, AgentActivity, SavedStyle, StyleChange } from './agentAdapter.js';
 
 export const DEFAULT_DAEMON_PORT = 9876;
 
@@ -13,7 +13,6 @@ export interface DesignBrief {
   forbidden: string;
   acceptanceCriteria: string[];
   fixtureIds: string[];
-  capabilityIds: string[];
   status: 'draft' | 'locked';
   updatedAt: number;
 }
@@ -42,7 +41,8 @@ export interface VersionRecord {
 }
 
 export interface ConversationArtifact {
-  kind: 'page' | 'dom' | 'audit' | 'drawing' | 'brief' | 'response' | 'error';
+  kind: 'page' | 'dom' | 'audit' | 'drawing' | 'brief' | 'response' | 'error' | 'source' | 'file';
+  changes?: StyleChange[];
   label: string;
   detail?: string;
   path?: string;
@@ -50,34 +50,28 @@ export interface ConversationArtifact {
 
 export interface ConversationMessage {
   id: string;
+  provider?: AgentProvider;
   role: 'user' | 'assistant' | 'system';
   content: string;
   timestamp: number;
   status?: 'streaming' | 'complete' | 'error';
   artifacts?: ConversationArtifact[];
-  provider?: SupportedAgentProvider;
-  model?: string;
-  effort?: AgentEffort;
-}
-
-export interface AgentSelection {
-  provider: SupportedAgentProvider;
-  active: boolean;
-  model?: string;
-  effort?: AgentEffort;
 }
 
 // ---- Client -> Server ----
 
 export interface AgentMessageIn {
   type: 'agent-message';
+  explore?: boolean;
+  references?: string[];
   content: string;
-  /** Agents selected when the message was sent. Defaults to the active daemon configuration. */
-  providers?: SupportedAgentProvider[];
   /** Optional context injected into the prompt (selected element, audit, etc). */
   context?: {
     url?: string;
     selectedElement?: string;
+    viewport?: {width:number;height:number;scrollX:number;scrollY:number};
+    /** Matched rules from the preview, for locating the source quickly. */
+    styleHint?: string;
     audit?: UIElementAudit | null;
     pageAudit?: DesignSystemEvaluationResult | null;
     /** HTTP path of an annotated drawing saved on the daemon. */
@@ -106,11 +100,15 @@ export interface BriefUpdateIn {
 
 export interface DrawingSnapshotIn {
   type: 'drawing-snapshot';
+  references?: string[];
+  styleHint?: string;
   /** data:image/png;base64,... — page screenshot with annotations baked in. */
   screenshot: string;
   note?: string;
   /** If true, forward straight to the agent with the note as instruction. */
   sendToAgent?: boolean;
+  marks?: Array<{ tool: 'pen' | 'box' | 'arrow'; selector: string; x: number; y: number; width: number; height: number }>;
+  viewport?: {width: number; height: number; scrollX: number; scrollY: number};
   url?: string;
 }
 
@@ -126,7 +124,6 @@ export interface AuditReportIn {
 
 export interface AbortAgentIn {
   type: 'abort-agent';
-  provider?: SupportedAgentProvider;
 }
 
 export interface TokenUpdateIn {
@@ -137,11 +134,6 @@ export interface TokenUpdateIn {
 
 export interface ClearSessionIn {
   type: 'clear-session';
-}
-
-export interface ConfigureAgentsIn {
-  type: 'configure-agents';
-  agents: AgentSelection[];
 }
 
 export interface UpdateVersionIn {
@@ -175,7 +167,6 @@ export type ClientMessage =
   | ListVersionsIn
   | AuditReportIn
   | AbortAgentIn
-  | ConfigureAgentsIn
   | TokenUpdateIn
   | ClearSessionIn
   | UpdateVersionIn
@@ -186,32 +177,34 @@ export type ClientMessage =
 
 // ---- Server -> Client ----
 
+export type AgentPhase = 'starting' | AgentActivity;
+
+export interface AgentActivityOut {
+  type: 'agent-activity';
+  phase: AgentPhase;
+  detail?: string;
+  target?: string;
+  targets?: string[];
+  startedAt?: number;
+}
+
 export interface AgentChunkOut {
   type: 'agent-chunk';
-  provider: SupportedAgentProvider;
-  messageId: string;
   content: string;
 }
 
 export interface AgentDoneOut {
   type: 'agent-done';
-  provider: SupportedAgentProvider;
-  messageId: string;
+  artifacts?: ConversationArtifact[];
   /** Full final response text. */
   content: string;
   sessionId?: string;
+  saved?: SavedStyle;
 }
 
 export interface AgentErrorOut {
   type: 'agent-error';
-  provider?: SupportedAgentProvider;
-  messageId?: string;
   message: string;
-}
-
-export interface AgentsConfiguredOut {
-  type: 'agents-configured';
-  agents: AgentRuntimeConfig[];
 }
 
 export interface VersionSavedOut {
@@ -246,9 +239,10 @@ export interface DrawingSavedOut {
 
 export interface HelloOut {
   type: 'hello';
+  canExplore?: boolean;
+  agentBusy?: boolean;
   agentAvailable: boolean;
   agentProvider: AgentProvider;
-  agents: AgentRuntimeConfig[];
   projectRoot: string;
   projectName: string;
 }
@@ -256,6 +250,8 @@ export interface HelloOut {
 export interface SessionOut {
   type: 'session';
   messages: ConversationMessage[];
+  agentBusy?: boolean;
+  stopped?: boolean;
 }
 
 export interface SessionClearedOut {
@@ -273,11 +269,34 @@ export interface BriefOut {
   brief: DesignBrief;
 }
 
+export interface EditRange {from:number;to:number;removed?:number}
+export interface Writing {
+  file:string;
+  text:string;
+  cursor:number;
+  before:string;
+  files:string[];
+}
+export interface AgentEdit {
+  type:'agent-edit';
+  file:string;
+  line:number;
+  code:string;
+  text:string;
+  ranges:EditRange[];
+  files:string[];
+}
+
 export type ServerMessage =
+  | {type:'agent-writing';draft?:Writing}
+  | {type:'agent-append';added:string}
+  | AgentEdit
+  | {type:'agent-styles'; target:string; changes:StyleChange[]}
+  | {type:'agent-artifacts'; artifacts:ConversationArtifact[]}
+  | AgentActivityOut
   | AgentChunkOut
   | AgentDoneOut
   | AgentErrorOut
-  | AgentsConfiguredOut
   | VersionSavedOut
   | VersionUpdatedOut
   | VersionDeletedOut

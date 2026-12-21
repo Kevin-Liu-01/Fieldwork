@@ -1,15 +1,7 @@
 {
-  "name": "@kevinliu/fieldwork",
+  "name": "@kevinliu/design-ide",
   "version": "0.2.0",
-  "description": "A right-side localhost dock for local coding agents, visual context, and reversible UI iteration",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/Kevin-Liu-01/fieldwork.git"
-  },
-  "homepage": "https://github.com/Kevin-Liu-01/fieldwork#readme",
-  "bugs": {
-    "url": "https://github.com/Kevin-Liu-01/fieldwork/issues"
-  },
+  "description": "Browser-native visual development studio for coding agents, design-system audits, annotations, and reversible UI iteration",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -25,25 +17,10 @@
     "./daemon": {
       "types": "./dist/daemon.d.ts",
       "import": "./dist/daemon.js"
-    },
-    "./capabilities": {
-      "types": "./dist/fieldworkCapabilities.d.ts",
-      "import": "./dist/fieldworkCapabilities.js"
-    },
-    "./next": {
-      "types": "./dist/next.d.ts",
-      "import": "./dist/next.js"
-    },
-    "./brand": {
-      "types": "./dist/brand.d.ts",
-      "import": "./dist/brand.js"
     }
   },
   "bin": {
-    "fieldwork": "dist/cli.js"
-  },
-  "engines": {
-    "node": ">=20"
+    "design-ide": "dist/cli.js"
   },
   "files": [
     "dist"
@@ -54,27 +31,43 @@
     "build:overlay": "node scripts/build-overlay.mjs",
     "type-check": "tsc --noEmit",
     "test": "vitest run",
+    "test:sync": "node scripts/test-style-sync.mjs",
+    "build:demo": "node scripts/build-demo.mjs",
     "check": "npm run type-check && npm test && npm run build",
-    "example": "npm --prefix examples/vite-app run dev -- --host 127.0.0.1",
-    "demo": "npm --prefix examples/next-app run dev",
-    "demo:fieldwork": "npm --prefix examples/next-app run dev:fieldwork",
-    "demo:build": "npm --prefix examples/next-app run build"
+    "example": "npm --prefix examples/vite-app run dev -- --host 127.0.0.1"
   },
   "dependencies": {
-    "@hono/node-server": "^2.0.11",
-    "@thesvg/react": "^3.3.1",
+    "@hono/node-server": "^1.13.7",
+    "diff": "^9.0.0",
     "esbuild": "^0.25.12",
     "hono": "^4.6.14",
-    "lucide-react": "^0.376.0",
+    "motion": "^12.42.2",
+    "parse5": "^7.3.0",
+    "postcss": "^8.5.16",
+    "prettier": "^3.10.3",
     "ws": "^8.18.0"
   },
   "devDependencies": {
+    "@codemirror/autocomplete": "^6.20.4",
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/lang-css": "^6.3.1",
+    "@codemirror/lang-html": "^6.4.12",
+    "@codemirror/lang-javascript": "^6.2.5",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/search": "^6.7.3",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.3",
+    "@katagami/fonts": "^2.0.0",
+    "@lezer/highlight": "^1.2.5",
+    "@lobehub/icons-static-svg": "^1.107.0",
     "@types/node": "^20.11.0",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@types/ws": "^8.5.13",
     "html-to-image": "^1.11.11",
+    "playwright": "^1.66.1",
     "react": "^18.3.1",
+    "react-colorful": "^5.9.0",
     "react-dom": "^18.3.1",
     "tsx": "^4.7.0",
     "typescript": "^5.3.3",
@@ -82,18 +75,11 @@
     "vitest": "^4.1.10"
   },
   "peerDependencies": {
-    "react": ">=18",
     "vite": ">=4"
   },
   "peerDependenciesMeta": {
-    "react": {
-      "optional": true
-    },
     "vite": {
       "optional": true
     }
-  },
-  "overrides": {
-    "postcss": "^8.5.21"
   }
 }

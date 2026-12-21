@@ -1,5 +1,5 @@
 {
-  "name": "fieldwork-example",
+  "name": "design-ide-example",
   "private": true,
   "type": "module",
   "scripts": {
@@ -7,7 +7,7 @@
     "build": "vite build"
   },
   "dependencies": {
-    "@kevinliu/fieldwork": "file:../.."
+    "@kevinliu/design-ide": "file:../.."
   },
   "devDependencies": {
     "vite": "^7.3.6"

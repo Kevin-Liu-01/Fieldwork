@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, realpath, writeFile, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createServer } from 'vite';
+import { chromium } from 'playwright';
+import { designIDE } from '../dist/vite-plugin.js';
+
+const root=await realpath(await mkdtemp(join(tmpdir(),'ide-sync-')));
+const css=join(root,'cards.css');
+const original='/* keep this */\nmain { margin:130px }\n.card { height:62px; width:99px; }\n';
+let server,browser;
+try {
+  await writeFile(join(root,'index.html'), '<!doctype html><link rel="stylesheet" href="/cards.css"><main><button class="card">One</button><button class="card">Two</button></main>');
+  await writeFile(css,original);
+  server=await createServer({root,configFile:false,plugins:[designIDE({
+    port:19076,agentProvider:'none',liveStylesheets:['cards.css']
+  })],server:{host:'127.0.0.1',port:15893,strictPort:true}});
+  await server.listen();
+  browser=await chromium.launch({channel:process.env.CHROME_CHANNEL || 'chrome'});
+  const page=await browser.newPage({viewport:{width:1440,height:900}});
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  page.setDefaultTimeout(8000);
+  const button=name=>page.getByRole('button',{name,exact:true});
+  const tab=name=>page.locator('.dide-view-switcher').getByRole('button',{name,exact:true}).click();
+  const heights=async second=>assert.deepEqual(await page.locator('.card').evaluateAll(cards=>cards.map(el=>getComputedStyle(el).height)),['62px',second]);
+  const field=page.getByLabel('Edit height',{exact:true}).first();
+  await page.goto('http://127.0.0.1:15893');
+  await button('Show sidebar').click();
+  await page.locator('.card').last().click();
+  await button('Live CSS').click();
+  await field.fill('78px');
+  await field.press('Enter');
+  await page.locator('.dide-live-rule').getByText('78px',{exact:false}).first().waitFor();
+  await heights('78px');
+  assert.equal(await readFile(css,'utf8'),original);
+  await tab('Code');
+  await page.locator('.dide-code-scope button[aria-pressed=true]').filter({hasText:'Selection'}).waitFor();
+  const cm=page.locator('.cm-content');
+  const rule=await cm.innerText();
+  assert.match(rule,/height: 78px/);
+  await cm.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.insertText(rule.replace('78px','89px'));
+  await tab('Styles');
+  assert.equal(await field.inputValue(),'89px');
+  await heights('89px');
+  await button('Save styles').click();
+  await button('Save styles').filter({hasText:'Saved'}).waitFor();
+  const disk=await readFile(css,'utf8');
+  assert.ok(disk.startsWith(original));
+  assert.match(disk,/height: 89px/);
+  await page.reload();
+  await heights('89px');
+  await page.locator('.card').last().click();
+  await button('Live CSS').click();
+  await field.fill('100px');
+  await field.press('Enter');
+  await writeFile(css,disk+'/* concurrent edit */');
+  await button('Save styles').click();
+  await page.getByRole('alert').filter({hasText:'changed during the edit'}).waitFor();
+  assert.equal(await readFile(css,'utf8'),disk+'/* concurrent edit */');
+  assert.deepEqual(errors,[]);
+  console.log('Passed: Styles ↔ Code, scoped preview, save, reload and conflicting write.');
+} finally {
+  await browser?.close();
+  await server?.close();
+  await rm(root,{force:true,recursive:true});
+}
