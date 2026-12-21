@@ -6,7 +6,7 @@ type Props = {
     panelOpen: boolean;
     picking: boolean;
     onSelect: (el: HTMLElement | null) => void;
-    onAsk: (el: HTMLElement) => void;
+    onAsk?: (el: HTMLElement) => void;
     onStyles: (el: HTMLElement) => void;
     onDraw: (el: HTMLElement) => void;
     onPreview: () => void;

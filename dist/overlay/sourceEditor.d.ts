@@ -6,17 +6,17 @@ type Buffer = {
     preview: string;
     issue?: string;
 };
+export type Payload = {
+    action: 'list' | 'read' | 'save' | 'format';
+    file?: string;
+    before?: string;
+    text?: string;
+};
+declare function projectRequest(base: string, payload: Payload, signal?: AbortSignal): Promise<{
+    files: string[];
+    text: string;
+}>;
 export declare function checkCSS(text: string): string;
-export declare function localSelector(el: HTMLElement, target: string, rule?: string): string;
-export declare function sourceLocation(el: HTMLElement, file: string, text: string): {
-    label: string;
-    pos: number;
-    block?: number;
-    end?: number;
-    rank: number;
-    selector?: string;
-    media?: string;
-}[];
 type Recovery = {
     time: number;
     visible: boolean;
@@ -26,15 +26,35 @@ type Recovery = {
     file: string;
 };
 export declare function recoverEditor(base: string): Recovery | undefined;
-export declare function useSourceEditor(base: string, page: Document, enabled: boolean, compare: boolean, selected: HTMLElement | null, running: boolean, recovery?: Recovery): {
+export type ProjectRequest = typeof projectRequest;
+export declare function useSourceEditor(base: string, page: Document, enabled: boolean, compare: boolean, selected: HTMLElement | null, running: boolean, recovery?: Recovery, styles?: boolean, selector?: string, compareSelection?: boolean, request?: ProjectRequest): {
     files: string[];
     buffer: Buffer | undefined;
+    selection: {
+        rule: string;
+        fields: Map<string, {
+            from: number;
+            to: number;
+            value: string;
+            start: number;
+            end: number;
+        }>;
+        shared: boolean;
+        start: number;
+        end: number;
+        target: string;
+        media: string | undefined;
+        write: (edits: import("./liveStyles.js").Edits) => string;
+        edits: import("./liveStyles.js").Edits;
+        reset: string;
+        change: (name?: string, value?: string) => string;
+    } | undefined;
     open: (file?: string, edit?: AgentEdit) => Promise<void>;
     busy: boolean;
     error: string;
     dirty: boolean;
     change: (text: string) => void;
-    save: () => Promise<void>;
+    save: () => Promise<string | undefined>;
     format: (file: string, text: string) => Promise<string>;
     revision: number;
     generation: number;

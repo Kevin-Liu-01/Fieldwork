@@ -11,7 +11,7 @@ import { css } from '@codemirror/lang-css';
 import { html } from '@codemirror/lang-html';
 import { javascript } from '@codemirror/lang-javascript';
 import { tags as t } from '@lezer/highlight';
-import { localSelector, sourceLocation } from './sourceEditor.js';
+import { localSelector, sourceLocation } from './sourceLocation.js';
 import { Check, ChevronDown, Code, Copy, Eye, Pencil, RotateCcw, Save, Search, SlidersHorizontal } from './StudioIcons.js';
 const colors = HighlightStyle.define([
     { tag: [t.keyword, t.modifier, t.tagName, t.bool], color: '#d3a4ff' },
@@ -122,14 +122,17 @@ function Editor({ source, view, pos, jump, slice }) {
             source.pause(); }, onWheel: () => { if (source.running)
             source.pause(); } });
 }
-export function CodePanel({ source, el, selector, original, compare, draft, insert }) {
+export function CodePanel({ source, el, selector, original, compare }) {
     const { files, buffer, busy, dirty, saved, error, css, open, save } = source;
     const view = useRef(null);
     const [match, setMatch] = useState(0);
     const [copied, setCopied] = useState(false);
     const [confirm, setConfirm] = useState();
     const width = el?.ownerDocument.defaultView?.innerWidth;
-    const hits = useMemo(() => buffer && el ? sourceLocation(el, buffer.file, buffer.before) : [], [selector, el, buffer?.before, buffer?.file, width]);
+    // Freeze coordinates while typing. When returning from Styles, derive the
+    // slice from the live document (including any newly inserted rule).
+    const initial = useMemo(() => buffer?.text, [selector, el, source.generation, buffer?.file, width]);
+    const hits = useMemo(() => buffer && el && initial ? sourceLocation(el, buffer.file, initial) : [], [selector, el, initial, buffer?.file, width]);
     useLayoutEffect(() => { setMatch(0); setConfirm(undefined); }, [selector, source.generation]);
     const location = hits[match] ?? hits[0];
     const [full, setFull] = useState(false);
@@ -141,7 +144,7 @@ export function CodePanel({ source, el, selector, original, compare, draft, inse
     const slice = canFocus && !full && fragment?.id === id ? fragment : undefined;
     useLayoutEffect(() => { setFull(false); setFormatError(''); setFragment(undefined); }, [id]);
     useEffect(() => {
-        if (!canFocus || full || !buffer || !location?.end || dirty || busy || slice)
+        if (!canFocus || full || !buffer || !location?.end || buffer.issue || busy || slice || initial !== buffer.text)
             return;
         let cancelled = false;
         const target = el && location.selector && localSelector(el, selector, location.selector);
@@ -157,7 +160,7 @@ export function CodePanel({ source, el, selector, original, compare, draft, inse
         };
         void source.format(buffer.file, raw).then(apply, () => apply(raw));
         return () => { cancelled = true; };
-    }, [canFocus, full, buffer, dirty, busy, id, slice, source.format, location]);
+    }, [canFocus, full, buffer, initial, busy, id, slice, source.format, location]);
     const formatFile = async () => {
         const editor = view.current;
         if (!editor || !buffer)
@@ -214,15 +217,13 @@ export function CodePanel({ source, el, selector, original, compare, draft, inse
         const match = location?.selector;
         // Don't widen a one-element edit to every instance of a shared class.
         const target = localSelector(el, selector, match);
-        const rule = draft ? target + draft.slice(selector.length) : [target + ' {', '  ', '}'].join('\n');
+        const rule = [target + ' {', '  ', '}'].join('\n');
         const prefix = from ? editor.state.doc.lineAt(from).text ? '\n\n' : '\n' : '';
         const media = location?.media;
         const text = prefix + (media ? '@media ' + media + ' {\n  ' + rule.replace(/\n/g, '\n  ') + '\n}' : rule);
         const cursor = text.indexOf(media ? '\n  }' : '\n}');
         editor.dispatch({ changes: { from, insert: text }, selection: { anchor: from + cursor }, scrollIntoView: true });
         editor.focus();
-        if (draft)
-            insert();
     };
     if (!buffer)
         return _jsxs("div", { role: "status", className: "dide-code-message", children: [error || 'Opening source…', error && _jsx("button", { onClick: () => open(), children: "Retry" })] });
@@ -238,7 +239,7 @@ export function CodePanel({ source, el, selector, original, compare, draft, inse
                                 setConfirm(file);
                             else
                                 void open(file);
-                        }, children: [file.endsWith('.css') ? 'CSS' : file.endsWith('.html') ? 'Markup' : 'Code', " \u00B7 ", file.split('/').at(-1)] }, file)), !source.matches.length && _jsx("small", { children: source.finding ? 'Finding source…' : 'No direct source match. Browse files below.' })] }), !source.incoming && _jsxs("div", { className: "dide-code-scope", children: [canFocus && _jsxs("div", { className: "dide-btn-row", children: [_jsx("button", { "aria-pressed": !!slice, disabled: dirty && !slice, onClick: () => setFull(false), children: "Selection" }), _jsx("button", { "aria-pressed": !slice, onClick: () => { setFull(true); setFragment(undefined); }, children: "Full file" })] }), _jsxs("button", { disabled: busy || formatting || (!css && source.auto) || source.running || !!buffer.issue, onClick: formatFile, title: "Format the visible code in the editor", children: [_jsx(SlidersHorizontal, { size: 14 }), formatting ? 'Formatting…' : 'Format'] })] }), _jsxs("div", { className: "dide-code-box", children: [_jsxs("div", { className: "dide-file-bar", children: [_jsx(Code, { size: 16 }), files.length ? _jsxs("label", { children: [_jsxs("select", { "aria-label": "Project file", disabled: busy, value: buffer.file, onChange: e => dirty ? setConfirm(e.target.value) : reset(e.target.value), children: [source.touched.length > 0 && _jsx("optgroup", { label: "Edited by Codex", children: source.touched.map(({ file, line }) => _jsxs("option", { value: file, children: [file, " \u00B7 ", line] }, file)) }), files.filter(file => !source.touched.some(edit => edit.file === file)).map(file => _jsx("option", { children: file }, file))] }), _jsx(ChevronDown, { size: 13 })] }) : _jsx("b", { children: "Local CSS" }), dirty && _jsx("i", { title: "Unsaved changes" }), _jsx("button", { "aria-label": "Search code", title: "Search code", onClick: () => { source.pause(); if (view.current)
+                        }, children: [file.endsWith('.css') ? 'CSS' : file.endsWith('.html') ? 'Markup' : 'Code', " \u00B7 ", file.split('/').at(-1)] }, file)), !source.matches.length && _jsx("small", { children: source.finding ? 'Finding source…' : 'No direct source match. Browse files below.' })] }), !source.incoming && _jsxs("div", { className: "dide-code-scope", children: [canFocus && _jsxs("div", { className: "dide-btn-row", children: [_jsx("button", { "aria-pressed": !!slice, disabled: dirty && !slice && initial !== buffer.text, onClick: () => setFull(false), children: "Selection" }), _jsx("button", { "aria-pressed": !slice, onClick: () => { setFull(true); setFragment(undefined); }, children: "Full file" })] }), _jsxs("button", { disabled: busy || formatting || (!css && source.auto) || source.running || !!buffer.issue, onClick: formatFile, title: "Format the visible code in the editor", children: [_jsx(SlidersHorizontal, { size: 14 }), formatting ? 'Formatting…' : 'Format'] })] }), _jsxs("div", { className: "dide-code-box", children: [_jsxs("div", { className: "dide-file-bar", children: [_jsx(Code, { size: 16 }), files.length ? _jsxs("label", { children: [_jsxs("select", { "aria-label": "Project file", disabled: busy, value: buffer.file, onChange: e => dirty ? setConfirm(e.target.value) : reset(e.target.value), children: [source.touched.length > 0 && _jsx("optgroup", { label: "Edited by Codex", children: source.touched.map(({ file, line }) => _jsxs("option", { value: file, children: [file, " \u00B7 ", line] }, file)) }), files.filter(file => !source.touched.some(edit => edit.file === file)).map(file => _jsx("option", { children: file }, file))] }), _jsx(ChevronDown, { size: 13 })] }) : _jsx("b", { children: "Local CSS" }), dirty && _jsx("i", { title: "Unsaved changes" }), _jsx("button", { "aria-label": "Search code", title: "Search code", onClick: () => { source.pause(); if (view.current)
                                     openSearchPanel(view.current); }, children: _jsx(Search, { size: 15 }) }), _jsx("button", { "aria-label": "Copy source", title: "Copy source", onClick: async () => {
                                     try {
                                         await navigator.clipboard.writeText(view.current?.state.doc.toString() ?? buffer.text);
@@ -264,6 +265,6 @@ export function CodePanel({ source, el, selector, original, compare, draft, inse
                                     setFull(true);
                                     setFragment(undefined);
                                     pendingRule.current = true;
-                                }, children: [_jsx(Pencil, { size: 13 }), draft ? 'Insert edits' : 'Add rule'] })] })] }), issue && _jsx("p", { className: "dide-code-message", role: "alert", children: issue }), confirm !== undefined ? _jsxs("div", { className: "dide-code-confirm", children: [_jsx("span", { children: "Discard changes?" }), _jsx("button", { onClick: () => setConfirm(undefined), children: "Keep" }), _jsx("button", { onClick: () => reset(confirm), children: "Discard" })] }) : _jsxs("div", { className: "dide-code-tools", children: [_jsx("span", { role: "status", "data-live": dirty && css && !original && !issue, children: label }), css && dirty && _jsx("button", { title: "Compare with original", "aria-label": "Compare with original", "aria-pressed": original, onClick: () => compare(!original), children: _jsx(Eye, { size: 16 }) }), _jsx("button", { disabled: busy, "aria-label": "Reload file", title: "Reload file", onClick: () => dirty ? setConfirm(buffer.file) : reset(buffer.file), children: _jsx(RotateCcw, { size: 15 }) }), files.length > 0 && _jsxs("button", { className: "dide-btn", disabled: busy || !dirty || !!buffer.issue, title: "Save file (\u2318/Ctrl S)", onClick: save, children: [_jsx(Save, { size: 15 }), "Save"] })] }), !files.length && _jsx("small", { children: "Preview only. Enable liveSources in the Vite plugin to edit project files." }), css && draft && _jsx("small", { children: "Visual edits override this file. Insert them to edit as CSS." }), !css && _jsxs("label", { className: "dide-auto-save", children: [_jsx("input", { type: "checkbox", checked: source.auto, onChange: e => source.setAuto(e.target.checked) }), " Auto-save to project after typing"] })] });
+                                }, children: [_jsx(Pencil, { size: 13 }), "Add rule"] })] })] }), issue && _jsx("p", { className: "dide-code-message", role: "alert", children: issue }), confirm !== undefined ? _jsxs("div", { className: "dide-code-confirm", children: [_jsx("span", { children: "Discard changes?" }), _jsx("button", { onClick: () => setConfirm(undefined), children: "Keep" }), _jsx("button", { onClick: () => reset(confirm), children: "Discard" })] }) : _jsxs("div", { className: "dide-code-tools", children: [_jsx("span", { role: "status", "data-live": dirty && css && !original && !issue, children: label }), css && dirty && _jsx("button", { title: "Compare with original", "aria-label": "Compare with original", "aria-pressed": original, onClick: () => compare(!original), children: _jsx(Eye, { size: 16 }) }), _jsx("button", { disabled: busy, "aria-label": "Reload file", title: "Reload file", onClick: () => dirty ? setConfirm(buffer.file) : reset(buffer.file), children: _jsx(RotateCcw, { size: 15 }) }), files.length > 0 && _jsxs("button", { className: "dide-btn", disabled: busy || !dirty || !!buffer.issue, title: "Save file (\u2318/Ctrl S)", onClick: save, children: [_jsx(Save, { size: 15 }), "Save"] })] }), !files.length && _jsx("small", { children: "Preview only. Enable liveSources in the Vite plugin to edit project files." }), !css && _jsxs("label", { className: "dide-auto-save", children: [_jsx("input", { type: "checkbox", checked: source.auto, onChange: e => source.setAuto(e.target.checked) }), " Auto-save to project after typing"] })] });
 }
 //# sourceMappingURL=CodePanel.js.map
