@@ -32,9 +32,20 @@ export function RecordedReplay({version,base,close,edit}:{
     {recording && !error?<Playback data={recording} base={base} onError={setError}/>:<p role="status">{error?'Recording unavailable.':'Opening recording…'}</p>}
   </dialog>;
 }
-function Surface({state,base,blend,frames}:{state:ReplayState & {index:number};base:string;blend:number;frames:string[]}){
+function Surface({state,base,blend,frames}:{state:ReplayState & {index:number};base:string;blend:boolean;frames:string[]}){
   const canvas=useRef<HTMLCanvasElement>(null);
+  const current=useRef<HTMLImageElement>(null);
+  const last=useRef(state.frameAt);
   const [size,setSize]=useState([1,1]);
+  useLayoutEffect(()=>{
+    const advance=state.frameAt>last.current;
+    last.current=state.frameAt;
+    // Animate on the compositor, independently of CodeMirror and React.
+    // The opaque previous capture stays underneath until the next frame.
+    if(!blend || !advance)return;
+    const fade=current.current?.animate([{opacity:0},{opacity:1}],{duration:150,easing:'ease-out'});
+    return ()=>fade?.cancel();
+  },[blend,state.frameAt]);
   useLayoutEffect(()=>{
     const ctx=canvas.current?.getContext('2d');
     if(!ctx)return;
@@ -49,7 +60,8 @@ function Surface({state,base,blend,frames}:{state:ReplayState & {index:number};b
   },[state.index,size]);
   return <div className="rp-stage">
     {frames.map(src=><img key={base?'local':src} alt={src===state.image?'Recorded page':''}
-      style={src===state.image?{opacity:blend,zIndex:1}:{opacity:blend<1 && src===state.previous?1:0}}
+      ref={src===state.image?current:null}
+      style={src===state.image?{opacity:1,zIndex:1}:{opacity:blend && src===state.previous?1:0}}
       src={src.startsWith('data:')?src:base+src}
       onLoad={e=>{
         const {naturalWidth:w,naturalHeight:h}=e.currentTarget;
@@ -84,8 +96,8 @@ function Playback({data,base,onError}:{data:Recording;base:string;onError:(error
   const state=useMemo(()=>play(time),[play,time]);
   const reduced=useMemo(()=>matchMedia('(prefers-reduced-motion: reduce)').matches,[]);
   // Only blend predecoded, same-viewport demo captures. Seek and pause are exact.
-  const blend=running && !end && !base && state.previous && !reduced ?
-    Math.min(1,(time-state.frameAt)/(150*speed)):1;
+  const blend=running && !end && !base && !!state.previous && !reduced;
+  const pause=React.useCallback(()=>setRunning(false),[]);
   useLayoutEffect(()=>{
     const el=chat.current!;
     el.scrollTop=el.scrollHeight;
@@ -125,8 +137,8 @@ function Playback({data,base,onError}:{data:Recording;base:string;onError:(error
           {state.raw && state.file && <button onClick={()=>setRaw(!raw)}>{raw?'Editor':'Raw stream'}</button>}
           <small>{state.status}</small>
         </div>
-        {stream || state.file ? <ReplayEditor file={stream?'stream.txt':state.file} text={stream?state.raw:state.text}
-          cursor={stream?state.raw.length:state.cursor} pause={()=>setRunning(false)}/>:
+        {stream || state.file ? <StreamEditor file={stream?'stream.txt':state.file} text={stream?state.raw:state.text}
+          cursor={stream?state.raw.length:state.cursor} pause={pause}/>:
           <p className="rp-empty">{end?'No streamed code in this version.':'No code changes yet.'}</p>}
       </aside>
     </div>
@@ -142,3 +154,5 @@ function Playback({data,base,onError}:{data:Recording;base:string;onError:(error
     </footer>}
   </>;
 }
+
+const StreamEditor=React.memo(ReplayEditor);

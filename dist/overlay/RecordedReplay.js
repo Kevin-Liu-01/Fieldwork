@@ -28,7 +28,19 @@ export function RecordedReplay({ version, base, close, edit }) {
 }
 function Surface({ state, base, blend, frames }) {
     const canvas = useRef(null);
+    const current = useRef(null);
+    const last = useRef(state.frameAt);
     const [size, setSize] = useState([1, 1]);
+    useLayoutEffect(() => {
+        const advance = state.frameAt > last.current;
+        last.current = state.frameAt;
+        // Animate on the compositor, independently of CodeMirror and React.
+        // The opaque previous capture stays underneath until the next frame.
+        if (!blend || !advance)
+            return;
+        const fade = current.current?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: 'ease-out' });
+        return () => fade?.cancel();
+    }, [blend, state.frameAt]);
     useLayoutEffect(() => {
         const ctx = canvas.current?.getContext('2d');
         if (!ctx)
@@ -44,7 +56,7 @@ function Surface({ state, base, blend, frames }) {
         if (state.active)
             paint(ctx, state.active);
     }, [state.index, size]);
-    return _jsxs("div", { className: "rp-stage", children: [frames.map(src => _jsx("img", { alt: src === state.image ? 'Recorded page' : '', style: src === state.image ? { opacity: blend, zIndex: 1 } : { opacity: blend < 1 && src === state.previous ? 1 : 0 }, src: src.startsWith('data:') ? src : base + src, onLoad: e => {
+    return _jsxs("div", { className: "rp-stage", children: [frames.map(src => _jsx("img", { alt: src === state.image ? 'Recorded page' : '', ref: src === state.image ? current : null, style: src === state.image ? { opacity: 1, zIndex: 1 } : { opacity: blend && src === state.previous ? 1 : 0 }, src: src.startsWith('data:') ? src : base + src, onLoad: e => {
                     const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
                     setSize(prev => prev[0] === w && prev[1] === h ? prev : [w, h]);
                 } }, base ? 'local' : src)), _jsx("canvas", { ref: canvas, width: size[0], height: size[1], "aria-label": "Recorded drawing" })] });
@@ -77,8 +89,8 @@ function Playback({ data, base, onError }) {
     const state = useMemo(() => play(time), [play, time]);
     const reduced = useMemo(() => matchMedia('(prefers-reduced-motion: reduce)').matches, []);
     // Only blend predecoded, same-viewport demo captures. Seek and pause are exact.
-    const blend = running && !end && !base && state.previous && !reduced ?
-        Math.min(1, (time - state.frameAt) / (150 * speed)) : 1;
+    const blend = running && !end && !base && !!state.previous && !reduced;
+    const pause = React.useCallback(() => setRunning(false), []);
     useLayoutEffect(() => {
         const el = chat.current;
         el.scrollTop = el.scrollHeight;
@@ -100,8 +112,9 @@ function Playback({ data, base, onError }) {
         return () => { cancelAnimationFrame(raf); document.removeEventListener('visibilitychange', reset); };
     }, [ready, running, speed, end, data]);
     const stream = !!state.raw && (raw || !state.file);
-    return _jsxs(_Fragment, { children: [!ready && _jsx("p", { role: "status", children: "Loading canvas\u2026" }), _jsxs("div", { className: "rp-workspace", ref: workspace, style: ready ? undefined : { visibility: 'hidden', position: 'absolute' }, children: [_jsx(Surface, { base: base, state: state, blend: blend, frames: base ? (state.image ? [state.image] : []) : frames }), _jsxs("aside", { children: [_jsxs("div", { className: "rp-chat", ref: chat, children: [!state.chat.length && _jsx("p", { children: end ? 'No prompts in this version.' : 'Recorded canvas' }), state.chat.map((turn, i) => _jsxs(React.Fragment, { children: [_jsxs("div", { className: "rp-request", children: [_jsxs("strong", { children: [_jsx(User, { size: 14 }), "You"] }), turn.prompt] }), _jsxs("div", { className: "rp-response", children: [_jsx(AgentMark, { provider: turn.provider, size: 17 }), _jsxs("div", { children: [_jsx("strong", { children: agentName[turn.provider] || 'Agent' }), _jsx("p", { children: turn.reply || (i === state.chat.length - 1 && !end ? state.status + '…' : '') })] })] })] }, i))] }), _jsxs("div", { className: "rp-file", "data-editing": state.status === 'Writing', children: [_jsx(Code, { size: 15 }), _jsx("span", { children: stream ? 'Model output' : state.file || 'Code' }), state.raw && state.file && _jsx("button", { onClick: () => setRaw(!raw), children: raw ? 'Editor' : 'Raw stream' }), _jsx("small", { children: state.status })] }), stream || state.file ? _jsx(ReplayEditor, { file: stream ? 'stream.txt' : state.file, text: stream ? state.raw : state.text, cursor: stream ? state.raw.length : state.cursor, pause: () => setRunning(false) }) :
+    return _jsxs(_Fragment, { children: [!ready && _jsx("p", { role: "status", children: "Loading canvas\u2026" }), _jsxs("div", { className: "rp-workspace", ref: workspace, style: ready ? undefined : { visibility: 'hidden', position: 'absolute' }, children: [_jsx(Surface, { base: base, state: state, blend: blend, frames: base ? (state.image ? [state.image] : []) : frames }), _jsxs("aside", { children: [_jsxs("div", { className: "rp-chat", ref: chat, children: [!state.chat.length && _jsx("p", { children: end ? 'No prompts in this version.' : 'Recorded canvas' }), state.chat.map((turn, i) => _jsxs(React.Fragment, { children: [_jsxs("div", { className: "rp-request", children: [_jsxs("strong", { children: [_jsx(User, { size: 14 }), "You"] }), turn.prompt] }), _jsxs("div", { className: "rp-response", children: [_jsx(AgentMark, { provider: turn.provider, size: 17 }), _jsxs("div", { children: [_jsx("strong", { children: agentName[turn.provider] || 'Agent' }), _jsx("p", { children: turn.reply || (i === state.chat.length - 1 && !end ? state.status + '…' : '') })] })] })] }, i))] }), _jsxs("div", { className: "rp-file", "data-editing": state.status === 'Writing', children: [_jsx(Code, { size: 15 }), _jsx("span", { children: stream ? 'Model output' : state.file || 'Code' }), state.raw && state.file && _jsx("button", { onClick: () => setRaw(!raw), children: raw ? 'Editor' : 'Raw stream' }), _jsx("small", { children: state.status })] }), stream || state.file ? _jsx(StreamEditor, { file: stream ? 'stream.txt' : state.file, text: stream ? state.raw : state.text, cursor: stream ? state.raw.length : state.cursor, pause: pause }) :
                                 _jsx("p", { className: "rp-empty", children: end ? 'No streamed code in this version.' : 'No code changes yet.' })] })] }), ready && _jsxs("footer", { children: [_jsx("button", { className: "dide-btn", disabled: !data.duration, "aria-label": end ? 'Play again' : running ? 'Pause replay' : 'Resume replay', onClick: () => { if (end)
                             setTime(0); setRunning(!running || end); }, children: end ? _jsx(RotateCcw, { size: 16 }) : running ? 'Ⅱ' : _jsx(Play, { size: 16 }) }), _jsxs("time", { children: [clock(time), " / ", clock(data.duration)] }), _jsx("input", { type: "range", "aria-label": "Replay position", min: 0, max: data.duration, value: time, step: "any", "aria-valuetext": clock(time) + ' · ' + state.status, onChange: e => { setRunning(false); setTime(e.currentTarget.valueAsNumber); } }), _jsxs("button", { "aria-label": "Playback speed", onClick: () => setSpeed(speed === 2 ? .5 : speed === .5 ? 1 : 2), children: [speed, "\u00D7"] })] })] });
 }
+const StreamEditor = React.memo(ReplayEditor);
 //# sourceMappingURL=RecordedReplay.js.map
