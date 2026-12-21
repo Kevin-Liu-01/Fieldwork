@@ -2,7 +2,8 @@ import { createServer } from 'node:net';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { CodexAdapter } from './codexAdapter.js';
 import WebSocket from 'ws';
 import { copyWorkspace, startDaemon, type Daemon } from './daemon.js';
 import type { DesignBrief, ServerMessage } from './protocol.js';
@@ -38,10 +39,87 @@ describe('daemon', () => {
   let root: string | undefined;
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     await daemon?.close();
     if (root) rmSync(root, { recursive: true, force: true });
     daemon = undefined;
     root = undefined;
+  });
+
+  it('attaches a saved drawing and its targets only on explicit implementation', async () => {
+    root = mkdtempSync(join(tmpdir(), 'design-ide-draw-'));
+    writeFileSync(join(root, 'guide.css'), '#view { background:#87eac1; }\n#view:hover { background:#b3f6dc; }');
+    const port = await availablePort();
+    vi.spyOn(CodexAdapter.prototype, 'isAvailable').mockReturnValue(true);
+    const run = vi.spyOn(CodexAdapter.prototype, 'send').mockImplementation((_prompt, handlers) => {
+      handlers.onDone('Changed the button');
+    });
+    daemon = await startDaemon({port, projectRoot:root});
+    const socket = new WebSocket(`ws://127.0.0.1:${port}/ws`, {origin:'http://127.0.0.1:5173'});
+    await nextMessage(socket,'brief');
+    const drawing = {
+      type:'drawing-snapshot', note:'Make the button orange', url:'http://127.0.0.1:5173/#seceda',
+      screenshot:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9WlDKT8AAAAASUVORK5CYII=',
+      marks:[{tool:'arrow',selector:'#view',x:10,y:20,width:60,height:70}],
+      styleHint:'/guide.css #view { background-color:rgb(135, 234, 193) }\n/guide.css #view:hover { background-color:rgb(179, 246, 220) }',
+      viewport:{width:1440,height:900,scrollX:0,scrollY:0}
+    };
+    const saved = nextMessage(socket,'drawing-saved');
+    socket.send(JSON.stringify(drawing));
+    await saved;
+    expect(run).not.toHaveBeenCalled();
+    const viewer = new WebSocket(`ws://127.0.0.1:${port}/ws`, {origin:'http://127.0.0.1:5173'});
+    await nextMessage(viewer,'brief');
+    const mirrored = nextMessage(viewer,'session');
+    const receipt = nextMessage(socket,'session');
+    const done = nextMessage(socket,'agent-done');
+    socket.send(JSON.stringify({...drawing,sendToAgent:true}));
+    const message = (await receipt).messages[0];
+    expect(await mirrored).toMatchObject({agentBusy:true, messages:[message]});
+    viewer.close();
+    expect((await done).content).toBe('Changed the button');
+    socket.close();
+    expect(run).toHaveBeenCalledTimes(1);
+    const [prompt,,image] = run.mock.calls[0];
+    expect(prompt).toContain('#view');
+    expect(prompt).toContain('guide.css:1\n#view { background:#87eac1; }');
+    expect(prompt).toContain('guide.css:2\n#view:hover { background:#b3f6dc; }');
+    expect(prompt).toContain('1440');
+    expect(prompt).toContain(drawing.note);
+    expect(image).toMatch(/drawings[/\\]draw-.*\.png$/);
+    expect(readFileSync(image!).toString('base64')).toBe(drawing.screenshot.split(',')[1]);
+    expect(message.artifacts).toEqual(expect.arrayContaining([expect.objectContaining({kind:'drawing'})]));
+  });
+
+  it('separates research from edits, deduplicates sources and handles pinned context', async () => {
+    root = mkdtempSync(join(tmpdir(),'design-ide-references-'));
+    const port = await availablePort();
+    vi.spyOn(CodexAdapter.prototype,'isAvailable').mockReturnValue(true);
+    vi.spyOn(CodexAdapter.prototype,'warmUp').mockImplementation(()=>{});
+    const run = vi.spyOn(CodexAdapter.prototype,'send').mockImplementation((_prompt,handlers)=>{
+      handlers.onSource?.('javascript:alert(1)');
+      handlers.onSource?.('https://example.com/trails','Trail guide');
+      handlers.onDone('See [Trail guide](https://example.com/trails)');
+    });
+    daemon = await startDaemon({port,projectRoot:root,liveStylesheets:[]});
+    const socket = new WebSocket(`ws://127.0.0.1:${port}/ws`,{origin:'http://127.0.0.1:5173'});
+    expect((await nextMessage(socket,'hello')).canExplore).toBe(true);
+    const cards = nextMessage(socket,'agent-artifacts');
+    const done = nextMessage(socket,'agent-done');
+    socket.send(JSON.stringify({type:'agent-message',explore:true,content:'Find trail designs'}));
+    expect((await cards).artifacts).toEqual([{kind:'source',label:'Trail guide',path:'https://example.com/trails'}]);
+    expect((await done).artifacts).toHaveLength(1);
+    expect(run.mock.calls[0][4]).toBe(true);
+    const receipt = nextMessage(socket,'session');
+    const viewport={width:375,height:730,scrollX:0,scrollY:132};
+    socket.send(JSON.stringify({type:'agent-message',content:'Use it',context:{viewport},references:['file:///secret','https://example.com/trails']}));
+    const messages = (await receipt).messages;
+    expect(messages[1]).toMatchObject({role:'assistant',provider:'codex'});
+    expect(messages[2].artifacts).toEqual([{kind:'source',label:'example.com',path:'https://example.com/trails'}]);
+    expect(run.mock.calls[1][0]).toContain('Pinned design references');
+    expect(run.mock.calls[1][0]).toContain('Viewport in CSS pixels: '+JSON.stringify(viewport));
+    expect(run.mock.calls[1][0]).not.toContain('file:///secret');
+    socket.close();
   });
 
   it('reports configured provider state without requiring an agent binary', async () => {
