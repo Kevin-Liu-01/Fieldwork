@@ -1,0 +1,19 @@
+/* Keep the sample legible alongside the inspector without resizing a user's app. */
+#guide {
+  margin-right:var(--playground-panel,0px);
+  container-type:inline-size;
+}
+@media (min-width:1000px) {
+  #guide .landscape { --gutter:clamp(34px,5cqw,90px); gap:0 3cqw; }
+  #guide #title { font-size:clamp(48px,7.2cqw,124px); }
+  #guide .location { white-space:normal; }
+  #guide .trail-filters { flex-wrap:wrap; }
+  #guide .summary { gap:24px; padding-inline:5cqw; }
+  #guide .summary dl { gap:2.5cqw; }
+}
+@container (max-width:830px) {
+  #guide .landscape { display:block; }
+  #guide .trail-hero { margin:56px 0 40px; }
+  #guide .summary { flex-direction:column; }
+  #guide .location { white-space:normal; }
+}

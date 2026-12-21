@@ -95,7 +95,7 @@ interface EditorProps {
   original: boolean;
   onCompare(value: boolean): void;
   onChange(key?: string, value?: string): void;
-  onHandoff(css: string): void;
+  onHandoff?(css: string): void;
   onPick(el: HTMLElement): void;
 }
 
@@ -200,7 +200,7 @@ export function StyleEditor({ source,onCode,audit,onFix,refresh:recheck,page:doc
         <button onClick={async () => {
           try { await navigator.clipboard.writeText(css); setCopy('Copied'); } catch { setCopy('Select CSS'); }
         }}>{copy==='Copied'? <Check size={14}/> : <Copy size={14}/>}{copy || 'Copy CSS'}</button>
-        <button className="dide-btn" title="Draft prompt" aria-label="Draft prompt" onClick={() => onHandoff(css)}><Pencil size={14}/>Prompt</button>
+        {onHandoff && <button className="dide-btn" title="Draft prompt" aria-label="Draft prompt" onClick={() => onHandoff(css)}><Pencil size={14}/>Prompt</button>}
       </div>
       {copy==='Select CSS' && <textarea readOnly value={css} onFocus={e=>e.target.select()}/>}
     </div>}

@@ -352,6 +352,18 @@ export const STUDIO_CSS = `
   }
   & .dide-bottom:has(.dide-dock-stack) { border-top-left-radius:0; border-top-right-radius:0; }
   & .dide-dock-row { position:relative; }
+  & .dide-dock-row[data-demo=true] { grid-template-columns:auto minmax(0,1fr) auto auto auto; }
+  & .dide-demo-tip { text-align:center; color:var(--muted); font-size:12px; }
+  & .dide-demo-repo { display:flex; gap:5px; align-items:center; padding:9px 12px; border-radius:10px; text-decoration:none; background:var(--lit); color:white; box-shadow:var(--lift); }
+  @container (max-width:610px) {
+    & .dide-demo-tip { display:none; }
+    & .dide-dock-row[data-demo=true] { grid-template-columns:1fr auto auto auto; }
+    & .dide-demo-repo { padding:8px 7px; font-size:12px; }
+  }
+  @container (max-width:310px) {
+    & .dide-demo-repo svg { display:none; }
+    & .dide-dock-row[data-demo=true] { gap:2px; }
+  }
   & .dide-dock-stack:has(+ .dide-dock-stack) { pointer-events:none; }
   & .dide-chat-tray {
     min-width:0; padding:0 5px 6px; margin-bottom:6px; box-shadow:0 1px #ffffff16;

@@ -12,7 +12,7 @@ type Props = {
   panelOpen:boolean;
   picking:boolean;
   onSelect:(el:HTMLElement|null)=>void;
-  onAsk:(el:HTMLElement)=>void;
+  onAsk?: (el:HTMLElement)=>void;
   onStyles:(el:HTMLElement)=>void;
   onDraw:(el:HTMLElement)=>void;
   onPreview:()=>void;
@@ -195,7 +195,7 @@ export function CanvasTools(props:Props) {
         list[(index+list.length+(['ArrowDown','ArrowRight'].includes(event.key)?1:-1))%list.length].focus();
       }}>
       {more && <strong>{componentName(element)}</strong>}
-      <button role={more?'menuitem':undefined} className="dide-ask" onClick={act(props.onAsk)}><Sparkles size={16}/>Ask AI</button>
+      {props.onAsk && <button role={more?'menuitem':undefined} className="dide-ask" onClick={act(props.onAsk)}><Sparkles size={16}/>Ask AI</button>}
       <button role={more?'menuitem':undefined} onClick={act(props.onStyles)}><SlidersHorizontal size={15}/>Edit styles</button>
       <button role={more?'menuitem':undefined} onClick={act(props.onDraw)}><Pencil size={15}/>Draw</button>
       {more ? <>

@@ -5,8 +5,8 @@ import {sourceLocation} from './sourceLocation.js';
 import type {AgentEdit,Writing} from '../protocol.js';
 
 type Buffer = {file:string; before:string; text:string; preview:string; issue?:string};
-type Payload = {action:'list'|'read'|'save'|'format'; file?:string; before?:string; text?:string};
-async function request(base:string, payload:Payload,signal?:AbortSignal) {
+export type Payload = {action:'list'|'read'|'save'|'format'; file?:string; before?:string; text?:string};
+async function projectRequest(base:string, payload:Payload,signal?:AbortSignal) {
   const res=await fetch(base+'/api/inspect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal});
   const data=await res.json();
   if (!res.ok) throw Error(data.error || 'Source unavailable.');
@@ -84,7 +84,8 @@ export function recoverEditor(base:string):Recovery|undefined {
   } catch { /* Storage may be blocked. */ }
 }
 
-export function useSourceEditor(base:string,page:Document,enabled:boolean,compare:boolean,selected:HTMLElement|null,running:boolean,recovery?:Recovery,styles=false,selector='',compareSelection=false) {
+export type ProjectRequest=typeof projectRequest;
+export function useSourceEditor(base:string,page:Document,enabled:boolean,compare:boolean,selected:HTMLElement|null,running:boolean,recovery?:Recovery,styles=false,selector='',compareSelection=false,request:ProjectRequest=projectRequest) {
   const [files,setFiles]=useState<string[]>(recovery?.files ?? []);
   const [buffer,setBuffer]=useState<Buffer|undefined>(recovery?.draft);
   const [busy,setBusy]=useState(false);
@@ -298,7 +299,7 @@ export function useSourceEditor(base:string,page:Document,enabled:boolean,compar
     writing.current=true;
     setBusy(true); setError('');
     try {
-      const updated=css && nextStylesheet(page,buffer.file);
+      const updated=css && request===projectRequest && nextStylesheet(page,buffer.file);
       const {text}=await request(base,{action:'save',file:buffer.file,text:buffer.text,before:buffer.before});
       if(updated) await updated();
       setBuffer(prev=>prev && {...prev,before:text});

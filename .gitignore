@@ -8,3 +8,5 @@ coverage/
 *.log
 *.tgz
 *.tsbuildinfo
+demo-dist/
+.vercel/

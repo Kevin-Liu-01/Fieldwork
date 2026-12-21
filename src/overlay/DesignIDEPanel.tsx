@@ -45,7 +45,7 @@ import { OverlayClient, type ConnectionState } from './client.js';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { FRAME_FADE, FRAME_SPRING, FRAME_REDUCED } from './frame/frame-motion.js';
 import { Compare } from './Compare.js';
-import {recoverEditor,useSourceEditor} from './sourceEditor.js';
+import {recoverEditor,useSourceEditor,type ProjectRequest} from './sourceEditor.js';
 import {CodePanel} from './CodePanel.js';
 import {elementVariables} from './elementTokens.js';
 import { PageStyles, StyleEditor } from './StyleEditor.js';
@@ -64,7 +64,9 @@ import { STUDIO_CSS } from './studio-theme.css.js';
 
 interface DesignIDEPanelProps {
   designSystem: DesignSystemConfig;
-  client: OverlayClient;
+  client: Pick<OverlayClient,'state'|'connect'|'onStateChange'|'onMessage'|'send'>;
+  sandbox?:ProjectRequest;
+  resetDemo?:()=>void;
   port: number;
 }
 
@@ -182,11 +184,11 @@ function cloneWorkspace(snapshot: WorkspaceSnapshot): WorkspaceSnapshot {
   return JSON.parse(JSON.stringify(snapshot)) as WorkspaceSnapshot;
 }
 
-export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port }: DesignIDEPanelProps) {
-  const daemonBase = `http://127.0.0.1:${port}`;
+export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port,sandbox,resetDemo }: DesignIDEPanelProps) {
+  const daemonBase = sandbox ? '' : `http://127.0.0.1:${port}`;
   const [recovery]=useState(()=>recoverEditor(daemonBase));
   const [isOpen, setIsOpen] = useState(() => localStorage.getItem('design-ide:open') !== 'false');
-  const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem('design-ide:sidebar-open') === 'true');
+  const [sidebarOpen, setSidebarOpen] = useState(() => sandbox ? innerWidth>=980 : localStorage.getItem('design-ide:sidebar-open') === 'true');
   const [chatTrayExpanded, setChatTrayExpanded] = useState(false);
   const [tab, setTab] = useState<Tab>(recovery?.visible?'code':'overview');
   const [canExplore,setCanExplore] = useState(false);
@@ -206,7 +208,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
 
   const [picking, setPicking] = useState(false);
   const [elementOnly,setElementOnly]=useState(true);
-  const [selectedSelector, setSelectedSelector] = useState<string | null>(null);
+  const [selectedSelector, setSelectedSelector] = useState<string | null>(sandbox && innerWidth>=980?'#view':null);
   const [original, setOriginal] = useState(false);
   const [peek, setPeek] = useState(false);
   const suppressPeek = useRef(false);
@@ -241,6 +243,11 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
   const view=page.defaultView ?? window;
   const selectedTag = selectedElement?.localName;
   const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 799px)').matches);
+  React.useLayoutEffect(()=>{
+    if(!sandbox || !isOpen || presenting || !sidebarOpen || compact || responsive || peek)return;
+    document.documentElement.style.setProperty('--playground-panel',panelWidth+'px');
+    return ()=>{document.documentElement.style.removeProperty('--playground-panel');};
+  },[sandbox,isOpen,presenting,sidebarOpen,compact,responsive,peek,panelWidth]);
   const [contextAction,setContextAction] = useState(false);
   const [elementAudit, setElementAudit] = useState<UIElementAudit | null>(null);
   const [pageAudit, setPageAudit] = useState<DesignSystemEvaluationResult | null>(null);
@@ -372,7 +379,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
   const codeOpen=sidebarOpen && tab==='code';
   const source=useSourceEditor(daemonBase,page,codeOpen,
     peek || (presenting?showSaved:original && tab==='code') || (!isOpen && !picking && !drawing),selectedElement,streaming,recovery,
-    !!(sidebarOpen && tab==='overview' && selectedElement),selectedSelector??'',original && !presenting);
+    !!(sidebarOpen && tab==='overview' && selectedElement),selectedSelector??'',original && !presenting,sandbox);
   const synced=source.selection;
   const changeStyle=(key?:string,value?:string)=>{
     if(!selectedSelector)return;
@@ -1088,6 +1095,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
     setIsOpen(false);
   }, [ready]);
   const selectComponent = (el:HTMLElement | null)=>{
+    if(sandbox && el && !picking && !sidebarOpen) setSidebarOpen(true);
     if(picking){
       setPicking(false);
       if(!el)return;
@@ -1469,7 +1477,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
     if (run?.phase === 'checking') return;
     client.send({type:'abort-agent'});
   };
-  const showContext=(!trayVisible || chatTrayExpanded) && !!(includeContext && (selectedElement || lastDrawingPath) || pins.length || chatTrayExpanded);
+  const showContext=!sandbox && (!trayVisible || chatTrayExpanded) && !!(includeContext && (selectedElement || lastDrawingPath) || pins.length || chatTrayExpanded);
   const activity = run && <StreamLabel run={run} preview={!!quickCSS}/>;
   const latest = messages[messages.length - 1];
   const showReply = latest?.role === 'assistant' && (latest.status === 'streaming' || run?.phase === 'success' || run?.phase === 'review');
@@ -1484,7 +1492,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
       }}
       page={page} selector={selectedSelector} source={source} original={original} onCompare={setOriginal} onPick={selectComponent}
       onChange={changeStyle}
-      onHandoff={css => {
+      onHandoff={sandbox?undefined:css => {
         openChat();
         setExplore(false);
         setInput('Apply these preview styles to the corresponding components using project tokens. Verify the responsive layout.\n\n'+css);
@@ -1554,7 +1562,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
   if (drawing) {
     const empty = drawStrokesRef.current.length===0;
     const disabled = sendingDrawing || connection!=='open' || empty;
-    const status = drawError || (connection!=='open' ? 'Reconnecting…' : !agentAvailable ? 'Agent offline · save your sketch locally' : streaming && !sendingDrawing ? 'Agent busy' : '');
+    const status = drawError || (connection!=='open' ? 'Reconnecting…' : sandbox ? 'Save downloads your sketch as a PNG' : !agentAvailable ? 'Agent offline · save your sketch locally' : streaming && !sendingDrawing ? 'Agent busy' : '');
     return (
       <div data-design-ide="draw" data-sending={sendingDrawing}>
         {!responsive && ink}
@@ -1582,10 +1590,10 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
           <div className="dide-draw-prompt">
             <input aria-label="Annotation note" className="dide-input" readOnly={sendingDrawing} value={drawNote} onChange={event=>setDrawNote(event.target.value)} placeholder="What should change?"/>
             <Dictation disabled={sendingDrawing} value={drawNote} update={setDrawNote} notice={setDrawError}/>
-            <button className="dide-btn" disabled={disabled || !agentAvailable || streaming}
+            {!sandbox && <button className="dide-btn" disabled={disabled || !agentAvailable || streaming}
               title="Implement drawing in source (⌘/Ctrl + Enter)" onClick={() => finishDrawing(true)}>
               {sendingDrawing?<Loader2 className="dide-loading" size={16}/>:<Sparkles size={15}/>} {sendingDrawing?'Sending…':'Implement'} <kbd>⌘↵</kbd>
-            </button>
+            </button>}
           </div>
         </div>
       </div>
@@ -1614,7 +1622,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
         {ready && (picking || (!browsing && !peek && !commandOpen && !streaming)) && <CanvasTools page={page} selected={selectedSelector}
           highlight={!picking && (contextAction || sidebarOpen)} panelOpen={sidebarOpen} picking={picking}
           onSelect={selectComponent} onStyles={editStyles} onPreview={enterPreview} notice={setNotice}
-          onAsk={el=>{
+          onAsk={sandbox?undefined:el=>{
             selectComponent(el);
             setExplore(false);
             if (compact) setSidebarOpen(false);
@@ -1678,7 +1686,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
               onCompare={version=>toggleCompare(version.id)}
               onRevise={reviseVersion}
             />
-            <span className="dide-status-pill" title={connection === 'open'?'Connected':'Connecting to the studio'}><Dot ok={connection === 'open'}/>{connection==='open'?'Live':'Offline'}</span>
+            <span className="dide-status-pill" title={sandbox?'Saves stay in your browser':connection === 'open'?'Connected':'Connecting to the studio'}><Dot ok={connection === 'open'}/>{sandbox?'Demo':connection==='open'?'Live':'Offline'}</span>
           </div>
           <div className="dide-frame-title">
             {!compact && devices}
@@ -1800,7 +1808,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
               </section>}
               {focusElement && <p className="dide-meta">{visibleTokens.length?'Project tokens · referenced or matching values':'No matching project tokens in this category.'}</p>}
               <section className="dide-section">{visibleTokens.map((token) => <label className="dide-token" key={token.name}><span className="dide-token-name"><CategoryIcon name={token.category}/>{token.name}</span><span className="dide-token-control">{token.category === 'color' && /^#[0-9a-f]{6}$/i.test(token.value) && <input aria-label={`${token.name} color`} type="color" value={token.value} onChange={(event) => updateToken(token.name, event.target.value)} />}<input aria-label={`${token.name} value`} className="dide-input" value={token.value} onChange={(event) => updateToken(token.name, event.target.value)} /></span></label>)}</section>
-              <p className="dide-meta">Edits save to design-ide.config.json and update matching CSS variables.</p>
+              <p className="dide-meta">{sandbox?'Token changes last until reload.':'Edits save to design-ide.config.json and update matching CSS variables.'}</p>
             </>
           )}
           </div>
@@ -1851,7 +1859,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
           </div>}
           </motion.div>}
           </AnimatePresence>
-          <div className="dide-dock-row">
+          <div className="dide-dock-row" data-demo={!!sandbox}>
             <div className="dide-tools" role="group" aria-label="Canvas mode">
               <button aria-label="Select components" data-tip="Select a component · V" aria-pressed={!browsing} aria-keyshortcuts="V" onClick={()=>chooseMode(false)}>
                 <MousePointer2 size={18}/><span>Select</span>
@@ -1861,7 +1869,11 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
                 <Hand size={18}/><span>Browse</span>
               </button>
             </div>
-            <form className="dide-quick-command" onSubmit={event=>{
+            {sandbox ? <>
+              <span className="dide-demo-tip">{selectedElement?'CSS saves in this browser':'Select any element to edit'}</span>
+              <button aria-label="Reset demo" title="Reset demo" onClick={()=>{if(confirm('Reset your playground CSS to the original?'))resetDemo?.();}}><RotateCcw size={16}/></button>
+              <a className="dide-demo-repo" href="https://github.com/Kevin-Liu-01/fieldwork/tree/codex/design-ide-responsive-canvas#run-locally" target="_blank" rel="noreferrer">Run locally <ArrowUpRight size={14}/></a>
+            </> : <><form className="dide-quick-command" onSubmit={event=>{
               event.preventDefault();
               if (streaming || !input.trim()) return;
               if (explore) setChatTrayExpanded(true);
@@ -1900,7 +1912,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
                 <button type="submit" className="dide-btn" aria-label="Submit quick prompt" disabled={!ready||connection!=='open'||!agentAvailable||!input.trim()}><ArrowUp size={17}/></button>}
             </form>
             <button className="dide-chat-toggle" aria-label={chatTrayExpanded?'Collapse chat':'Open chat'} title="Chat history" aria-expanded={chatTrayExpanded}
-              onClick={chatTrayExpanded?toggleChatTrayExpanded:openChat}><MessageSquare size={18}/><span>Chat</span></button>
+              onClick={chatTrayExpanded?toggleChatTrayExpanded:openChat}><MessageSquare size={18}/><span>Chat</span></button></>}
             <button className="dide-peek" ref={previewButton} aria-label="Preview website" aria-keyshortcuts="P" aria-describedby="dide-preview-tip"
               onPointerEnter={event=>{if(event.pointerType!=='touch' && !event.buttons && !suppressPeek.current) setPeek(true);}}
               onPointerMove={event=>{if(event.pointerType!=='touch' && !event.buttons && !peek && (event.movementX || event.movementY)) setPeek(true);}}
@@ -1924,7 +1936,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
               <section className="dide-section">
                 <div className="dide-label"><Camera size={15}/>New version</div>
                 <div className="dide-grid-2"><input aria-label="Iteration name" className="dide-input" value={captureName} onChange={(event) => { recordWorkspaceChange('Edit capture details', true); setCaptureName(event.target.value); }} placeholder={`Iteration ${versions.length + 1}`} /><input aria-label="Iteration note" className="dide-input" value={captureNote} onChange={(event) => { recordWorkspaceChange('Edit capture details', true); setCaptureNote(event.target.value); }} placeholder="What changed?" /></div>
-                <button className="dide-btn" onClick={captureVersion} disabled={capturing || connection!=='open'}>{capturing ? <Loader2 className="dide-loading" size={12} /> : <Camera size={12} />}{capturing ? 'Capturing…' : 'Capture screenshot + source'}</button>
+                <button className="dide-btn" onClick={captureVersion} disabled={capturing || connection!=='open'}>{capturing ? <Loader2 className="dide-loading" size={12} /> : <Camera size={12} />}{capturing ? 'Capturing…' : sandbox?'Capture screenshot':'Capture screenshot + source'}</button>
               </section>
               {compareVersions.length === 2 && <section className="dide-section"><div className="dide-section-head"><div className="dide-label"><GitCompareArrows size={15}/>Comparison</div><button className="dide-iconbtn" aria-label="Clear comparison" onClick={() => { recordWorkspaceChange('Clear comparison'); setCompare([]); }}><X size={12} /></button></div><Compare versions={compareVersions} base={daemonBase}/></section>}
               <section className="dide-section">
