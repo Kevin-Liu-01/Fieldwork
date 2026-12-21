@@ -1,5 +1,6 @@
 import type {VersionRecord} from '../src/protocol';
 import history from './history.json';
+declare const ALTURA_DURATIONS:Record<string,number>;
 
 // Keep the original milestone IDs so shared replay links still work.
 const labels = [
@@ -10,6 +11,6 @@ const labels = [
 export const steps=Object.fromEntries(labels.map(([id])=>[id,history[id].steps]));
 export const milestones:VersionRecord[]=labels.map(([id,name,note])=>{
   const {screenshotPath,timestamp,recording}=history[id];
-  return {id,name,note,timestamp,screenshotPath,recording,
+  return {id,name,note,timestamp,screenshotPath,recording:{...recording,duration:ALTURA_DURATIONS[id]},
     url:'https://github.com/Kevin-Liu-01/fieldwork/tree/main/demo/revisions/'+id};
 });

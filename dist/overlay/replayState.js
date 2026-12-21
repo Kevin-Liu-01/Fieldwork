@@ -1,7 +1,7 @@
 function initial() {
     return {
         strokes: [], redo: [], active: undefined,
-        image: '', previous: '', frameAt: 0, file: '', text: '', cursor: 0, status: 'Ready', raw: '', before: undefined,
+        image: '', file: '', text: '', cursor: 0, status: 'Ready', raw: '', before: undefined,
         chat: []
     };
 }
@@ -9,11 +9,7 @@ function reduce(s, e) {
     const turn = s.chat[s.chat.length - 1];
     switch (e.type) {
         case 'frame':
-            if (s.image !== e.image) {
-                s.previous = s.image;
-                s.image = e.image;
-                s.frameAt = e.at;
-            }
+            s.image = e.image;
             break;
         case 'down':
             s.status = 'Drawing';

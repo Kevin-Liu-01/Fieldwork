@@ -24,23 +24,39 @@ export function RecordedReplay({ version, base, close, edit }) {
             setError(true); });
         return () => { controller.abort(); element.close(); };
     }, [version.id, base, !!edit]);
-    return _jsxs("dialog", { className: "rp-player rp-recorded", "aria-label": "Version replay", ref: dialog, "data-design-ide": "replay", onKeyDown: e => e.stopPropagation(), onWheel: e => e.stopPropagation(), onCancel: close, children: [_jsxs("header", { children: [_jsxs("div", { children: [_jsx("strong", { children: version.name }), _jsxs("small", { children: [recording?.incomplete ? 'Partial recording' : 'Recorded', " \u00B7 ", edit ? 'Altura with Codex' : 'Local session'] })] }), edit && _jsxs("button", { className: "dide-btn", onClick: edit, children: [_jsx(Pencil, { size: 14 }), "Edit on canvas"] }), _jsx("button", { "aria-label": "Close replay", onClick: close, children: _jsx(X, { size: 16 }) })] }), recording && !error ? _jsx(Playback, { data: recording, base: base, onError: setError }) : _jsx("p", { role: "status", children: error ? 'Recording unavailable.' : 'Opening recording…' })] });
+    return _jsxs("dialog", { className: "rp-player rp-recorded", "aria-label": "Version replay", ref: dialog, "data-design-ide": "replay", onKeyDown: e => e.stopPropagation(), onWheel: e => e.stopPropagation(), onCancel: close, children: [_jsxs("header", { children: [_jsxs("div", { children: [_jsx("strong", { children: version.name }), _jsxs("small", { children: [recording?.incomplete ? 'Partial recording' : 'Recorded', " \u00B7 ", edit ? 'Altura with Codex' : 'Local session'] })] }), edit && _jsxs("button", { className: "dide-btn", onClick: edit, children: [_jsx(Pencil, { size: 14 }), "Edit on canvas"] }), _jsx("button", { "aria-label": "Close replay", onClick: close, children: _jsx(X, { size: 16 }) })] }), recording && !error ? _jsx(Playback, { data: recording, base: base, live: edit ? version.id : undefined, onError: setError }) : _jsx("p", { role: "status", children: error ? 'Recording unavailable.' : 'Opening recording…' })] });
 }
-function Surface({ state, base, blend, frames }) {
+function Surface({ state, base, live, running, ready, fail }) {
     const canvas = useRef(null);
-    const current = useRef(null);
-    const last = useRef(state.frameAt);
-    const [size, setSize] = useState([1, 1]);
+    const frame = useRef(null);
+    const [size, setSize] = useState(live ? [390, 844] : [1, 1]);
+    const [loaded, setLoaded] = useState(false);
+    const previous = useRef(0);
     useLayoutEffect(() => {
-        const advance = state.frameAt > last.current;
-        last.current = state.frameAt;
-        // Animate on the compositor, independently of CodeMirror and React.
-        // The opaque previous capture stays underneath until the next frame.
-        if (!blend || !advance)
+        const el = frame.current;
+        if (!el)
             return;
-        const fade = current.current?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: 'ease-out' });
-        return () => fade?.cancel();
-    }, [blend, state.frameAt]);
+        const observer = new ResizeObserver(([{ contentRect }]) => {
+            el.style.transform = 'scale(' + Math.min(contentRect.width / 390, contentRect.height / 844) + ')';
+        });
+        observer.observe(el.parentElement);
+        const timer = setTimeout(() => { if (!el.contentWindow?.alturaReplay)
+            fail(true); }, 15000);
+        return () => { observer.disconnect(); clearTimeout(timer); };
+    }, [fail]);
+    useLayoutEffect(() => {
+        if (!loaded)
+            return;
+        frame.current.inert = running;
+        const win = frame.current.contentWindow;
+        if (!win?.alturaReplay)
+            return;
+        const reset = state.index < previous.current || !running && state.index !== previous.current;
+        if (!running)
+            win.document.getAnimations().forEach(a => a.cancel());
+        win.alturaReplay(state.index, running && !reset, reset);
+        previous.current = state.index;
+    }, [loaded, state.index, running]);
     useLayoutEffect(() => {
         const ctx = canvas.current?.getContext('2d');
         if (!ctx)
@@ -56,30 +72,21 @@ function Surface({ state, base, blend, frames }) {
         if (state.active)
             paint(ctx, state.active);
     }, [state.index, size]);
-    return _jsxs("div", { className: "rp-stage", children: [frames.map(src => _jsx("img", { alt: src === state.image ? 'Recorded page' : '', ref: src === state.image ? current : null, style: src === state.image ? { opacity: 1, zIndex: 1 } : { opacity: blend && src === state.previous ? 1 : 0 }, src: src.startsWith('data:') ? src : base + src, onLoad: e => {
-                    const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
-                    setSize(prev => prev[0] === w && prev[1] === h ? prev : [w, h]);
-                } }, base ? 'local' : src)), _jsx("canvas", { ref: canvas, width: size[0], height: size[1], "aria-label": "Recorded drawing" })] });
+    return _jsxs("div", { className: "rp-stage", children: [live ? _jsx("iframe", { ref: frame, title: "Live Altura replay", width: "390", height: "844", src: '/replay.html?version=' + live + '#lavaredo', onLoad: e => {
+                    const win = e.currentTarget.contentWindow;
+                    if (!win || win.location.href === 'about:blank')
+                        return;
+                    const start = () => { setLoaded(true); ready(true); };
+                    if (win.alturaReplay)
+                        start();
+                    else
+                        win.document.addEventListener('altura-ready', start, { once: true });
+                } }) :
+                state.image && _jsx("img", { alt: "Recorded page", src: state.image.startsWith('data:') ? state.image : base + state.image, onLoad: e => setSize([e.currentTarget.naturalWidth, e.currentTarget.naturalHeight]) }), _jsx("canvas", { ref: canvas, width: size[0], height: size[1], "aria-label": "Recorded drawing" })] });
 }
-function Playback({ data, base, onError }) {
+function Playback({ data, base, live, onError }) {
     const play = useMemo(() => playRecording(data), [data]);
-    const workspace = useRef(null);
-    const [ready, setReady] = useState(!!base);
-    const frames = useMemo(() => base ? [] : [...new Set(data.events.flatMap(e => e.type === 'frame' ? [e.image] : []))], [base, data]);
-    // Decode the actual mounted demo images. Replacing an <img> at the
-    // timestamp can still cause a blank paint even with a warm HTTP cache.
-    useLayoutEffect(() => {
-        if (base)
-            return;
-        let cancelled = false;
-        const images = workspace.current.querySelectorAll('.rp-stage img');
-        Promise.all([...images].map(img => img.decode())).then(() => {
-            if (!cancelled)
-                setReady(true);
-        }).catch(() => { if (!cancelled)
-            onError(true); });
-        return () => { cancelled = true; };
-    }, [base, frames, onError]);
+    const [ready, setReady] = useState(!live);
     const [time, setTime] = useState(0);
     const [speed, setSpeed] = useState(1);
     const [running, setRunning] = useState(true);
@@ -87,9 +94,6 @@ function Playback({ data, base, onError }) {
     const chat = useRef(null);
     const end = time >= data.duration;
     const state = useMemo(() => play(time), [play, time]);
-    const reduced = useMemo(() => matchMedia('(prefers-reduced-motion: reduce)').matches, []);
-    // Only blend predecoded, same-viewport demo captures. Seek and pause are exact.
-    const blend = running && !end && !base && !!state.previous && !reduced;
     const pause = React.useCallback(() => setRunning(false), []);
     useLayoutEffect(() => {
         const el = chat.current;
@@ -112,7 +116,7 @@ function Playback({ data, base, onError }) {
         return () => { cancelAnimationFrame(raf); document.removeEventListener('visibilitychange', reset); };
     }, [ready, running, speed, end, data]);
     const stream = !!state.raw && (raw || !state.file);
-    return _jsxs(_Fragment, { children: [!ready && _jsx("p", { role: "status", children: "Loading canvas\u2026" }), _jsxs("div", { className: "rp-workspace", ref: workspace, style: ready ? undefined : { visibility: 'hidden', position: 'absolute' }, children: [_jsx(Surface, { base: base, state: state, blend: blend, frames: base ? (state.image ? [state.image] : []) : frames }), _jsxs("aside", { children: [_jsxs("div", { className: "rp-chat", ref: chat, children: [!state.chat.length && _jsx("p", { children: end ? 'No prompts in this version.' : 'Recorded canvas' }), state.chat.map((turn, i) => _jsxs(React.Fragment, { children: [_jsxs("div", { className: "rp-request", children: [_jsxs("strong", { children: [_jsx(User, { size: 14 }), "You"] }), turn.prompt] }), _jsxs("div", { className: "rp-response", children: [_jsx(AgentMark, { provider: turn.provider, size: 17 }), _jsxs("div", { children: [_jsx("strong", { children: agentName[turn.provider] || 'Agent' }), _jsx("p", { children: turn.reply || (i === state.chat.length - 1 && !end ? state.status + '…' : '') })] })] })] }, i))] }), _jsxs("div", { className: "rp-file", "data-editing": state.status === 'Writing', children: [_jsx(Code, { size: 15 }), _jsx("span", { children: stream ? 'Model output' : state.file || 'Code' }), state.raw && state.file && _jsx("button", { onClick: () => setRaw(!raw), children: raw ? 'Editor' : 'Raw stream' }), _jsx("small", { children: state.status })] }), stream || state.file ? _jsx(StreamEditor, { file: stream ? 'stream.txt' : state.file, text: stream ? state.raw : state.text, cursor: stream ? state.raw.length : state.cursor, pause: pause }) :
+    return _jsxs(_Fragment, { children: [!ready && _jsx("p", { role: "status", children: "Loading canvas\u2026" }), _jsxs("div", { className: "rp-workspace", style: ready ? undefined : { visibility: 'hidden', position: 'absolute' }, children: [_jsx(Surface, { base: base, live: live, state: state, running: running && !end, ready: setReady, fail: onError }), _jsxs("aside", { children: [_jsxs("div", { className: "rp-chat", ref: chat, children: [!state.chat.length && _jsx("p", { children: end ? 'No prompts in this version.' : live ? 'Pause to try the live website.' : 'Recorded canvas' }), state.chat.map((turn, i) => _jsxs(React.Fragment, { children: [_jsxs("div", { className: "rp-request", children: [_jsxs("strong", { children: [_jsx(User, { size: 14 }), "You"] }), turn.prompt] }), _jsxs("div", { className: "rp-response", children: [_jsx(AgentMark, { provider: turn.provider, size: 17 }), _jsxs("div", { children: [_jsx("strong", { children: agentName[turn.provider] || 'Agent' }), _jsx("p", { children: turn.reply || (i === state.chat.length - 1 && !end ? state.status + '…' : '') })] })] })] }, i))] }), _jsxs("div", { className: "rp-file", "data-editing": state.status === 'Writing', children: [_jsx(Code, { size: 15 }), _jsx("span", { children: stream ? 'Model output' : state.file || 'Code' }), state.raw && state.file && _jsx("button", { onClick: () => setRaw(!raw), children: raw ? 'Editor' : 'Raw stream' }), _jsx("small", { children: state.status })] }), stream || state.file ? _jsx(StreamEditor, { file: stream ? 'stream.txt' : state.file, text: stream ? state.raw : state.text, cursor: stream ? state.raw.length : state.cursor, pause: pause }) :
                                 _jsx("p", { className: "rp-empty", children: end ? 'No streamed code in this version.' : 'No code changes yet.' })] })] }), ready && _jsxs("footer", { children: [_jsx("button", { className: "dide-btn", disabled: !data.duration, "aria-label": end ? 'Play again' : running ? 'Pause replay' : 'Resume replay', onClick: () => { if (end)
                             setTime(0); setRunning(!running || end); }, children: end ? _jsx(RotateCcw, { size: 16 }) : running ? 'Ⅱ' : _jsx(Play, { size: 16 }) }), _jsxs("time", { children: [clock(time), " / ", clock(data.duration)] }), _jsx("input", { type: "range", "aria-label": "Replay position", min: 0, max: data.duration, value: time, step: "any", "aria-valuetext": clock(time) + ' · ' + state.status, onChange: e => { setRunning(false); setTime(e.currentTarget.valueAsNumber); } }), _jsxs("button", { "aria-label": "Playback speed", onClick: () => setSpeed(speed === 2 ? .5 : speed === .5 ? 1 : 2), children: [speed, "\u00D7"] })] })] });
 }

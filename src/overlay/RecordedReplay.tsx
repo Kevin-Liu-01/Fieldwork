@@ -29,23 +29,37 @@ export function RecordedReplay({version,base,close,edit}:{
     <header><div><strong>{version.name}</strong><small>{recording?.incomplete?'Partial recording':'Recorded'} · {edit?'Altura with Codex':'Local session'}</small></div>
       {edit && <button className="dide-btn" onClick={edit}><Pencil size={14}/>Edit on canvas</button>}
       <button aria-label="Close replay" onClick={close}><X size={16}/></button></header>
-    {recording && !error?<Playback data={recording} base={base} onError={setError}/>:<p role="status">{error?'Recording unavailable.':'Opening recording…'}</p>}
+    {recording && !error?<Playback data={recording} base={base} live={edit?version.id:undefined} onError={setError}/>:<p role="status">{error?'Recording unavailable.':'Opening recording…'}</p>}
   </dialog>;
 }
-function Surface({state,base,blend,frames}:{state:ReplayState & {index:number};base:string;blend:boolean;frames:string[]}){
+type SurfaceProps={state:ReplayState & {index:number};base:string;live?:string;running:boolean;ready:(value:boolean)=>void;fail:(value:boolean)=>void};
+type ReplayWindow=Window & {alturaReplay?:(index:number,animate:boolean,reset:boolean)=>void};
+function Surface({state,base,live,running,ready,fail}:SurfaceProps){
   const canvas=useRef<HTMLCanvasElement>(null);
-  const current=useRef<HTMLImageElement>(null);
-  const last=useRef(state.frameAt);
-  const [size,setSize]=useState([1,1]);
+  const frame=useRef<HTMLIFrameElement>(null);
+  const [size,setSize]=useState(live?[390,844]:[1,1]);
+  const [loaded,setLoaded]=useState(false);
+  const previous=useRef(0);
   useLayoutEffect(()=>{
-    const advance=state.frameAt>last.current;
-    last.current=state.frameAt;
-    // Animate on the compositor, independently of CodeMirror and React.
-    // The opaque previous capture stays underneath until the next frame.
-    if(!blend || !advance)return;
-    const fade=current.current?.animate([{opacity:0},{opacity:1}],{duration:150,easing:'ease-out'});
-    return ()=>fade?.cancel();
-  },[blend,state.frameAt]);
+    const el=frame.current;
+    if(!el)return;
+    const observer=new ResizeObserver(([{contentRect}])=>{
+      el.style.transform='scale('+Math.min(contentRect.width/390,contentRect.height/844)+')';
+    });
+    observer.observe(el.parentElement!);
+    const timer=setTimeout(()=>{if(!(el.contentWindow as ReplayWindow)?.alturaReplay)fail(true);},15000);
+    return ()=>{observer.disconnect();clearTimeout(timer);};
+  },[fail]);
+  useLayoutEffect(()=>{
+    if(!loaded)return;
+    frame.current!.inert=running;
+    const win=frame.current!.contentWindow as ReplayWindow;
+    if(!win?.alturaReplay)return;
+    const reset=state.index<previous.current || !running && state.index!==previous.current;
+    if(!running)win.document.getAnimations().forEach(a=>a.cancel());
+    win.alturaReplay(state.index,running && !reset,reset);
+    previous.current=state.index;
+  },[loaded,state.index,running]);
   useLayoutEffect(()=>{
     const ctx=canvas.current?.getContext('2d');
     if(!ctx)return;
@@ -59,34 +73,24 @@ function Surface({state,base,blend,frames}:{state:ReplayState & {index:number};b
     if(state.active)paint(ctx,state.active);
   },[state.index,size]);
   return <div className="rp-stage">
-    {frames.map(src=><img key={base?'local':src} alt={src===state.image?'Recorded page':''}
-      ref={src===state.image?current:null}
-      style={src===state.image?{opacity:1,zIndex:1}:{opacity:blend && src===state.previous?1:0}}
-      src={src.startsWith('data:')?src:base+src}
+    {live?<iframe ref={frame} title="Live Altura replay" width="390" height="844"
+      src={'/replay.html?version='+live+'#lavaredo'}
       onLoad={e=>{
-        const {naturalWidth:w,naturalHeight:h}=e.currentTarget;
-        setSize(prev=>prev[0]===w && prev[1]===h?prev:[w,h]);
-      }}/>)}
+        const win=e.currentTarget.contentWindow as ReplayWindow;
+        if(!win || win.location.href==='about:blank')return;
+        const start=()=>{setLoaded(true);ready(true);};
+        if(win.alturaReplay)start();
+        else win.document.addEventListener('altura-ready',start,{once:true});
+      }}/>:
+      state.image && <img alt="Recorded page" src={state.image.startsWith('data:')?state.image:base+state.image}
+        onLoad={e=>setSize([e.currentTarget.naturalWidth,e.currentTarget.naturalHeight])}/>}
     <canvas ref={canvas} width={size[0]} height={size[1]} aria-label="Recorded drawing"/>
   </div>;
 }
 
-function Playback({data,base,onError}:{data:Recording;base:string;onError:(error:boolean)=>void}){
+function Playback({data,base,live,onError}:{data:Recording;base:string;live?:string;onError:(error:boolean)=>void}){
   const play=useMemo(()=>playRecording(data),[data]);
-  const workspace=useRef<HTMLDivElement>(null);
-  const [ready,setReady]=useState(!!base);
-  const frames=useMemo(()=>base?[]:[...new Set(data.events.flatMap(e=>e.type==='frame'?[e.image]:[]))],[base,data]);
-  // Decode the actual mounted demo images. Replacing an <img> at the
-  // timestamp can still cause a blank paint even with a warm HTTP cache.
-  useLayoutEffect(()=>{
-    if(base)return;
-    let cancelled=false;
-    const images=workspace.current!.querySelectorAll<HTMLImageElement>('.rp-stage img');
-    Promise.all([...images].map(img=>img.decode())).then(()=>{
-      if(!cancelled)setReady(true);
-    }).catch(()=>{if(!cancelled)onError(true);});
-    return ()=>{cancelled=true;};
-  },[base,frames,onError]);
+  const [ready,setReady]=useState(!live);
   const [time,setTime]=useState(0);
   const [speed,setSpeed]=useState(1);
   const [running,setRunning]=useState(true);
@@ -94,9 +98,6 @@ function Playback({data,base,onError}:{data:Recording;base:string;onError:(error
   const chat=useRef<HTMLDivElement>(null);
   const end=time>=data.duration;
   const state=useMemo(()=>play(time),[play,time]);
-  const reduced=useMemo(()=>matchMedia('(prefers-reduced-motion: reduce)').matches,[]);
-  // Only blend predecoded, same-viewport demo captures. Seek and pause are exact.
-  const blend=running && !end && !base && !!state.previous && !reduced;
   const pause=React.useCallback(()=>setRunning(false),[]);
   useLayoutEffect(()=>{
     const el=chat.current!;
@@ -119,11 +120,11 @@ function Playback({data,base,onError}:{data:Recording;base:string;onError:(error
   const stream=!!state.raw && (raw || !state.file);
   return <>
     {!ready && <p role="status">Loading canvas…</p>}
-    <div className="rp-workspace" ref={workspace} style={ready?undefined:{visibility:'hidden',position:'absolute'}}>
-      <Surface base={base} state={state} blend={blend} frames={base?(state.image?[state.image]:[]):frames}/>
+    <div className="rp-workspace" style={ready?undefined:{visibility:'hidden',position:'absolute'}}>
+      <Surface base={base} live={live} state={state} running={running && !end} ready={setReady} fail={onError}/>
       <aside>
         <div className="rp-chat" ref={chat}>
-          {!state.chat.length && <p>{end?'No prompts in this version.':'Recorded canvas'}</p>}
+          {!state.chat.length && <p>{end?'No prompts in this version.':live?'Pause to try the live website.':'Recorded canvas'}</p>}
           {state.chat.map((turn,i)=><React.Fragment key={i}>
             <div className="rp-request"><strong><User size={14}/>You</strong>{turn.prompt}</div>
             <div className="rp-response"><AgentMark provider={turn.provider} size={17}/>

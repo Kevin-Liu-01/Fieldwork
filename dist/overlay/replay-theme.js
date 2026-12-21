@@ -22,7 +22,8 @@ export const REPLAY_CSS = `
     background:radial-gradient(circle,#ffffff14 1px,transparent 1px) 50% 50%/16px 16px,#131518;
     padding:16px;
   }
-  & .rp-stage canvas { z-index:2; }
+  & .rp-stage iframe { grid-area:1/1; border:0; max-width:none; width:390px; height:844px; transform-origin:center; }
+  & .rp-stage canvas { z-index:2; pointer-events:none; }
   & aside { display:grid; grid-template-rows:40% auto minmax(0,1fr); min-height:0; min-width:0; }
   & .dide-code-host { min-height:0; min-width:0; overflow:hidden; }
   & .dide-code-host .cm-editor { height:100%; }
