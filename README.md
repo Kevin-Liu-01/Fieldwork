@@ -14,6 +14,8 @@ A visual editor for running websites. Select an element, drag a style control, a
 4. Choose **Browse** to follow links and use the trail search. **Select** returns to editing.
 5. Open **Versions** beside the logo. Click [V1 · Trail grid](https://fieldwork.kevinliu.studio/?version=78816b4), [V2 · Compact rows](https://fieldwork.kevinliu.studio/?version=258f260) or [V3 · Seceda Ridge](https://fieldwork.kevinliu.studio/?version=e2f6230) to edit that version. Fieldwork focuses the mobile trail list. Use **View process** to see the original prompts, drawings, Codex changes and linked commits. **Compare** still shows the captured screenshots.
 
+**Replay a change:** [Add search](https://fieldwork.kevinliu.studio/?replay=78816b4) · [Turn the grid into rows](https://fieldwork.kevinliu.studio/?replay=258f260) · [Refine the trail details](https://fieldwork.kevinliu.studio/?replay=e2f6230). In **Versions → Replay**, pause, scrub or change speed, then choose **Edit on canvas** to open the version. Replays use the original prompts, annotated images and saved sources. The pen strokes, timing and code stream are reconstructed, not a recording or a new Codex run.
+
 **Altura is the sample trail guide.** The hosted playground edits `guide.css` without an account, filesystem access or a live agent. Save and reset apply only to the current revision in this browser. Switching preserves drafts in memory. **Save version** makes an editable session copy; copies and inactive drafts disappear on reload. Sketches download as PNGs. Trail data is illustrative.
 
 [fieldwork.kevinliu.app](https://fieldwork.kevinliu.app/) and [fieldwork.kevinliu.design](https://fieldwork.kevinliu.design/) redirect to the canonical playground.
