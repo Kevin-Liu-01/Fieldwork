@@ -2,6 +2,18 @@ import {it,expect} from 'vitest';
 import {Recorder,stamp} from './recording.js';
 import {playRecording} from './overlay/replayState.js';
 
+it('keeps the previous distinct frame across duplicate captures and resets it on seek',()=>{
+  const play=playRecording({format:1,incomplete:false,duration:600,events:[
+    {at:0,type:'frame',image:'initial'},
+    {at:200,type:'frame',image:'updated'},
+    {at:220,type:'frame',image:'updated'},
+    {at:600,type:'frame',image:'final'}
+  ]});
+  expect(play(240)).toMatchObject({image:'updated',previous:'initial',frameAt:200});
+  expect(play(600)).toMatchObject({image:'final',previous:'updated',frameAt:600});
+  expect(play(150)).toMatchObject({image:'initial',previous:'',frameAt:0});
+});
+
 it('replays pointer samples, offsets and undo/redo in clock order, even when the page frame arrives late',()=>{
   const record=new Recorder();
   const at=stamp()-100;
