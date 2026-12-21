@@ -7,13 +7,15 @@ import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { serve, type ServerType } from '@hono/node-server';
 import { Hono } from 'hono';
+import { applyPatch } from 'diff';
 import { WebSocketServer, type WebSocket } from 'ws';
 
 import type { AgentAdapter, AgentProvider, StreamHandlers } from './agentAdapter.js';
 import { ClaudeCodeAdapter } from './claudeCodeAdapter.js';
 import { CodexAdapter, type CodexAdapterOptions } from './codexAdapter.js';
 import { planStylePatch } from './stylePatch.js';
-import { planSource } from './sourceStream.js';
+import { inspectSource, isClientSource, planSource } from './sourceStream.js';
+import { editRanges } from './editRanges.js';
 import { referenceURL } from './designPrompts.js';
 import { DESIGN_FIXTURES } from './designFixtures.js';
 import {
@@ -267,6 +269,13 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
   const live = agentAvailable && agent instanceof CodexAdapter && (options.liveStylesheets || options.liveSources) ? agent : null;
   live?.warmUp();
   let activity: Extract<ServerMessage, {type:'agent-activity'}> | undefined;
+  let recentEdit: Extract<ServerMessage,{type:'agent-edit'}> | undefined;
+  let writing:import('./protocol.js').Writing|undefined;
+  let stopTracking:(()=>void)|undefined;
+  const editableFiles=()=>{
+    const sources=typeof options.liveSources==='function' ? options.liveSources() : options.liveSources;
+    return [...new Set([...(sources ?? []),...(options.liveStylesheets ?? []).filter(f=>f.endsWith('.css'))])].filter(isClientSource);
+  };
   let partial = '';
   let working:ConversationArtifact[] = [];
   let lastAudit: { health: number; tokenCoverage: number } | undefined;
@@ -280,7 +289,8 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
       context.header('Vary', 'Origin');
     }
     if (context.req.method === 'OPTIONS') {
-      context.header('Access-Control-Allow-Methods', 'GET, OPTIONS');
+      context.header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      context.header('Access-Control-Allow-Headers', 'Content-Type');
       return context.body(null, 204);
     }
     await next();
@@ -292,6 +302,34 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
     });
   });
   app.get('/api/design-system', (context) => context.json(designSystem));
+  app.post('/api/inspect', async context=>{
+    if (!isAllowedOrigin(context.req.header('origin')) ||
+        context.req.header('content-type')?.split(';')[0]!=='application/json') return context.json({error:'Forbidden'},403);
+    if (Number(context.req.header('content-length'))>800000) return context.json({error:'Edit is too large.'},413);
+    context.header('Cache-Control','no-store');
+    try {
+      const {action,file,before,text}=await context.req.json();
+      const files=editableFiles();
+      if (action==='list') return context.json({files});
+      if (typeof file!=='string' || !files.includes(file) || !['read','save','format'].includes(action))
+        return context.json({error:'File is not enabled for editing.'},403);
+      if (action==='format') {
+        if(typeof text!=='string' || Buffer.byteLength(text)>64000)return context.json({error:'Invalid or oversized source.'},400);
+        // Use only bundled parsers, never load a project's config or plugins.
+        const {format}=await import('prettier');
+        const parser=file.endsWith('.css')?'css':file.endsWith('.html')?'html':/\.tsx?$/.test(file)?'typescript':'babel';
+        const formatted=await format(text,{parser,printWidth:64,singleQuote:true,endOfLine:'auto'});
+        if(Buffer.byteLength(formatted)>64000)return context.json({error:'Formatted file exceeds 64 KB.'},400);
+        return context.json({text:formatted});
+      }
+      if (action==='save' && agent?.busy) return context.json({error:'Wait for the agent to finish before saving.'},409);
+      const value=inspectSource(projectRoot,files,file,action==='save'?{before,text}:undefined);
+      return context.json({text:value});
+    } catch(error) {
+      const detail=error instanceof Error ? error.message : '';
+      return context.json({error:detail && !detail.includes(projectRoot) ? detail.slice(0,160) : 'Could not access project source.'},400);
+    }
+  });
   app.get('/api/versions', (context) => context.json(versions));
   app.get('/api/health', (context) =>
     context.json({ ok: true, agentAvailable, agentProvider, projectRoot, projectName, allowedOrigins: [...allowedOrigins], skipPermissions: options.skipPermissions ?? false })
@@ -368,6 +406,8 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
     send(socket, { type: 'versions', versions });
     send(socket, { type: 'session', messages });
     if (activity) send(socket, activity);
+    if (activity && recentEdit) send(socket,recentEdit);
+    if (activity && writing) send(socket,{type:'agent-writing',draft:writing});
     if (working.length) send(socket,{type:'agent-artifacts',artifacts:working});
     if (partial) send(socket, {type:'agent-chunk', content:partial});
     send(socket, { type: 'brief', brief });
@@ -462,6 +502,44 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
             broadcast(activity);
           };
           progress('starting');
+          recentEdit=undefined;
+          // Bound reads to the same opted-in frontend files as Inspect. The
+          // interval covers shell edits that have no fileChange notification.
+          const revisions=new Map<string,string>();
+          const clearWriting=()=>{
+            if (!writing) return;
+            writing=undefined;
+            broadcast({type:'agent-writing'});
+          };
+          let tracked:string[]=[];
+          try { if(live && !request.explore) tracked=editableFiles().slice(0,32); } catch { /* Graph unavailable */ }
+          const observe=(file:string)=>{
+            let text:string;
+            try { text=inspectSource(projectRoot,tracked,file); } catch { return; }
+            const before=revisions.get(file);
+            if (before===text) return;
+            revisions.set(file,text);
+            if (before===undefined) return;
+            const ranges=editRanges(before,text);
+            if (!ranges.length) return;
+            const line=ranges[0].from;
+            writing=undefined;
+            recentEdit={type:'agent-edit',file,line,code:text.split('\n')[line-1]?.slice(0,180) ?? '',text,ranges,files:tracked};
+            broadcast(recentEdit);
+            addArtifact({kind:'file',label:file});
+          };
+          const scan=()=>tracked.forEach(observe);
+          scan();
+          const timer=tracked.length ? setInterval(scan,250) : undefined;
+          timer?.unref();
+          const finish=()=>{
+            clearInterval(timer);
+            scan();
+            clearWriting();
+            recentEdit=undefined;
+            stopTracking=undefined;
+          };
+          stopTracking=finish;
           let patch;
           if (live && !request.explore && !request.references.length && (message.type !== 'drawing-snapshot' || message.marks?.length === 1)) {
             try {
@@ -478,14 +556,46 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
             catch { /* Fall back to the ordinary editor for unsupported source files. */ }
           }
           const handlers: StreamHandlers = {
-            onEdit: (file,line,code) => {
+            // Some tool runs expose a unified diff before the file operation,
+            // not model tokens. Show only patches against an approved revision.
+            onPatch:(path,diff)=>{
+              if(typeof path!=='string' || typeof diff!=='string' || diff.length>128000)return;
+              const file=relative(projectRoot,resolve(projectRoot,path)).split('\\').join('/');
+              const before=revisions.get(file);
+              if(before===undefined)return;
+              try {
+                const text=applyPatch(before,diff);
+                if(text===false || text===before || text.length>64000)return;
+                const line=editRanges(before,text)[0]?.from;
+                if(line)handlers.onWriting?.({file,text,cursor:text.split('\n').slice(0,line).join('\n').length});
+              } catch { /* A partial or mismatched hunk must wait for the save. */ }
+            },
+            onWriting: draft=>{
+              if (!draft) return clearWriting();
+              const before=revisions.get(draft.file);
+              if (before===undefined || draft.text.length>64000) return;
+              const previous=writing;
+              writing={...draft,before,files:tracked};
+              if (previous?.file===draft.file && previous.before===before) {
+                const added=draft.text.slice(previous.cursor,draft.cursor);
+                if (previous.text.slice(0,previous.cursor)+added+previous.text.slice(previous.cursor)===draft.text) {
+                  if (added) broadcast({type:'agent-append',added});
+                  return;
+                }
+              }
+              broadcast({type:'agent-writing',draft:writing});
+            },
+            onEdit: (file,line) => {
               progress('persisted',file+':'+line);
-              broadcast({type:'agent-edit',file,line,code:code.slice(0,180)});
+              observe(file);
               addArtifact({kind:'file',label:file});
             },
             onActivity: (phase,detail) => {
               progress(phase,detail);
-              if (phase==='changed' && detail) addArtifact({kind:'file',label:detail});
+              if (phase==='changed' && detail) {
+                scan();
+                if (!working.some(a=>a.kind==='file' && basename(a.label)===detail)) addArtifact({kind:'file',label:detail});
+              }
             },
             onSource: source,
             onStyles: changes => {
@@ -496,6 +606,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
               broadcast({ type: 'agent-chunk', content: text });
             },
             onDone: (content, sessionId, saved) => {
+              finish();
               activity = undefined;
               const text = content || partial;
               for (const match of text.matchAll(/\[([^\]\n]{1,100})\]\((https:\/\/[^\s)]+)\)/g)) source(match[2],match[1]);
@@ -506,6 +617,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
               partial = '';
             },
             onError: (error) => {
+              finish();
               activity = undefined;
               const saved=working.filter(a=>a.kind==='file');
               if (saved.length) error+=' Saved changes kept: '+saved.map(a=>a.label).join(', ')+'.';
@@ -525,6 +637,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
         case 'abort-agent':
           if (agent?.busy && agent.provider === 'codex') {
             agent.abort();
+            stopTracking?.();
             const files = working.filter(a=>a.kind==='file');
             addMessage('system', files.length?'Codex stopped. Saved changes kept.':'Codex stopped.', 'complete', files);
             working = [];
@@ -669,6 +782,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
   return {
     port,
     close: async () => {
+      stopTracking?.();
       agent?.abort();
       for (const client of webSockets.clients) client.terminate();
       await Promise.all([

@@ -25,6 +25,8 @@ describe('Codex style patch constraints', () => {
 
   it('accepts model-selected colors but never executable CSS or partial patches', () => {
     const patch = plan('Make this button soft mint and hover lighter.');
+    expect(patch?.writing?.('#af')?.text).toBe(source.replace('#ffffff','#af'));
+    expect(readFileSync(file,'utf8')).toBe(source);
     expect(patch?.apply('#ffffff')).toBeUndefined();
     expect(patch?.apply('url(foo) #00ffaa')).toBeUndefined();
     expect(plan('Make this button peach')?.apply('peach')).toBeUndefined();

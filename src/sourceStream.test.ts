@@ -16,6 +16,39 @@ describe('incremental frontend edits',()=>{
   });
   afterEach(()=>rmSync(root,{recursive:true,force:true}));
 
+  it('projects partial code at shifted lines without writing an unfinished draft',()=>{
+    write('ui.js','let a;\nrun();');
+    const src=plan('index.html','ui.js');
+    const output='A4+<button>Go</button>\nBEGIN\nB1+function run(){\nB1+  return tru';
+    src.push(output,vi.fn());
+    const draft=src.preview(output)!;
+    expect(draft.file).toBe('ui.js');
+    expect(draft.text.slice(0,draft.cursor)).toBe('let a;\nfunction run(){\n return tru');
+    expect(read('ui.js')).toBe('let a;\nrun();');
+    expect(read()).toContain('<button>Go</button>');
+    src.push(output+'e;\nB1+}\nEND\nDONE',vi.fn());
+    expect(read('ui.js')).toContain('return true;');
+  });
+  it('accepts CSS EOF aliases and consecutive EOF rows but not arbitrary indices',()=>{
+    write('ui.css','a{}');
+    const src=plan('ui.css');
+    const output='A+b{}\nA2+c{}\nA+d{color:';
+    src.push(output,vi.fn());
+    expect(src.preview(output)?.text).toBe('a{}\nb{}\nc{}\nd{color:');
+    expect(read('ui.css')).toBe('a{}\nb{}\nc{}');
+    src.push(output+'red}\nA99+e{}\nDONE',vi.fn());
+    expect(read('ui.css')).not.toContain('e{}');
+  });
+
+  it('streams onto the next line without consuming the final newline',()=>{
+    write('ui.css','a{}\n');
+    const src=plan('ui.css');
+    const output='A+b{}\nA+c{';
+    src.push(output,vi.fn());
+    expect(src.preview(output)?.text).toBe('a{}\nb{}\nc{\n');
+    expect(read('ui.css')).toBe('a{}\nb{}\n');
+  });
+
   it('keeps the entire stylesheet intact when a mobile edit targets shared lines',()=>{
     const css='.row {display:flex}\n.row[aria-current=true]::after {outline:2px solid red}\n';
     write('theme.css',css);

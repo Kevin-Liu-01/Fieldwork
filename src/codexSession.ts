@@ -120,6 +120,11 @@ export class CodexSession {
       };
       this.active = {threadId, reject, onEvent:(method,p) => {
         const item = p.item;
+        if(mode==='edit' && (method==='item/fileChange/patchUpdated' || method==='item/started' && item.type==='fileChange')){
+          for(const change of p.changes ?? item?.changes ?? []) {
+            if(change.kind?.type==='update' && !change.kind.move_path)handlers.onPatch?.(change.path,change.diff);
+          }
+        }
         if (method === 'item/agentMessage/delta') append(p.itemId,p.delta);
         if (method === 'item/started') {
           if (item.type === 'webSearch' && !fast) handlers.onActivity?.('searching',item.query?.slice(0,120));

@@ -269,8 +269,28 @@ export interface BriefOut {
   brief: DesignBrief;
 }
 
+export interface EditRange {from:number;to:number;removed?:number}
+export interface Writing {
+  file:string;
+  text:string;
+  cursor:number;
+  before:string;
+  files:string[];
+}
+export interface AgentEdit {
+  type:'agent-edit';
+  file:string;
+  line:number;
+  code:string;
+  text:string;
+  ranges:EditRange[];
+  files:string[];
+}
+
 export type ServerMessage =
-  | {type:'agent-edit'; file:string; line:number; code:string}
+  | {type:'agent-writing';draft?:Writing}
+  | {type:'agent-append';added:string}
+  | AgentEdit
   | {type:'agent-styles'; target:string; changes:StyleChange[]}
   | {type:'agent-artifacts'; artifacts:ConversationArtifact[]}
   | AgentActivityOut

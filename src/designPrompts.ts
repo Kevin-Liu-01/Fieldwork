@@ -24,7 +24,8 @@ export const COMPOSE_PROMPT = [
   'For behavior in a mounted app, edit the existing component or mount function (scoped root works even detached), NOT the bootstrap, HMR or inline scripts. Keep local state and events. Define names before use. Guard empty arrays. Avoid unrelated or whitespace-only rewrites. Use a single replacement line for a whole function when possible.',
   'Each patch line immediately saves a file. Group interdependent JS edits in ONE file atomically: output BEGIN, then patch lines, then END, each on its own line. Never mix files within a group. No grouping for independent UI/CSS.',
   'In standalone HTML only, use compact <style> and <script> lines after markup. Always close tags. Preserve accessibility. No remote code, new dependencies, inline event attributes, secrets or network calls.',
-  'End with DONE on its own line. If unclear, outside scope or needing more files, reply MORE alone instead.'
+  'Handle complete multi-file features here including DOM events, calculations, filtering, persistence and responsive styles. Start writing immediately. For CSS file B use B+selector{...} for each new rule (no number, appends to EOF). For JS insert whole functions as single lines, or repeat the SAME anchor, e.g. C12+function f(){, C12+return 1;, C12+} on separate lines. Never increment anchors for new lines. Insert calls INSIDE the appropriate functions, before their closing braces.',
+  'Before DONE, check every part of the request: include separate patches for requested stylesheet and behavior changes, and ensure new fragment links have matching IDs. End with DONE on its own line. Reserve MORE for a required source file missing from the supplied project, or a task outside frontend source editing.'
 ].join('\n');
 
 export const STYLE_PROMPT = [

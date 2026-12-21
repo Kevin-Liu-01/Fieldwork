@@ -8,6 +8,7 @@ import {planCompound} from './compound.js';
 export interface StylePatch {
   file: string;
   prompt: string;
+  writing?: (output:string)=>{file:string;text:string;cursor:number}|undefined;
   preview?: (output:string) => StyleChange[];
   apply: (output: string) => {message:string; saved:SavedStyle} | undefined;
 }
@@ -74,7 +75,29 @@ export function planStylePatch(root: string, files: string[], note: string, targ
     if (readFileSync(path,'utf8') !== after) throw new Error('Could not verify ' + file + ' after writing.');
     return {message,saved};
   };
-  if (compound) return compound.patch(sheet,file,selector,target!,commit);
+  // Dry-run value-only streams in a disposable copy. The validated patch
+  // remains the only writer; intermediate values never become page CSS.
+  if (compound) {
+    const plan=compound.patch(sheet,file,selector,target!,commit);
+    if(plan) plan.writing=output=>{
+      const changes=plan.preview?.(output);
+      if(!changes?.length)return;
+      const clone=sheet.clone();
+      for(const change of changes) {
+        const key=selector+(change.hover?':hover':'');
+        clone.walkRules(key,rule=>{
+          const decl=rule.nodes.find(n=>n.type==='decl' && (n.prop===change.property || n.prop==='background' && change.property==='background-color'));
+          if(decl?.type==='decl')decl.value=change.value;
+          else rule.append({prop:change.property,value:change.value});
+        });
+      }
+      const text=clone.toString();
+      let suffix=0;
+      while(suffix<Math.min(text.length,before.length) && text.at(-1-suffix)===before.at(-1-suffix))suffix++;
+      return {file,text,cursor:text.length-suffix};
+    };
+    return plan;
+  }
   const declarations: Declaration[] = [];
   for (const [index] of requested.entries()) {
     const key = selector + (index ? ':hover' : '');
@@ -97,6 +120,22 @@ export function planStylePatch(root: string, files: string[], note: string, targ
   };
   return {
     file,
+    writing(output) {
+      if(!output.trim() || 'SKIP'.startsWith(output.trim()) || output.length>180)return;
+      const values=font?[output.trim()]:output.trim().split(/\s+/);
+      if(values.length>declarations.length)return;
+      let text=before,cursor=0;
+      for(let i=values.length-1;i>=0;i--){
+        const decl=declarations[i],offset=decl.source?.start?.offset;
+        if(offset===undefined)return;
+        const start=offset+decl.toString().indexOf(decl.value,decl.prop.length);
+        if(start<offset)return;
+        const value=font?'"'+values[i]+'"':values[i];
+        text=text.slice(0,start)+value+text.slice(start+decl.value.length);
+        cursor=cursor?cursor+value.length-decl.value.length:start+value.length;
+      }
+      return {file,text,cursor};
+    },
     preview: font ? undefined : output => {
       const values = output.trim().split(/\s+/);
       const changes: StyleChange[] = [];

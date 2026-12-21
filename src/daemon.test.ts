@@ -46,6 +46,102 @@ describe('daemon', () => {
     root = undefined;
   });
 
+  it('scopes source editing to opted-in project files and rejects invalid and stale writes',async()=>{
+    root=mkdtempSync(join(tmpdir(),'design-ide-source-'));
+    const port=await availablePort();
+    const path=join(root,'ui.css');
+    const before='main {display:grid}';
+    writeFileSync(path,before);
+    writeFileSync(join(root,'private.js'),'const secret = 1;');
+    daemon=await startDaemon({port,projectRoot:root,agentProvider:'none',liveSources:['ui.css']});
+    const call=(action:string,fields:object={},origin='http://127.0.0.1:5173')=>fetch('http://127.0.0.1:'+port+'/api/inspect',{
+      method:'POST',headers:{'Content-Type':'application/json',...(origin?{Origin:origin}:{})},
+      body:JSON.stringify({action,file:'ui.css',before,...fields})
+    });
+    expect((await call('list',{},'')).status).toBe(403);
+    expect((await call('read',{},'http://example.org')).status).toBe(403);
+    expect(await (await call('list')).json()).toEqual({files:['ui.css']});
+    expect((await call('read',{file:'private.js'})).status).toBe(403);
+    expect(await (await call('read')).json()).toEqual({text:before});
+    expect((await call('format',{file:'private.js',text:before})).status).toBe(403);
+    expect(await (await call('format',{text:before})).json()).toEqual({text:'main {\n  display: grid;\n}\n'});
+    expect(readFileSync(path,'utf8')).toBe(before);
+    expect((await call('save',{text:'.bad {'})).ok).toBe(false);
+    expect(readFileSync(path,'utf8')).toBe(before);
+    const text='main {display:flex}';
+    expect((await call('save',{text})).ok).toBe(true);
+    expect((await call('save',{text:before})).ok).toBe(false);
+    expect(readFileSync(path,'utf8')).toBe(text);
+  });
+
+  it('streams only tracked drafts, appends deltas and clears an aborted revision without saving',async()=>{
+    const dir=root=mkdtempSync(join(tmpdir(),'design-ide-writing-'));
+    const port=await availablePort();
+    writeFileSync(join(dir,'ui.css'),'a{}\n');
+    vi.spyOn(CodexAdapter.prototype,'isAvailable').mockReturnValue(true);
+    vi.spyOn(CodexAdapter.prototype,'warmUp').mockImplementation(()=>{});
+    vi.spyOn(CodexAdapter.prototype,'send').mockImplementation((_prompt,handlers)=>{
+      const diff='@@ -1 +1 @@\n-a{}\n+a{color:red}\n';
+      handlers.onPatch?.('private.css',diff);
+      handlers.onWriting?.({file:'private.css',text:'secret',cursor:6});
+      handlers.onPatch?.('ui.css',diff);
+      handlers.onWriting?.({file:'ui.css',text:'a{color:red};\n',cursor:13});
+      handlers.onError('Cancelled');
+    });
+    daemon=await startDaemon({port,projectRoot:dir,liveSources:['ui.css']});
+    const socket=new WebSocket(`ws://127.0.0.1:${port}/ws`,{origin:'http://127.0.0.1:5173'});
+    await nextMessage(socket,'brief');
+    const events:ServerMessage[]=[];
+    socket.on('message',raw=>{
+      const msg=JSON.parse(raw.toString());
+      if(['agent-edit','agent-writing','agent-append'].includes(msg.type))events.push(msg);
+    });
+    const error=nextMessage(socket,'agent-error');
+    socket.send(JSON.stringify({type:'agent-message',content:'Update the theme'}));
+    await error;
+    socket.close();
+    expect(events).toEqual([
+      {type:'agent-writing',draft:{file:'ui.css',before:'a{}\n',files:['ui.css'],text:'a{color:red}\n',cursor:12}},
+      {type:'agent-append',added:';'},
+      {type:'agent-writing'}
+    ]);
+    expect(readFileSync(join(dir,'ui.css'),'utf8')).toBe('a{}\n');
+  });
+
+  it('follows saved revisions only, including a final shell change with no edit callback',async()=>{
+    const dir=root=mkdtempSync(join(tmpdir(),'design-ide-follow-'));
+    const port=await availablePort();
+    const path=join(dir,'ui.css');
+    writeFileSync(path,'a{}\nb{}');
+    vi.spyOn(CodexAdapter.prototype,'isAvailable').mockReturnValue(true);
+    vi.spyOn(CodexAdapter.prototype,'warmUp').mockImplementation(()=>{});
+    vi.spyOn(CodexAdapter.prototype,'send').mockImplementation((_prompt,handlers)=>{
+      writeFileSync(join(dir,'private.js'),'not opted in');
+      handlers.onEdit?.('private.js',1,'not opted in');
+      writeFileSync(path,'a{}\nx{}\nb{}');
+      handlers.onEdit?.('ui.css',1,'x{}');
+      handlers.onEdit?.('ui.css',1,'x{}');
+      writeFileSync(path,'a{}\nx{}\ny{}');
+      handlers.onDone('Done');
+    });
+    daemon=await startDaemon({port,projectRoot:dir,liveSources:['ui.css']});
+    const socket=new WebSocket(`ws://127.0.0.1:${port}/ws`,{origin:'http://127.0.0.1:5173'});
+    await nextMessage(socket,'brief');
+    const edits:ServerMessage[]=[];
+    socket.on('message',raw=>{
+      const msg=JSON.parse(raw.toString());
+      if(msg.type==='agent-edit') edits.push(msg);
+    });
+    const done=nextMessage(socket,'agent-done');
+    socket.send(JSON.stringify({type:'agent-message',content:'Update the theme'}));
+    await done;
+    socket.close();
+    expect(edits).toMatchObject([
+      {file:'ui.css',files:['ui.css'],text:'a{}\nx{}\nb{}',line:2,ranges:[{from:2,to:2}]},
+      {file:'ui.css',text:'a{}\nx{}\ny{}',line:3,ranges:[{from:3,to:3}]}
+    ]);
+  });
+
   it('attaches a saved drawing and its targets only on explicit implementation', async () => {
     root = mkdtempSync(join(tmpdir(), 'design-ide-draw-'));
     writeFileSync(join(root, 'guide.css'), '#view { background:#87eac1; }\n#view:hover { background:#b3f6dc; }');
