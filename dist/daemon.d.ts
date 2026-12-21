@@ -1,4 +1,5 @@
 import type { AgentProvider } from './agentAdapter.js';
+import { type CodexAdapterOptions } from './codexAdapter.js';
 import type { DesignSystemConfig } from './types.js';
 export interface DaemonOptions {
     port?: number;
@@ -8,6 +9,10 @@ export interface DaemonOptions {
     claudeBinary?: string;
     codexBinary?: string;
     codexModel?: string;
+    codexReasoningEffort?: CodexAdapterOptions['reasoningEffort'];
+    /** Enable persistent Codex streaming and allow direct patches to these project stylesheets. */
+    liveStylesheets?: string[];
+    liveSources?: string[] | (() => string[]);
     permissionMode?: string;
     skipPermissions?: boolean;
     /** Exact browser origins allowed to connect to this project daemon. */

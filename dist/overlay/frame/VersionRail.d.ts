@@ -4,11 +4,14 @@ interface VersionRailProps {
     versions: VersionRecord[];
     selectedId?: string;
     daemonBase: string;
+    onCapture: () => void;
+    onHistory: () => void;
+    disabled: boolean;
     onSelect: (version: VersionRecord) => void;
     onOpenEvidence: (version: VersionRecord) => void;
     onCompare: (version: VersionRecord) => void;
     onRevise: (version: VersionRecord) => void;
 }
-export declare function VersionRail({ versions, selectedId, daemonBase, onSelect, onOpenEvidence, onCompare, onRevise }: VersionRailProps): React.JSX.Element;
+export declare function VersionRail({ versions, selectedId, daemonBase, onSelect, onCapture, onHistory, disabled, onOpenEvidence, onCompare, onRevise }: VersionRailProps): React.JSX.Element;
 export {};
 //# sourceMappingURL=VersionRail.d.ts.map

@@ -6,6 +6,6 @@ interface DesignIDEPanelProps {
     client: OverlayClient;
     port: number;
 }
-export declare function DesignIDEPanel({ designSystem: initialDesignSystem, client, port }: DesignIDEPanelProps): React.JSX.Element | null;
+export declare function DesignIDEPanel({ designSystem: initialDesignSystem, client, port }: DesignIDEPanelProps): React.JSX.Element;
 export {};
 //# sourceMappingURL=DesignIDEPanel.d.ts.map

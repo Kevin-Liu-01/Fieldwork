@@ -4,6 +4,8 @@ import { DEFAULT_DAEMON_PORT } from '../protocol.js';
 import { OverlayClient } from './client.js';
 import { DesignIDEPanel } from './DesignIDEPanel.js';
 async function boot() {
+    if (window.frameElement?.hasAttribute('data-design-ide'))
+        return;
     if (window.__designIde)
         return; // already mounted (HMR / double inject)
     const port = window.__DESIGN_IDE_PORT__ ?? DEFAULT_DAEMON_PORT;

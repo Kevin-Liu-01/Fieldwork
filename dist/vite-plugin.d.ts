@@ -1,4 +1,5 @@
-import type { Plugin } from 'vite';
+import type { Plugin, ViteDevServer } from 'vite';
+import { type DaemonOptions } from './daemon.js';
 import type { DesignSystemConfig } from './types.js';
 import type { AgentProvider } from './agentAdapter.js';
 export interface DesignIDEPluginOptions {
@@ -14,6 +15,12 @@ export interface DesignIDEPluginOptions {
     codexBinary?: string;
     /** Optional Codex model override. */
     codexModel?: string;
+    /** Low for interactive feedback; use inherit for the CLI default. */
+    codexReasoningEffort?: DaemonOptions['codexReasoningEffort'];
+    /** Enable warm streaming and allow fast source edits only in these CSS files. */
+    liveStylesheets?: string[];
+    /** Approved paths, or 'auto' for the local index.html and its client imports. */
+    liveSources?: string[] | 'auto';
     /** Agent permission mode. Defaults to `acceptEdits`. */
     permissionMode?: string;
     /** Auto-approve all agent actions without confirmation. Use with caution. */
@@ -22,6 +29,7 @@ export interface DesignIDEPluginOptions {
     enabled?: boolean;
 }
 export declare function viteAllowedOrigins(appPort: number, https?: boolean, resolvedLocalUrls?: string[]): string[];
+export declare function clientSources(root: string, graph: Pick<ViteDevServer['moduleGraph'], 'getModuleById'>): string[];
 export declare function designIDE(options?: DesignIDEPluginOptions): Plugin;
 export default designIDE;
 //# sourceMappingURL=vite-plugin.d.ts.map

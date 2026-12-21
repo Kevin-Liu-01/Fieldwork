@@ -1,0 +1,1 @@
+{"version":3,"file":"AgentMark.d.ts","sourceRoot":"","sources":["../../src/overlay/AgentMark.tsx"],"names":[],"mappings":"AAAA,OAAO,KAAK,MAAM,OAAO,CAAC;AAG1B,OAAO,KAAK,EAAC,aAAa,EAAC,MAAM,oBAAoB,CAAC;AAGtD,eAAO,MAAM,SAAS;;;;CAAuD,CAAC;AAE9E,wBAAgB,SAAS,CAAC,EAAC,QAAQ,EAAC,IAAO,EAAC,EAAE;IAAC,QAAQ,EAAC,aAAa,CAAC;IAAA,IAAI,CAAC,EAAC,MAAM,CAAA;CAAC,qBAIlF"}
