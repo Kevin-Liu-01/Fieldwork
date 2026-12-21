@@ -1,6 +1,5 @@
 import {home, manifest, metadata} from './site-meta.mjs';
 import { build } from 'esbuild';
-import { applyPatch, parsePatch } from 'diff';
 import { readFile, writeFile, cp, mkdir, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
@@ -10,7 +9,7 @@ const site='examples/vite-app';
 const out='demo-dist';
 await rm(out,{recursive:true,force:true});
 await mkdir(out);
-for(const file of ['guide.js','lavaredo.jpg','ridgeline.jpg','seceda.jpg','meadows.jpg']){
+for(const file of ['lavaredo.jpg','ridgeline.jpg','seceda.jpg','meadows.jpg']){
   await cp(site+'/'+file,out+'/'+file);
 }
 await cp(site+'/public/fonts',out+'/fonts',{recursive:true});
@@ -45,19 +44,18 @@ const html=(await readFile(site+'/index.html','utf8'))
       <a href="/about/" style="color:white;font-weight:bold">Fieldwork</a> · Visual editor · Altura playground
       <noscript> — Enable JavaScript to edit this site.</noscript>
     </div>`);
-// Build historical sources without a .git checkout or developer session.
-// Altura's markup is shared; the current shell also preloads Instrument Serif.
-const currentCSS=await readFile(site+'/guide.css','utf8');
-const currentJS=await readFile(site+'/guide.js','utf8');
+// Ship the reviewed static sources. Never execute a replay payload.
 const hostCSS='\n'+await readFile('demo/playground.css','utf8');
-const sheets={e2f6230:currentCSS+hostCSS};
-for (const [id,name] of [['78816b4','grid'],['258f260','rows']]) {
-  const [css,js]=parsePatch(await readFile('demo/revisions/'+name+'.patch','utf8'));
-  const sheet=applyPatch(currentCSS,css);
-  const guide=applyPatch(currentJS,js);
-  if (!sheet || !guide) throw Error('Refresh the Altura snapshot patch for '+id);
-  sheets[id]=sheet+hostCSS;
-  await writeFile(out+'/guide-'+id+'.js',guide);
+const sheets={},saved={};
+for(const id of ['78816b4','258f260','e2f6230']){
+  const {events}=JSON.parse(await readFile('demo/history/'+id+'/recording.json','utf8'));
+  for(const e of events)if(e.type==='agent-edit')saved[e.file]=e.text;
+  for(const file of ['guide.css','guide.js']){
+    const text=await readFile('demo/revisions/'+id+'/'+file,'utf8');
+    if(saved[file]!==text)throw Error(id+' recording does not match '+file);
+    if(file==='guide.css')sheets[id]=text+hostCSS;
+    else await writeFile(out+(id==='e2f6230'?'/guide.js':'/guide-'+id+'.js'),text);
+  }
 }
 await writeFile(out+'/guide.css',sheets.e2f6230);
 await writeFile(out+'/sheets.json',JSON.stringify(sheets));

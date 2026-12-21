@@ -5,7 +5,7 @@ import type {AgentProvider} from '../agentAdapter.js';
 function initial(){
   return {
     strokes:[] as Stroke[],redo:[] as Stroke[],active:undefined as Stroke|undefined,
-    image:'',file:'',text:'',cursor:0,status:'Ready',raw:'',before:undefined as string|undefined,
+    image:'',previous:'',frameAt:0,file:'',text:'',cursor:0,status:'Ready',raw:'',before:undefined as string|undefined,
     chat:[] as {prompt:string;reply:string;provider:AgentProvider}[]
   };
 }
@@ -13,7 +13,9 @@ export type ReplayState=ReturnType<typeof initial>;
 function reduce(s:ReplayState,e:ReplayEvent){
   const turn=s.chat[s.chat.length-1];
   switch(e.type){
-    case 'frame':s.image=e.image;break;
+    case 'frame':
+      if(s.image!==e.image){s.previous=s.image;s.image=e.image;s.frameAt=e.at;}
+      break;
     case 'down':
       s.status='Drawing';
       s.active={color:e.color,tool:e.tool,points:[{x:e.x,y:e.y}]};

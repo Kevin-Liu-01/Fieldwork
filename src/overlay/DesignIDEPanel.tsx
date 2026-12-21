@@ -1749,7 +1749,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
               onCapture={captureVersion} onHistory={()=>viewHistory()} disabled={streaming || capturing || connection!=='open'}
               versions={versions}
               selectedId={selectedVersion?.id} demo={!!demo}
-              onReplay={setReplay} canReplay={v=>!!(v.recording || demo?.steps[v.id])}
+              onReplay={setReplay} canReplay={v=>!!v.recording}
               daemonBase={daemonBase}
               onSelect={(version) => {
                 if(demo)return loadVersion(version);
@@ -2010,7 +2010,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
       </aside>
 
       {!demo && replay?.recording && <RecordedReplay version={replay} base={daemonBase} close={()=>setReplay(undefined)}/>}
-      {demo && replay && <demo.Replay version={replay} close={closeReplay}
+      {demo && replay && <RecordedReplay version={replay} base="" close={closeReplay}
         edit={()=>{setReplay(undefined);loadVersion(replay);}}/>}
       {historyTarget!==undefined && <dialog ref={historyDialog} data-design-ide="history" className="dide-history-dialog"
         aria-label="Version history" onCancel={()=>setHistoryTarget(undefined)} onKeyDown={e=>e.stopPropagation()}
@@ -2045,7 +2045,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
                         {version.evidence && <div className="dide-receipt"><span><Brief size={12}/>{version.evidence.briefId ? 'brief' : 'no brief'}</span><span><MousePointer2 size={12}/>{version.evidence.selectedElement ? 'DOM' : 'page'}</span><span><Pencil size={12}/>{version.evidence.drawingPath ? 'drawing' : 'visual'}</span><span><MessageSquare size={12}/>{version.evidence.messageCount} msgs</span></div>}
                       </div>}
                       <div className="dide-version-actions" data-demo={!!demo}>
-                        {(version.recording || demo?.steps[version.id]) && <button disabled={capturing} aria-label={'Replay '+version.name}
+                        {version.recording && <button disabled={capturing} aria-label={'Replay '+version.name}
                           onClick={()=>{setHistoryTarget(undefined);setReplay(version);}}><Play size={13}/>Replay</button>}
                         <button className="dide-btn-ghost" aria-pressed={compare.includes(version.id)} onClick={() => toggleCompare(version.id)}><GitCompareArrows size={13}/>Compare</button>
                         {!sandbox && <button className="dide-btn-ghost" onClick={() => reviseVersion(version)}><Pencil size={13}/>Revise</button>}

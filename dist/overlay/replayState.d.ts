@@ -6,6 +6,8 @@ declare function initial(): {
     redo: Stroke[];
     active: Stroke | undefined;
     image: string;
+    previous: string;
+    frameAt: number;
     file: string;
     text: string;
     cursor: number;
@@ -25,6 +27,8 @@ export declare function playRecording(recording: Recording): (at: number) => {
     redo: Stroke[];
     active: Stroke | undefined;
     image: string;
+    previous: string;
+    frameAt: number;
     file: string;
     text: string;
     cursor: number;

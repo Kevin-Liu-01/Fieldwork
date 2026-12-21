@@ -6,7 +6,6 @@ import config from '../examples/vite-app/design-ide.config.json';
 import type {DesignSystemConfig} from '../src/types';
 
 import {milestones,steps} from './milestones';
-import {Replay} from './ReplayPlayer';
 import type {DemoHistory} from '../src/overlay/frame/DemoHistory';
 import type {EditorBuffer} from '../src/overlay/sourceEditor';
 import type {Viewport} from '../src/overlay/frame/viewport';
@@ -39,7 +38,6 @@ function forCanvases(update:(doc:Document)=>void){
 const demo:DemoHistory={
   active:initial, steps,
   initialReplay:milestones.find(v=>v.id===new URL(location.href).searchParams.get('replay')),
-  Replay:props=><Replay {...props} sheets={sheets}/>,
   load(id,buffer){
     if(buffer && buffer.before!==buffer.text)drafts.set(this.active,buffer);
     else drafts.delete(this.active);

@@ -1,0 +1,79 @@
+{
+  "78816b4": {
+    "steps": [
+      {
+        "prompt": "Add a compact search bar above the trail filters. Use a dark translucent .trail-search with a #trail-query input and a Search trails placeholder. Filter live by name or place alongside difficulty. Include Clear and an empty state. Edit guide.js and guide.css.",
+        "files": [
+          "guide.js",
+          "guide.css"
+        ],
+        "change": "Implemented in guide.js, guide.css.",
+        "code": "const search = document.createElement('div');\n search.className = 'trail-search';\n const query = document.createElement('input');\n query.id = 'trail-query';\n query.type = 'search';\n query.placeholder = 'Search trails';\n query.setAttribute('aria-label','Search trails');\n const clear = document.createElement('button');\n clear.type = 'button';\n clear.textContent = 'Clear';\n search.append(query,clear);\n $('trail-picker').before(search);\n const filters = document.createElement('div');\n filters.className = 'trail-filters';\n filters.setAttribute('role','group');\n $('trail-picker').before(filters);\n const empty = document.createElement('p');\n empty.className = 'trail-empty';\n empty.textContent = 'No trails found.';\n $('trail-picker').after(empty);\n let filtered = trails;\n let levelFilter = 'All';\n function applyFilters() {\n   const term = query.value.trim().toLocaleLowerCase();\n   filtered = trails.filter(t => (levelFilter==='All' || t.level===levelFilter) && (!term || `${t.name} ${t.place}`.toLocaleLowerCase().includes(term)));\n   choices.forEach((button,i)=>button.hidden=!filtered.includes(trails[i]));\n   empty.hidden = filtered.length > 0;\n }\n function filterBy(value) {\n   levelFilter = value;\n   for (const button of filters.children) button.setAttribute('aria-pressed',String(button.textContent===value));\n   applyFilters();\n }\n query.oninput = applyFilters;\n clear.onclick = () => { query.value = ''; applyFilters(); query.focus(); };\n filters.setAttribute('aria-label','Filter trails by level');\n for (const value of new Set(['All',...trails.map(t=>t.level)])) {\n   const button = document.createElement('button');\n   button.type='button';\n   button.textContent=value;\n   button.onclick=()=>filterBy(value);\n   filters.append(button);\n }\n filterBy('All');\n\n.trail-search{display:flex;align-items:center;gap:10px;margin-top:20px;padding:5px 7px 5px 14px;border-radius:24px;background:#10231f70;box-shadow:inset 0 0 0 1px #fff5}\n#trail-query{min-width:0;flex:1;border:0;outline:0;background:transparent;color:white;font:14px/20px inherit}\n#trail-query::placeholder{color:#ffffffb8}\n.trail-search button{padding:7px 12px;border-radius:18px;background:#ffffff20;font:12px/16px system-ui}\n.trail-empty{margin-top:12px;color:white;font-size:15px}\n.trail-empty[hidden]{display:none}",
+        "drawing": "/history/78816b4/drawing.webp"
+      },
+      {
+        "prompt": "Change just the trail name Lavaredo to Tre Cime in guide.js. Keep its ID and photo.",
+        "files": [
+          "guide.js"
+        ],
+        "change": "Changed the trail name to Tre Cime in guide.js. Its ID and photo are unchanged.",
+        "code": "id: 'lavaredo', name: 'Tre Cime', place: 'Auronzo di Cadore', image: new URL('./lavaredo.jpg',import.meta.url),"
+      }
+    ],
+    "timestamp": 1797889613663,
+    "screenshotPath": "/history/78816b4/frame-7.webp",
+    "recording": {
+      "events": 1437,
+      "duration": 31487.66552734375,
+      "incomplete": false
+    }
+  },
+  "258f260": {
+    "steps": [
+      {
+        "prompt": "Redesign only the mobile trail grid up to 680px in guide.css. Give me one column of compact rows with an 8px gap. Keep photos absolutely positioned but explicitly set their width to 33%, left:0, right:auto, object-fit:cover and opacity:1. Remove the dark gradient over them. Use a solid dark row with 38% left padding for the text, a 19px name, then stacked distance and duration as blocks. Keep the warm selected outline, search, hidden items and desktop intact.",
+        "files": [
+          "guide.css"
+        ],
+        "change": "Implemented in guide.css.",
+        "code": "@media (max-width:680px) {\n  .landscape .trail-picker{grid-template-columns:1fr;gap:8px}\n  .landscape .trail-choice{min-height:64px;padding:8px 10px 8px 38%;background:#16211e}\n  .landscape .trail-choice::before{display:none}\n  .landscape .trail-choice img{left:0;right:auto;width:33%;opacity:1;object-fit:cover}\n  .landscape .trail-choice strong{margin-top:0;font-size:19px}\n  .landscape .trail-choice span + span,.landscape .trail-choice strong + span{display:block;margin:3px 0 0;font-size:11px}\n  .landscape .trail-choice[aria-current=true]::after{box-shadow:inset 0 0 0 2px var(--cta)}",
+        "drawing": "/history/258f260/drawing.webp"
+      }
+    ],
+    "timestamp": 1797889644255,
+    "screenshotPath": "/history/258f260/frame-7.webp",
+    "recording": {
+      "events": 435,
+      "duration": 8712.201171875,
+      "incomplete": false
+    }
+  },
+  "e2f6230": {
+    "steps": [
+      {
+        "prompt": "Update only the mobile trail list in guide.css up to 680px. Put distance and duration side by side under each name. Override .landscape .trail-choice strong+span and .landscape .trail-choice span+span with inline-block, 12px system-ui, no letter spacing, and add 10px left margin to span+span for separation. Tint the selected row with a subtle warm orange. Keep thumbnails, hidden items and desktop intact.",
+        "files": [
+          "guide.css"
+        ],
+        "change": "Implemented in guide.css.",
+        "code": "@media (max-width:680px) {\n  .landscape .trail-choice strong+span,.landscape .trail-choice span+span{display:inline-block;font:12px/normal system-ui;letter-spacing:0}\n  .landscape .trail-choice span+span{margin-left:10px}\n  .landscape .trail-choice[aria-current=true]{background-color:#633d2c}",
+        "drawing": "/history/e2f6230/drawing.webp"
+      },
+      {
+        "prompt": "Change the first trail name from Granis to Seceda Ridge in guide.js. Keep its ID, photo and all other data.",
+        "files": [
+          "guide.js"
+        ],
+        "change": "Updated the first trail name to Seceda Ridge in guide.js. Its ID, photo, and other data are unchanged.",
+        "code": "id: 'seceda', name: 'Seceda Ridge', place: 'Val Gardena · Ortisei · South Tyrol · Italy', image: new URL('./seceda.jpg',import.meta.url),"
+      }
+    ],
+    "timestamp": 1797889680493,
+    "screenshotPath": "/history/e2f6230/frame-5.webp",
+    "recording": {
+      "events": 297,
+      "duration": 20866.231201171875,
+      "incomplete": false
+    }
+  }
+}
