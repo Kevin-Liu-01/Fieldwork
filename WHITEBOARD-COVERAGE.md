@@ -1,6 +1,6 @@
 # Whiteboard Coverage Audit
 
-Audited against the Design IDE specification captured in Kevin’s agent-OS whiteboard and harness/brain workflow plan on 2026-07-15.
+Audited against the Fieldwork specification captured in Kevin’s agent-OS whiteboard and harness/brain workflow plan on 2026-07-15.
 
 | Whiteboard requirement | Status | Shipped contract |
 | --- | --- | --- |

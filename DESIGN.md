@@ -1,8 +1,8 @@
-# Design IDE — Design Contract
+# Fieldwork — Design Contract
 
 ## Product Thesis
 
-Design IDE is an instrument panel attached to the real application, not a chat box floating over a preview. It keeps visual intent, exact DOM context, agent execution, iterations, evidence, and durable design constraints connected.
+Fieldwork is an instrument panel attached to the real application, not a chat box floating over a preview. It keeps visual intent, exact DOM context, agent execution, iterations, evidence, and durable design constraints connected.
 
 ## Visual Thesis
 
@@ -56,7 +56,7 @@ Design IDE is an instrument panel attached to the real application, not a chat b
 
 ## Quality Rules
 
-- Never audit Design IDE’s own chrome as part of the host application.
+- Never audit Fieldwork’s own chrome as part of the host application.
 - Do not mix component libraries within one component family without a recorded reason.
 - Do not call an X reference integrated until a workflow or evaluation surface owns its useful pattern.
 - Do not claim reversible iteration if only a screenshot was saved; source snapshot state must be visible.

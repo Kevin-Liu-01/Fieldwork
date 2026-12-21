@@ -1,14 +1,14 @@
-# Design IDE Architecture
+# Fieldwork Architecture
 
 ## Boundary
 
-Design IDE is a local development harness around a running web application. It owns visual context, design-system evaluation, agent routing, evidence, and iteration state. It does not own the host framework, production runtime, source repository, or coding-agent credentials.
+Fieldwork is a local development harness around a running web application. It owns visual context, design-system evaluation, agent routing, evidence, and iteration state. It does not own the host framework, production runtime, source repository, or coding-agent credentials.
 
 ## Runtime topology
 
 ```mermaid
 flowchart LR
-  APP["Running application"] --> OVERLAY["Injected Design IDE frame"]
+  APP["Running application"] --> OVERLAY["Injected Fieldwork frame"]
   OVERLAY --> DOM["DOM picker and evaluator"]
   OVERLAY --> MEDIA["Screenshot and annotation capture"]
   OVERLAY <--> WS["Typed WebSocket protocol"]
@@ -109,7 +109,7 @@ visual state
   + approval status
 ```
 
-The source snapshot copies the project while excluding dependency, build, VCS, and Design IDE state directories. Restore first creates a rescue snapshot, then overlays captured files. It intentionally leaves newer files in place. This is safer than claiming a perfect destructive rollback.
+The source snapshot copies the project while excluding dependency, build, VCS, and Fieldwork state directories. Restore first creates a rescue snapshot, then overlays captured files. It intentionally leaves newer files in place. This is safer than claiming a perfect destructive rollback.
 
 ## Design-system model
 
@@ -119,7 +119,7 @@ Design tokens have category and tier:
 - semantic: role/intent;
 - component: narrow local override.
 
-The browser evaluator compares computed styles with configured values. Token coverage is the percentage of audited visible elements that match at least one token. The page audit excludes Design IDE nodes, document chrome, hidden elements, and elements outside the viewport.
+The browser evaluator compares computed styles with configured values. Token coverage is the percentage of audited visible elements that match at least one token. The page audit excludes Fieldwork nodes, document chrome, hidden elements, and elements outside the viewport.
 
 Token edits update a browser CSS variable and the local configuration. The application chooses whether those variables are already canonical or require later agent promotion into its token compiler.
 

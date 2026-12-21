@@ -1,27 +1,28 @@
-# ![Design IDE](docs/design-ide.svg)
+# Fieldwork
 
-Edit a running website by clicking the thing you want to change. **Styles and Code edit the same CSS draft.** Drag a slider, see the declaration change, refine it in the editor, and save from either panel.
+A visual editor for running websites. Select an element, drag a style control, and watch its CSS change in Code. Use the same draft to refine the declaration and save from either view. Locally, draw directly on the page and send the selection, sketch and instructions to Codex or Claude Code.
 
-[Open the playground](https://ide.kevinliu.studio/) · [Run locally](#run-locally) · [Add to a Vite project](#add-to-a-vite-project) · [Troubleshooting](#troubleshooting)
+[Try Fieldwork](https://fieldwork.kevinliu.studio/) · [How it works](https://fieldwork.kevinliu.studio/about/) · [Run locally](#run-locally) · [Vite setup](#add-to-a-vite-project) · [Text guide](https://fieldwork.kevinliu.studio/llms-full.txt)
 
-[![Design IDE with the Explore trail button selected and its CSS visible alongside the Altura trail guide](docs/playground.jpg)](https://ide.kevinliu.studio/)
+[![Fieldwork with the Explore trail button selected and its CSS visible alongside the Altura trail guide](docs/playground.jpg)](https://fieldwork.kevinliu.studio/)
 
 ## Try it in a minute
 
-1. Open [Altura](https://ide.kevinliu.studio/). On a phone, tap **Explore trail** to select it. On desktop it starts selected.
+1. Open [the Altura demo](https://fieldwork.kevinliu.studio/). On a phone, tap **Explore trail** to select it. On desktop it starts selected.
 2. In **Styles**, expand the stylesheet name and drag **Radius**. The preview and CSS change together.
 3. Switch to **Code** and edit `border-radius`. Go back to **Styles** to see the new value. Use **Original** to compare and **Save** to keep the change.
 4. Choose **Browse** to follow links and use the trail search. **Select** returns to editing.
+5. Open **Versions** beside the logo. In **Version history**, compare **Trail grid** and **Seceda Ridge**. Drag the divider to see how the mobile layout changed. Each of the three built-in snapshots links to its real Git commit.
 
-The playground also runs at [ide.kevinliu.app](https://ide.kevinliu.app/) and [ide.kevinliu.design](https://ide.kevinliu.design/). Each origin stores its own CSS in your browser. The reset arrow clears that copy. Screenshots last for the session; sketches download as PNGs. No account, project access or AI connection is needed. Trail data is illustrative.
+**Altura is the sample trail guide, not a separate editor.** The hosted playground only edits `guide.css`. [fieldwork.kevinliu.app](https://fieldwork.kevinliu.app/) and [fieldwork.kevinliu.design](https://fieldwork.kevinliu.design/) redirect to the canonical playground. Each origin stores its own CSS in your browser. The reset arrow clears that copy. Screenshots last for the session; sketches download as PNGs. No account, project access or AI connection is needed. Trail data is illustrative.
 
 ## Run locally
 
-This is the **Design IDE** branch of [Fieldwork](https://github.com/Kevin-Liu-01/fieldwork). The default branch may have a different interface and package name. Use Node.js 22.12+ or 24 and npm.
+Use Node.js 22.12+ or 24 and npm.
 
 ```sh
-git clone --branch codex/design-ide-responsive-canvas https://github.com/Kevin-Liu-01/fieldwork.git design-ide
-cd design-ide
+git clone https://github.com/Kevin-Liu-01/fieldwork.git
+cd fieldwork
 npm ci
 npm run build
 npm ci --prefix examples/vite-app
@@ -35,18 +36,18 @@ Open the URL Vite prints, normally [127.0.0.1:5173](http://127.0.0.1:5173/). The
 After building this checkout, install it from the app you want to edit:
 
 ```sh
-npm install -D /absolute/path/to/design-ide
+npm install -D /absolute/path/to/fieldwork
 ```
 
 Add the plugin alongside your existing plugins. Replace the example paths with files relative to your Vite root.
 
 ```ts
 import { defineConfig } from 'vite';
-import { designIDE } from '@kevinliu/design-ide/vite';
+import { fieldwork } from '@kevinliu/fieldwork/vite';
 
 export default defineConfig({
   plugins: [
-    designIDE({
+    fieldwork({
       agentProvider: 'none',
       liveStylesheets: ['src/app.css'],
       liveSources: ['index.html', 'src/main.ts'],
@@ -114,14 +115,14 @@ Open **Versions** beside the project name to capture a screenshot and workspace 
 | `.design-ide/versions.json`, `versions/`, `drawings/`, `workspaces/` | Receipts, screenshots, annotations and captured source |
 | `DESIGN.md` | Promoting an approved version updates its managed design section. |
 
-Keep `.design-ide/` out of source control. It can contain private screenshots, source and prompts.
+The configuration filename and state directory retain their original Design IDE names. Keep `.design-ide/` out of source control. It can contain private screenshots, source and prompts.
 
 ## Troubleshooting
 
 - **No overlay:** Check the Vite terminal for the daemon URL. If port 9876 belongs to another project, set a different plugin `port` and restart. A production build of your host app intentionally omits the IDE.
 - **Save disabled:** Select an element, check the stylesheet name, and verify the file is listed in your configuration. Resolve any syntax errors or unsaved non-CSS draft first. The preview can keep the last valid CSS while you type.
 - **No matching source:** Open the project file picker. Generated DOM, runtime styles, cross-origin stylesheets and source maps may not resolve to the original component. Use Computed to inspect what the browser actually rendered.
-- **Not using Vite:** Run `npx design-ide --root . --agent codex --origin http://127.0.0.1:3000` and include `<script src="http://127.0.0.1:9876/overlay.js" defer></script>` only in development. Substitute your exact app origin. The standalone CLI does not opt files into the source editor.
+- **Not using Vite:** Run `npx fieldwork --root . --agent codex --origin http://127.0.0.1:3000` and include `<script src="http://127.0.0.1:9876/overlay.js" defer></script>` only in development. Substitute your exact app origin. The standalone CLI does not opt files into the source editor.
 
 ## Development
 
@@ -130,8 +131,13 @@ Keep `.design-ide/` out of source control. It can contain private screenshots, s
 | `npm run check` | Type-check, run unit/integration tests and rebuild the tracked distribution |
 | `npm run test:sync` | Run Chrome against a temporary Vite fixture. Checks both editing directions, sibling isolation, save, reload and conflicts. Run after building; uses ports 15893 and 19076. |
 | `npm run build:demo` | Build the browser-only playground in `demo-dist/`. Serve this directory over HTTP. |
+| `node scripts/test-playground.mjs [base-url]` | Check metadata, guides, social cards and the version comparison in Chrome. Defaults to production. |
+| `node scripts/capture-altura.mjs` | Recreate the three public history images from a full Git checkout with Chrome. |
+| `node scripts/build-social.mjs` | Render the [Open Graph card](assets/open-graph.jpg), [GitHub preview](assets/github-social-preview.jpg) and touch icon with Chrome. |
 | `npm run build:overlay` | Rebundle the local editor after a full build |
 
 The [Vite plugin](src/vite-plugin.ts) connects the [overlay](src/overlay/DesignIDEPanel.tsx) to the [local daemon](src/daemon.ts). The [source editor](src/overlay/sourceEditor.ts) owns the shared draft. [Selection edits](src/overlay/cssDraft.ts) operate on parsed rule ranges. The [hosted playground](demo/playground.tsx) replaces disk access with browser storage.
 
-The sample uses Instrument Serif and illustrative trail data. The overlay uses Katagami Round and locally bundled agent marks from [Lobe Icons](scripts/lobe-icons.LICENSE).
+The sample uses Instrument Serif and illustrative trail data. The Seceda photo in the preview is by [Giuseppe Mondì](https://unsplash.com/photos/hBqNu0-gMbg). The overlay uses Katagami Round and locally bundled agent marks from [Lobe Icons](scripts/lobe-icons.LICENSE).
+
+Fieldwork is made by [Kevin Liu](https://www.kevinliu.studio/). [MIT license](LICENSE) · [Report an issue](https://github.com/Kevin-Liu-01/fieldwork/issues).
