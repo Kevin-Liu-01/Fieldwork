@@ -442,11 +442,12 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
 
       switch (message.type) {
         case 'record-page':
-          if(recorder.page(message.at,message.page) && message.page.scripts?.length && !recorder.hasSources()){
+          if(recorder.page(message.at,message.page) && !recorder.hasSources()){
             // Resolve only through the project's existing frontend allowlist.
             try{
               const allowed=editableFiles();
-              if(!message.page.scripts.some(file=>allowed.includes(file)))break;
+              const candidates=message.page.components?.length?message.page.components:message.page.scripts;
+              if(!candidates?.some(file=>allowed.includes(file)))break;
               for(const file of allowed.slice(0,32)){
                 if(!/\.[jt]sx?$/.test(file))continue;
                 try{recorder.script(file,inspectSource(projectRoot,allowed,file));}catch{/* Not readable. */}

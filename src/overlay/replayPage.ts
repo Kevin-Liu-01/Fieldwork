@@ -4,7 +4,7 @@ import type {ReplayState} from './replayState.js';
 // Work on an inert document. Never mount a copy of the IDE, secrets in
 // form controls, nested browsing contexts or executable page markup.
 function clean(root:Element){
-  root.querySelectorAll('[data-design-ide],script,noscript,iframe,frame,object,embed,base,link,meta,template,style,foreignObject,animate,set').forEach(n=>n.remove());
+  root.querySelectorAll('[data-design-ide],nextjs-portal,script,noscript,iframe,frame,object,embed,base,link,meta,template,style,foreignObject,animate,set').forEach(n=>n.remove());
   for(const el of [root,...root.querySelectorAll('*')]){
     for(const attr of [...el.attributes]){
       if(/^(?:on|srcdoc$|nonce$|integrity$|action$|formaction$|ping$|autofocus$|target$|value$|checked$|selected$)/i.test(attr.name) ||
@@ -52,7 +52,9 @@ export function captureReplayPage(page:Document):ReplayPage|undefined {
     const route=new URL(page.baseURI);
     // Retain simple section anchors, never query strings or OAuth fragments.
     const path=route.pathname+(/^#[\w-]{1,80}$/.test(view.location.hash)?view.location.hash:'');
-    return {width,height,x,y,path,html:html.outerHTML,sheets,scripts:scripts.slice(0,32)};
+    const components=[...new Set([...html.querySelectorAll('[data-fieldwork-component]')]
+      .map(el=>el.getAttribute('data-fieldwork-component')!).filter(file=>/\.[jt]sx?$/.test(file)))].slice(0,32);
+    return {width,height,x,y,path,html:html.outerHTML,sheets,scripts:scripts.slice(0,32),components};
   }catch{return;}
 }
 

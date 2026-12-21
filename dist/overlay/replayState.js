@@ -156,7 +156,7 @@ export function playRecording(recording) {
                 if (state.file.endsWith('.html') && /(?:<\/[-\w]+>|<(?:img|input|hr|br)\b[^>]*>)\s*$/i.test(state.text.slice(0, state.cursor)))
                     state.preview = state.text;
                 const final = saved.get(index);
-                if (final?.file === state.file && state.text.trimEnd() === final.text.trimEnd())
+                if (final?.file === state.file && (state.text.trimEnd() === final.text.trimEnd() || state.text === final.equivalentDraft))
                     state.scriptPreview = final.program;
             }
             index++;

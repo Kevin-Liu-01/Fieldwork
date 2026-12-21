@@ -30,15 +30,17 @@ export function RecordedReplay({version,base,close,edit}:{
   return <dialog className="rp-player rp-recorded" aria-label="Version replay" ref={dialog} data-design-ide="replay"
     onKeyDown={e=>e.stopPropagation()} onWheel={e=>e.stopPropagation()} onCancel={close}>
     <header><div><strong>{version.name}</strong><small>{recording?.incomplete?'Partial recording':'Recorded'} · {edit?'Altura with Codex':
-      !recording?'Local session':!recording.duration?'Still':recording.events.some(e=>e.type==='page')?'Live canvas · Idle time skipped':'Snapshot replay'}</small></div>
+      !recording?'Local session':!recording.duration?'Still':runnable(recording.program??'')?
+        (recording.runtime?'React replay · Idle time skipped':'Live code · Idle time skipped'):
+        recording.events.some(e=>e.type==='page')?'HTML & CSS · Idle time skipped':'Snapshot replay'}</small></div>
       {edit && <button className="dide-btn" onClick={edit}><Pencil size={14}/>Edit on canvas</button>}
       <button aria-label="Close replay" onClick={close}><X size={16}/></button></header>
     {recording && !error?<Playback data={recording} base={base} live={edit?version.id:undefined} onError={setError}/>:<p role="status">{error?'Recording unavailable.':'Opening recording…'}</p>}
   </dialog>;
 }
-type SurfaceProps={state:ReplayState & {index:number};base:string;live?:string;running:boolean;ready:(value:boolean)=>void;fail:(value:boolean)=>void};
+type SurfaceProps={state:ReplayState & {index:number};runtime?:string;base:string;live?:string;running:boolean;ready:(value:boolean)=>void;fail:(value:boolean)=>void};
 type ReplayWindow=Window & {alturaReplay?:(index:number,animate:boolean,reset:boolean)=>void};
-function Surface({state,base,live,running,ready,fail}:SurfaceProps){
+function Surface({state,runtime,base,live,running,ready,fail}:SurfaceProps){
   const canvas=useRef<HTMLCanvasElement>(null);
   const frame=useRef<HTMLIFrameElement>(null);
   const [size,setSize]=useState(live?[390,844]:[1,1]);
@@ -103,6 +105,7 @@ function Surface({state,base,live,running,ready,fail}:SurfaceProps){
         const channel=new MessageChannel();
         port.current=channel.port1;
         e.currentTarget.contentWindow!.postMessage('init','*',[channel.port2]);
+        if(runtime)channel.port1.postMessage({runtime});
         setLoaded(true);ready(true);
       }}/>:
       local?<iframe ref={frame} title="Live website replay" data-design-ide="playback"
@@ -161,7 +164,7 @@ function Playback({data,base,live,onError}:{data:Recording;base:string;live?:str
   return <>
     {!ready && <p role="status">Loading canvas…</p>}
     <div className="rp-workspace" style={ready?undefined:{visibility:'hidden',position:'absolute'}}>
-      <Surface base={base} live={live} state={state} running={running && !end} ready={setReady} fail={onError}/>
+      <Surface base={base} live={live} runtime={data.runtime} state={state} running={running && !end} ready={setReady} fail={onError}/>
       <aside>
         <div className="rp-chat" ref={chat}>
           {!state.chat.length && <p>{end?'No prompts in this version.':live?'Pause to try the live website.':'Recorded canvas'}</p>}

@@ -5,6 +5,7 @@
 
 import { startDaemon } from './daemon.js';
 import { DEFAULT_DAEMON_PORT } from './protocol.js';
+import { isClientSource } from './sourceStream.js';
 
 function argValue(flag: string): string | undefined {
   const idx = process.argv.indexOf(flag);
@@ -21,6 +22,9 @@ const skipPermissions = hasFlag('--dangerously-skip-permissions');
 const agentProvider = (argValue('--agent') ?? process.env.DESIGN_IDE_AGENT ?? 'codex') as 'codex' | 'claude' | 'none';
 const codexModel = argValue('--model') ?? process.env.DESIGN_IDE_MODEL;
 const allowedOrigin = argValue('--origin') ?? process.env.DESIGN_IDE_ORIGIN ?? 'http://127.0.0.1:5173';
+const liveSources=argValue('--sources')?.split(',').map(file=>file.trim());
+if(liveSources && (!liveSources.every(isClientSource) || liveSources.length>32))
+  throw Error('Pass up to 32 comma-separated client source paths relative to --root.');
 
 if (!Number.isInteger(port) || port < 1024 || port > 65535) {
   throw new Error(`Invalid --port: ${port}. Choose an integer from 1024 to 65535.`);
@@ -29,7 +33,7 @@ if (!['codex', 'claude', 'none'].includes(agentProvider)) {
   throw new Error(`Invalid --agent: ${agentProvider}. Use codex, claude, or none.`);
 }
 
-startDaemon({ port, projectRoot, skipPermissions, agentProvider, codexModel, allowedOrigins: [allowedOrigin] }).then(({ port: p }) => {
+startDaemon({ port, projectRoot, skipPermissions, agentProvider, codexModel, liveSources, allowedOrigins: [allowedOrigin] }).then(({ port: p }) => {
   console.log(`
   Fieldwork daemon running.
 

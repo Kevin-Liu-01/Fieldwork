@@ -15,10 +15,13 @@ declare global {
   }
 }
 
+const scriptURL=document.currentScript instanceof HTMLScriptElement && document.currentScript.src
+  ? new URL(document.currentScript.src) : undefined;
+const scriptPort=scriptURL?.hostname==='127.0.0.1' && scriptURL.pathname==='/overlay.js'?scriptURL.port:'';
 async function boot(): Promise<void> {
   if (window.frameElement?.hasAttribute('data-design-ide')) return;
   if (window.__designIde) return; // already mounted (HMR / double inject)
-  const port = window.__DESIGN_IDE_PORT__ ?? DEFAULT_DAEMON_PORT;
+  const port = window.__DESIGN_IDE_PORT__ ?? (Number(scriptPort)||DEFAULT_DAEMON_PORT);
 
   let designSystem: DesignSystemConfig;
   try {

@@ -85,8 +85,8 @@ export class Recorder {
         if (!page || !Number.isFinite(at) || at > now + 1000 || at < now - 86400000 ||
             ![page.width, page.height].every(v => Number.isInteger(v) && v > 0 && v <= 16384) ||
             ![page.x, page.y].every(Number.isFinite) || typeof page.path !== 'string' ||
-            (page.scripts !== undefined && (!Array.isArray(page.scripts) || page.scripts.length > 32 ||
-                !page.scripts.every(file => typeof file === 'string' && /\.[jt]sx?$/.test(file)))) ||
+            [page.scripts, page.components].some(list => list !== undefined && (!Array.isArray(list) || list.length > 32 ||
+                !list.every(file => typeof file === 'string' && /\.[jt]sx?$/.test(file)))) ||
             typeof page.html !== 'string' || !Array.isArray(page.sheets) ||
             !page.sheets.every(s => s && [s.file, s.css, s.media].every(v => typeof v === 'string')))
             return;

@@ -92,7 +92,7 @@ export function playRecording(recording:Recording){
   let index=0,state=start();
   // Only run a recorded entry revision once its actual saved bytes have
   // arrived. Never execute speculative, canceled or syntactically partial JS.
-  const saved=new Map<number,{file:string;text:string;program?:string}>();
+  const saved=new Map<number,Extract<ReplayEvent,{type:'agent-edit'}>>();
   let next:Extract<ReplayEvent,{type:'agent-edit'}>|undefined;
   if(recording.program)for(let i=recording.events.length-1;i>=0;i--){
     const e=recording.events[i];
@@ -109,7 +109,8 @@ export function playRecording(recording:Recording){
         if(state.file.endsWith('.html') && /(?:<\/[-\w]+>|<(?:img|input|hr|br)\b[^>]*>)\s*$/i.test(state.text.slice(0,state.cursor)))
           state.preview=state.text;
         const final=saved.get(index);
-        if(final?.file===state.file && state.text.trimEnd()===final.text.trimEnd())state.scriptPreview=final.program!;
+        if(final?.file===state.file && (state.text.trimEnd()===final.text.trimEnd() || state.text===final.equivalentDraft))
+          state.scriptPreview=final.program!;
       }
       index++;
     }

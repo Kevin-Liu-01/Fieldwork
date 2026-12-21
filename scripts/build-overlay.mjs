@@ -23,3 +23,10 @@ await build({
 });
 
 await chmod(join(root, 'dist/cli.js'), 0o755);
+
+// Loaded once per React replay, not compiled into every file revision.
+await build({
+  entryPoints:[join(root,'src/overlay/replayReact.ts')],
+  outfile:join(root,'dist/replay-react.js'),bundle:true,minify:true,format:'iife',
+  platform:'browser',target:'es2020',define:{'process.env.NODE_ENV':'"production"'}
+});

@@ -53,9 +53,45 @@ it('uses the archived module graph and only runs complete, saved program revisio
   expect(play(20).scriptPreview).toContain('count = 2');
   expect(play(28).program).toContain('count = 2');
   expect(play(0).program).toContain('count = 1');
-  for(const path of ['react','./missing','node:fs']){
+  for(const path of ['react-not-enabled','./missing','node:fs']){
     expect(await compileReplay(['main.ts'],new Map([['main.ts',"import '"+path+"'"]]))).toBe('');
   }
+});
+
+it('accepts formatting-only retries but preserves whitespace inside template literals',async()=>{
+  const file='main.ts',before='document.title="before";';
+  for(const text of ['document.title="next";','document.title=`next\nline`;']){
+    const indented=text.split('\n').map(s=>'  '+s).join('\n');
+    const data=await prepareReplay({format:1,duration:100,incomplete:false,scripts:{[file]:before},
+      events:[
+        {type:'page',page,at:0},
+        {type:'agent-writing',at:10,draft:{before,file,text,cursor:text.length,files:[file]}},
+        {type:'agent-writing',at:30},
+        {type:'agent-edit',at:80,file,text:indented,line:1,files:[file],code:indented,ranges:[]}
+      ]});
+    const play=playRecording(data);
+    expect(!!play(10).scriptPreview).toBe(!text.includes('\n'));
+    expect(play(30).scriptPreview).toBe('');
+  }
+});
+
+it('compiles React entries and marked client components without resolving project packages',async()=>{
+  const files=new Map([
+    ['src/main.tsx',`import { createRoot } from 'react-dom/client';
+import Button from './Button';
+createRoot(document.getElementById('root')!).render(<Button/>);`],
+    ['src/Button/index.tsx',`'use client';
+import {useState} from 'react';
+export default function Button(){const [n,set]=useState(1);return <button onClick={()=>set(n+1)}>{n}</button>}`]
+  ]);
+  const app=await compileReplay(['src/main.tsx'],files);
+  expect(app).toContain('react/jsx-runtime');
+  expect(app).toContain('react-dom/client');
+  const client=await compileReplay(['src/Button/index.tsx'],files,true);
+  expect(client).toContain('window.__fieldworkReact.mount');
+  expect(client).not.toContain('getElementById');
+  files.set('src/Button/index.tsx',"import 'server-only'; export default ()=>null");
+  expect(await compileReplay(['src/main.tsx'],files)).toBe('');
 });
 
 it('restores the correct local frame when seeking across duplicate captures',()=>{

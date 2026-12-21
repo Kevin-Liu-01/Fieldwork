@@ -325,9 +325,10 @@ export interface ReplayPage {
   path:string;
   html:string;
   scripts?:string[];
+  components?:string[];
   sheets:{file:string;css:string;media:string}[];
 }
-export type ReplayEvent={at:number;program?:string} & (
+export type ReplayEvent={at:number;program?:string;equivalentDraft?:string} & (
   | InkEvent
   | {type:'page';page:ReplayPage}
   | {type:'source-save';file:string;text:string;line:number}
@@ -339,6 +340,7 @@ export type ReplayEvent={at:number;program?:string} & (
 );
 export interface Recording {
   format:1;
+  runtime?:string;
   program?:string;
   scripts?:Record<string,string>;
   playbackDuration?:number;

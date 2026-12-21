@@ -38,6 +38,13 @@ export function sandboxDocument(page) {
       window.addEventListener('message',e=>{
         if(e.source!==parent || !e.ports.length)return;
         e.ports[0].onmessage=({data})=>{
+          if(data.runtime){
+            const script=document.createElement('script');
+            script.nonce=nonce;
+            script.textContent=data.runtime;
+            document.head.append(script);script.remove();
+            return;
+          }
           if(styles!==data.styles){
             styles=data.styles;
             document.head.querySelectorAll('style[data-sheet]').forEach(el=>el.remove());
@@ -50,6 +57,8 @@ export function sandboxDocument(page) {
           base.href=data.base;
           const next=data.program;
           if(data.reset || previous!==data.html || source!==next){
+            const runtime=window.__fieldworkReact;
+            runtime?.dispose();
             controller?.abort();
             controller=new AbortController();
             source=next;previous=data.html;
@@ -79,9 +88,11 @@ export function sandboxDocument(page) {
                 }
               }
               el.textContent='(()=>{'+store.toString()+';'+Route.toString()+';const localStorage=store(),sessionStorage=store(),location=new Route(document.baseURI);\\n'+next+'\\n})();';
-              document.body.append(el);el.remove();
+              if(runtime)runtime.run(()=>document.body.append(el));
+              else document.body.append(el);
+              el.remove();
               window.removeEventListener('error',onError);
-              if(failed){controller.abort();restore();}
+              if(failed){runtime?.dispose();controller.abort();restore();}
             }
             scrollTo(data.x,data.y);
           }
