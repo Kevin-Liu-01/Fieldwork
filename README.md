@@ -1,250 +1,137 @@
 # ![Design IDE](docs/design-ide.svg)
 
-Draw on your running website, select a real element, or describe a change in the dock. Design IDE connects the page to your coding agent so you can watch edits land, compare versions, and keep the source in your project.
+Edit a running website by clicking the thing you want to change. **Styles and Code edit the same CSS draft.** Drag a slider, see the declaration change, refine it in the editor, and save from either panel.
 
-## What ships
+[Open the playground](https://ide.kevinliu.studio/) · [Run locally](#run-locally) · [Add to a Vite project](#add-to-a-vite-project) · [Troubleshooting](#troubleshooting)
 
-- **Drafting canvas:** Select (V) targets components, including form fields. Browse (H) lets you use the website while the tools stay visible. Draw (D) annotates the active page. Right-click for more actions. Shift-right-click keeps the browser menu.
-- **Rulers:** click a tick or drag horizontally on the top scale for width or vertically on the left scale for height. Arrow keys step by 1 px, Shift by 10. Keep editing at any size. Reset the canvas with the dimensions button, or select Desktop.
-- **Versions:** use the version button beside the project to save a snapshot or browse with the arrow keys. Selecting a version does not restore files.
-- **Conversation:** open Chat beside the prompt for the transcript, drawings, file changes, and references.
-- **Vision Constructor:** a persistent objective, audience, product tension, forbidden-cliché list, fixture set, and acceptance criteria that can be locked before implementation.
-- **DOM inspector:** select the exact rendered element, generate a stable selector, audit its computed styles, and route relevant component sources.
-- **Page audit:** design-token, color, spacing, typography, radius, shadow, and motion findings with health and coverage metrics.
-- **Configured coding agent:** Codex by default, with Claude Code as an alternative; visual context is opt-in per message.
-- **Persistent thread:** conversation history and message-level artifact receipts survive reloads under `.design-ide/session.json`.
-- **Annotations:** draw directly over the application, attach a precise instruction, save it, or send it to the agent.
-- **Iteration history:** capture screenshot, source, audit, DOM, drawing, brief, and thread receipts; compare, revise, approve/reject, promote, delete, or restore.
-- **Design Board:** first-class evaluation fixtures plus a routed component-library shelf.
-- **Live tokens:** preview project tokens as CSS variables and persist changes to `design-ide.config.json`.
-- **Command surface:** Command/Ctrl+K routes every major action.
-- **Reversible workspace:** Command/Ctrl+Z and redo shortcuts restore IDE changes, while Draw mode keeps independent stroke history and focused text fields retain native editing undo.
+[![Design IDE with the Explore trail button selected and its CSS visible alongside the Altura trail guide](docs/playground.jpg)](https://ide.kevinliu.studio/)
 
-The IDE bundles [Katagami Round](https://katagami.kevinliu.studio/download) locally. The website keeps its own fonts.
+## Try it in a minute
 
-## Quick start
+1. Open [Altura](https://ide.kevinliu.studio/). On a phone, tap **Explore trail** to select it. On desktop it starts selected.
+2. In **Styles**, expand the stylesheet name and drag **Radius**. The preview and CSS change together.
+3. Switch to **Code** and edit `border-radius`. Go back to **Styles** to see the new value. Use **Original** to compare and **Save** to keep the change.
+4. Choose **Browse** to follow links and use the trail search. **Select** returns to editing.
 
-```bash
-npm install @kevinliu/design-ide
+The playground also runs at [ide.kevinliu.app](https://ide.kevinliu.app/) and [ide.kevinliu.design](https://ide.kevinliu.design/). Each origin stores its own CSS in your browser. The reset arrow clears that copy. Screenshots last for the session; sketches download as PNGs. No account, project access or AI connection is needed. Trail data is illustrative.
+
+## Run locally
+
+This is the **Design IDE** branch of [Fieldwork](https://github.com/Kevin-Liu-01/fieldwork). The default branch may have a different interface and package name. Use Node.js 22.12+ or 24 and npm.
+
+```sh
+git clone --branch codex/design-ide-responsive-canvas https://github.com/Kevin-Liu-01/fieldwork.git design-ide
+cd design-ide
+npm ci
+npm run build
+npm ci --prefix examples/vite-app
+npm run example
 ```
 
-Add the Vite plugin:
+Open the URL Vite prints, normally [127.0.0.1:5173](http://127.0.0.1:5173/). The plugin starts a local daemon on port 9876. The example uses the files under [examples/vite-app](examples/vite-app), so **Save writes to disk**. Use a clean checkout or take a snapshot before experimenting.
+
+## Add to a Vite project
+
+After building this checkout, install it from the app you want to edit:
+
+```sh
+npm install -D /absolute/path/to/design-ide
+```
+
+Add the plugin alongside your existing plugins. Replace the example paths with files relative to your Vite root.
 
 ```ts
-// vite.config.ts
 import { defineConfig } from 'vite';
 import { designIDE } from '@kevinliu/design-ide/vite';
 
 export default defineConfig({
   plugins: [
     designIDE({
-      agentProvider: 'codex'
-    })
-  ]
+      agentProvider: 'none',
+      liveStylesheets: ['src/app.css'],
+      liveSources: ['index.html', 'src/main.ts'],
+    }),
+  ],
 });
 ```
 
-Start the app normally. Design IDE appears only during `vite serve`; production builds are untouched.
+Start your usual Vite development server. The overlay runs during development only. The [example config](examples/vite-app/vite.config.js) shows the Codex setup and `liveSources: 'auto'`, which follows client imports from the project's HTML entry.
 
-For a non-Vite application, run the daemon and add its development-only script:
+**Trust boundary:** Only enable editing for a trusted local app. Scripts on its allowed origin can read and write approved frontend files (64 KB per file). List only browser-safe sources. The file list limits the editor and fast writers, not the actions a local coding agent can take.
 
-```bash
-npx design-ide --root . --agent codex --origin http://127.0.0.1:3000
-```
+## Edit a page
 
-```html
-<script src="http://127.0.0.1:9876/overlay.js" defer></script>
-```
+| View | What follows the selection |
+| --- | --- |
+| Styles | Color, contrast, typography, spacing, radius, element checks, matching rules, inherited properties and computed values. |
+| Code | Relevant CSS rules, markup or script blocks. Switch to **Full file** to change shared source. |
+| Ideas | Reference suggestions based on the kind of element. Pin references for a local agent request. |
+| Tokens | CSS variable references and matching project values. **All tokens** opens the full project palette. |
 
-`--origin` is the exact browser origin allowed to connect to this project daemon. It prevents another localhost application from issuing agent, capture, restore, or promotion commands.
+**Pick element** temporarily clears the panel out of the way. Click to select, double-click to open Styles, or right-click for contextual actions. Shift-right-click keeps the browser menu. Clear the selection to see page colors and typography. Project settings contains the page audit and design brief.
 
-## Coding agents
+### What Save means
 
-Codex is the default:
+- **Styles** changes the CSS file shown above the controls. Expand its name to watch the rule. **Code** opens the formatted selection without rewriting the file. Use **Format** to format the visible code explicitly.
+- A shared rule can match many elements. Visual edits create a targeted override in the active rule's context. Use **Full file** to edit the shared class directly. Markup and script edits affect the actual block and may affect multiple instances.
+- **Original** and **Reset** in Styles apply to the selected rule. **Save** writes the entire active file, including pending changes to other elements. Undo in a text field belongs to that field; workspace undo does not roll back disk writes.
+- CSS previews as you type. HTML and scripts update after saving through Vite. Optional script/markup auto-save waits 400 ms. Apps without a hot boundary may reload.
+- With no writable stylesheet, local CSS is preview-only. If another editor changes a file before you save, copy your draft and review the on-disk version before retrying.
 
-```bash
-npx design-ide --agent codex
-npx design-ide --agent codex --model gpt-5.3-codex
-```
+### Canvas and shortcuts
 
-Claude Code is supported through the same adapter contract:
+| Shortcut | Action |
+| --- | --- |
+| V / H / D | Select, browse, draw |
+| P / Esc | Preview, return or dismiss |
+| ⌘/Ctrl S | Save the stylesheet in Styles or the file in Code |
+| ⌘/Ctrl Z · ⌘/Ctrl Shift Z · Ctrl Y | Undo or redo in the active editor, drawing or workspace |
+| ⌘/Ctrl K | Commands |
+| ⌘/Ctrl Enter | Implement an annotated request locally |
 
-```bash
-npx design-ide --agent claude
-```
+Drag the top and left rulers to set a viewport or use the device presets. Pinch, Ctrl-scroll or use the zoom controls to change magnification without changing the layout width. Scroll between drawing strokes and keep the marks you want to submit in view.
 
-Disable agent execution while retaining audit, board, token, annotation, and version surfaces:
+## Work with a local agent
 
-```bash
-npx design-ide --agent none
-```
+Choose `agentProvider: 'codex'` or `'claude'` and install and authenticate the corresponding CLI. Use `'none'` for the visual and source editors alone. In the Altura example, set `DESIGN_IDE_MODEL` before starting Vite to override its model. Codex defaults to low reasoning effort for interactive changes; `codexReasoningEffort: 'inherit'` uses the CLI default.
 
-The daemon checks whether the selected CLI is available and reports readiness in the studio. It does not copy credentials into the project. Codex runs at low reasoning effort for interactive edits, including resumed turns. Set `designIDE({ codexReasoningEffort: 'inherit' })` to use your CLI default, or choose `medium` or `high`. The Altura example uses `gpt-6-luna`; set `DESIGN_IDE_MODEL` when launching the example to override it. Other projects keep their configured model.
+Select an element or draw an arrow toward it, then ask for a concrete change. For example:
 
-For a persistent Codex connection with streamed replies and file activity, use a Codex CLI with app-server support and set `liveStylesheets: []` in the Vite plugin. Omit both `liveStylesheets` and `liveSources` to keep the CLI execution path.
+> Add a clear button inside the trail search. Hide it when the field is empty. Keep the mobile layout intact.
 
-To also allow quick CSS edits, list project-relative stylesheets explicitly, e.g. `designIDE({ agentProvider: 'codex', liveStylesheets: ['guide.css'] })`. For a single ID target with one matching source rule, Codex can return up to six style values in order. Try “Give this button a deep navy background, white text, 14px corners and a soft shadow.” The submitting page renders each complete, validated value while Codex works. Design IDE checks the original file, saves the complete patch atomically, drops the live preview and checks the visible result. An available root font is also supported. Other edits use source streaming if enabled, or the full agent. These file lists limit the quick writers, not the full agent’s usual workspace access.
+The local dock accepts a typed or dictated prompt. Review the included page context, selection and pins before sending. Browser dictation may use an external speech service. **Explore**, when available, is a separate read-only Codex thread. The drawing save button stores an annotation without sending an implementation request.
 
-### Design workflow
+**Writing** shows an incoming draft when the adapter provides one. Complete edits update the page through the project's preview or reload path. Tools that report only a patch or a finished write show that revision instead. Click or scroll the editor to pause following; use **Resume** or **Jump to edit** to return. A manual draft takes priority. Stopping an agent does not undo completed writes.
 
-- **Preview:** hover for the original, move away to return, or click to keep previewing. **P** previews edits. Switch between Original and Edits when drafts exist. Press **Esc** to return. Neither action undoes a source edit.
-- Settings opens page colors, typography, tokens and the brief. In the dock, the agent menu selects Edit or Explore when available. Codex and Claude Code logos come from [Lobe Icons](https://github.com/lobehub/lobe-icons), bundled locally.
+### Versions, design tokens and project state
 
-- **Chat** defaults to Edit. Explore opens a separate read-only Codex thread for questions and research. Web references appear as links with a Pin action; no external page is embedded. Pin up to four for your next edit, or remove them in the composer. Pins stay attached until removed or reloaded.
-- **Inspect** targets a real element. Draw an arrow for a more direct request; the marked element stays selected for follow-ups. The mic in chat and drawing uses browser speech recognition if supported. Your browser may use a speech service. Review or type over the transcript before sending.
-- **Ideas** searches the project's reference catalog. Pin a reference to chat or star it for the brief. **History** compares and restores saved versions. Use the command menu for the design brief, page styles, audits and tokens.
+Open **Versions** beside the project name to capture a screenshot and workspace snapshot. **Version history** compares captures, filters by element and exposes approval, revision and restore actions. Restore asks for confirmation and takes a rescue snapshot. Files created after the original capture are left intact. Keep using Git for source history.
 
-## Configuration
+| Local path | Purpose |
+| --- | --- |
+| [design-ide.config.json](examples/vite-app/design-ide.config.json) | Project tokens, presets and audit rules. Token edits persist separately from stylesheet saves. |
+| `.design-ide/session.json` and `brief.json` | Conversation and design brief |
+| `.design-ide/versions.json`, `versions/`, `drawings/`, `workspaces/` | Receipts, screenshots, annotations and captured source |
+| `DESIGN.md` | Promoting an approved version updates its managed design section. |
 
-`design-ide.config.json` is the durable design-system surface:
+Keep `.design-ide/` out of source control. It can contain private screenshots, source and prompts.
 
-```json
-{
-  "name": "My product",
-  "version": "1.0.0",
-  "tokens": {
-    "color.accent": {
-      "name": "color.accent",
-      "value": "#ef4f32",
-      "category": "color",
-      "tier": "semantic"
-    },
-    "space.8": {
-      "name": "space.8",
-      "value": "8px",
-      "category": "space",
-      "tier": "primitive"
-    }
-  },
-  "presets": {},
-  "enforceRules": {
-    "banHardcodedColors": true,
-    "banArbitrarySpacing": true,
-    "banRandomZIndex": true,
-    "requireTokenDocumentation": false
-  }
-}
-```
+## Troubleshooting
 
-The Tokens surface writes here immediately. The **Promote** action writes the approved brief, acceptance criteria, evidence pointer, and current tokens into a managed section of the project’s canonical `DESIGN.md` without replacing surrounding documentation.
-
-## Reversible iterations
-
-Capturing an iteration writes:
-
-```text
-.design-ide/
-├── session.json
-├── brief.json
-├── versions.json
-├── versions/
-│   └── v<timestamp>.png
-├── drawings/
-│   └── draw-<timestamp>.png
-└── workspaces/
-    └── v<timestamp>/
-```
-
-Workspace snapshots exclude `.git`, `.design-ide`, `node_modules`, `dist`, `.next`, `coverage`, and `.turbo`. Restore requires explicit confirmation and creates a rescue snapshot before replacing captured files. Files created after the captured iteration are left intact, making restore conservative rather than destructive.
-
-`.design-ide/` should remain gitignored. `design-ide.config.json` may be committed when it is the project’s intended configuration.
-
-## Component and fixture routing
-
-The Design Board has two source classes:
-
-- **Fixtures** are user-selected examples with a stated reason and an observable quality or workflow requirement.
-- **Libraries** are implementation candidates ranked by role and tier.
-
-An X post is not considered integrated simply because its URL appears in the board. Its useful pattern must influence a workflow, evaluation, implementation decision, or approval artifact.
-
-## Package API
-
-```ts
-import {
-  DesignSystemEvaluator,
-  DESIGN_FIXTURES,
-  CodexAdapter,
-  ClaudeCodeAdapter,
-  startDaemon,
-  parseDesignSystemMarkdown
-} from '@kevinliu/design-ide';
-```
-
-Vite plugin options:
-
-```ts
-designIDE({
-  enabled: true,
-  port: 9876,
-  agentProvider: 'codex',
-  codexBinary: 'codex',
-  codexModel: undefined,
-  claudeBinary: 'claude',
-  designSystem: undefined,
-  skipPermissions: false
-});
-```
-
-`skipPermissions` expands the selected agent’s authority and should only be used inside an externally isolated environment.
+- **No overlay:** Check the Vite terminal for the daemon URL. If port 9876 belongs to another project, set a different plugin `port` and restart. A production build of your host app intentionally omits the IDE.
+- **Save disabled:** Select an element, check the stylesheet name, and verify the file is listed in your configuration. Resolve any syntax errors or unsaved non-CSS draft first. The preview can keep the last valid CSS while you type.
+- **No matching source:** Open the project file picker. Generated DOM, runtime styles, cross-origin stylesheets and source maps may not resolve to the original component. Use Computed to inspect what the browser actually rendered.
+- **Not using Vite:** Run `npx design-ide --root . --agent codex --origin http://127.0.0.1:3000` and include `<script src="http://127.0.0.1:9876/overlay.js" defer></script>` only in development. Substitute your exact app origin. The standalone CLI does not opt files into the source editor.
 
 ## Development
 
-```bash
-npm install
-npm run check
-npm run example
-```
+| Command | Purpose |
+| --- | --- |
+| `npm run check` | Type-check, run unit/integration tests and rebuild the tracked distribution |
+| `npm run test:sync` | Run Chrome against a temporary Vite fixture. Checks both editing directions, sibling isolation, save, reload and conflicts. Run after building; uses ports 15893 and 19076. |
+| `npm run build:demo` | Build the browser-only playground in `demo-dist/`. Serve this directory over HTTP. |
+| `npm run build:overlay` | Rebundle the local editor after a full build |
 
-Open [Altura](http://127.0.0.1:5173), the example trail guide. The route statistics are illustrative.
+The [Vite plugin](src/vite-plugin.ts) connects the [overlay](src/overlay/DesignIDEPanel.tsx) to the [local daemon](src/daemon.ts). The [source editor](src/overlay/sourceEditor.ts) owns the shared draft. [Selection edits](src/overlay/cssDraft.ts) operate on parsed rule ranges. The [hosted playground](demo/playground.tsx) replaces disk access with browser storage.
 
-### Streaming real source edits
-
-Use the **Edit** field at the bottom of the page. Try “Add a route search field and filter the results as I type.” Open the conversation for the files changed. **Saved** means the daemon has replaced a file on disk; it is not a browser-only preview or a test result.
-
-Use `designIDE({ liveSources: 'auto' })` on a trusted Vite project with a root `index.html` to include the page, its local scripts, stylesheets and client imports. No component catalog, JSON presets or DOM bindings are needed. For a narrower working set, list the files explicitly instead:
-
-```js
-designIDE({
-  agentProvider: 'codex',
-  liveSources: ['index.html', 'src/App.tsx', 'src/styles.css']
-})
-```
-
-- Use paths relative to the Vite root. The streaming path accepts HTML, CSS, JS, JSX, TS and TSX (up to 16 files and 38,000 characters combined). Use a small working set, not an entire repository. The source is sent to Codex; only include trusted client code without secrets.
-- A tool-free Codex turn generates incremental edits against numbered original lines. The daemon checks syntax, verifies the file hasn't changed, atomically replaces it and confirms the write. **Stop** keeps completed writes. Syntax checks do not guarantee behavior. Generated JavaScript runs in the local site like any code you edit.
-- Vite handles normal hot updates. For script-free HTML with an explicit body the plugin can also update the page in place as new controls, styles and scripts arrive. Existing script changes, unsupported page structures or missing HMR boundaries can require a reload.
-- For out-of-scope edits, the regular coding agent can read the project, create files or finish partially applied work. The full agent is **not** restricted by `liveSources`. Explore remains read-only. First-save and completion times depend on the model and request.
-
-For a multi-file test, find a reference in **Explore**, pin it, switch to **Edit**, and ask for a hero change that includes an interaction. Altura accepts updates to the markup inside `#guide` and the code in `guide.js` without navigating. Keep the mount function scoped to its supplied root and register global listeners with its abort signal. Vite updates `guide.css` separately. If a partial update cannot mount, the demo keeps the last working page until the matching files arrive.
-
-The agent pointer follows the selection or the updated part of the page. A host app can retarget it after rendering by dispatching `window.dispatchEvent(new CustomEvent('design-ide:render', { detail: element }))` with the updated DOM element. Other apps still need their own hot-update support. Changes to the bootstrap, build configuration, or dependencies may require a reload.
-
-Press **D**, draw a box around “Explore trail” or point at it with an arrow, and add a note like “Make this a white button with dark green text.” Press **⌘/Ctrl+Enter** or **Implement** to request a source edit. The daemon saves the sketch and attaches it to full Codex requests alongside the viewport, marked targets and brief. Quick CSS edits skip image processing by the model. The disk icon saves without running an agent. The tray shows live activity and the result; open Chat for the full sketch and response.
-
-For one target, try “Change this button background to #87eac1” or “Set the font size to 24px”. A **Preview** label indicates a temporary browser style, not a saved change. This also works in chat with visual context for selected elements or a main font already available on the page. Matching CSS rules help the agent locate the source. The preview clears on completion, error, disconnection or stop; stopping does not undo file edits already made by the agent. Ambiguous or multi-target changes go directly to the agent.
-
-Demo photos from Unsplash: [Giuseppe Mondì](https://unsplash.com/photos/hBqNu0-gMbg), [kai muro](https://unsplash.com/photos/rE0PPBEr1n8), [Massimiliano Morosinotto](https://unsplash.com/photos/61oIlQD56DU), and [Guillaume Briard](https://unsplash.com/photos/Lo98seJM71o).
-
-## Architecture
-
-```text
-running app
-  └─ injected React studio
-       ├─ DOM picker + design evaluator
-       ├─ annotations + screenshot capture
-       ├─ Design Board + token controls
-       └─ typed WebSocket protocol
-            └─ local Hono daemon
-                 ├─ configured coding-agent adapter
-                 ├─ session + design config
-                 └─ screenshots + conservative source snapshots
-```
-
-See [ARCHITECTURE.md](./ARCHITECTURE.md) and [DESIGN.md](./DESIGN.md).
-
-The audited requirement matrix is in [WHITEBOARD-COVERAGE.md](./WHITEBOARD-COVERAGE.md).
-
-## Current boundary
-
-Design IDE currently injects through Vite or a manual development script. Arbitrary remote-page/browser-extension attachment, user-uploaded board media, perceptual diff overlays, source-map-to-component navigation, backend adapters beyond local Codex/Claude, and shared/team history remain explicit follow-on work.
+The sample uses Instrument Serif and illustrative trail data. The overlay uses Katagami Round and locally bundled agent marks from [Lobe Icons](scripts/lobe-icons.LICENSE).
