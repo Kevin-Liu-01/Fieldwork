@@ -9,6 +9,7 @@ interface VersionRailProps {
   onCapture:()=>void;
   onHistory:()=>void;
   disabled:boolean;
+  demo?:boolean;
   onSelect: (version: VersionRecord) => void;
   onOpenEvidence: (version: VersionRecord) => void;
   onCompare: (version: VersionRecord) => void;
@@ -19,7 +20,7 @@ export function VersionRail({
   versions,
   selectedId,
   daemonBase,
-  onSelect,onCapture,onHistory,disabled,
+  onSelect,onCapture,onHistory,disabled,demo,
   onOpenEvidence,
   onCompare,
   onRevise
@@ -33,6 +34,11 @@ export function VersionRail({
   const index=selected<0 ? versions.length-1 : selected;
   const preview=versions.find(v=>v.id===previewId) ?? versions[index];
   const close=()=>{setOpen(false);setPreviewId(undefined);};
+  const select=(version:VersionRecord)=>{
+    if(demo)close();
+    else setPreviewId(version.id);
+    onSelect(version);
+  };
   useEffect(()=>{
     if (!open) return;
     const outside=(e:Event)=>{
@@ -68,14 +74,21 @@ export function VersionRail({
       </div>
       {preview ? <>
         <div className="dide-version-preview-media">
-          <img key={preview.id} src={daemonBase+preview.screenshotPath} alt={'Screenshot of '+preview.name}/>
-          <span>{preview.status ?? 'draft'}</span>
+          {demo?<button className="dide-open-snapshot" disabled={disabled} onClick={()=>select(preview)}
+            aria-label={'Edit '+preview.name+' on canvas'}>
+            <img key={preview.id} src={preview.screenshotPath} alt=""/>
+            <span>Edit on canvas <ArrowUpRight size={14}/></span>
+          </button>:<>
+            <img key={preview.id} src={daemonBase+preview.screenshotPath} alt={'Screenshot of '+preview.name}/>
+            <span>{preview.status ?? 'draft'}</span>
+          </>}
         </div>
         <div className="dide-version-ticks" role="group" aria-label="Browse snapshots">
           {versions.map((v,i)=><button key={v.id} className="dide-version-tick" ref={el=>{buttons.current[i]=el;}}
             aria-label={'V'+(i+1)+' · '+v.name} title={v.name} aria-current={i===index?'step':undefined}
             data-active={preview===v} onFocus={()=>setPreviewId(v.id)}
-            onPointerEnter={()=>setPreviewId(v.id)} onClick={()=>{setPreviewId(v.id);onSelect(v);}}
+            disabled={demo && disabled}
+            onPointerEnter={()=>setPreviewId(v.id)} onClick={()=>select(v)}
             onKeyDown={e=>{
               const dest=({ArrowLeft:i-1,ArrowRight:i+1,Home:0,End:versions.length-1} as Record<string,number>)[e.key];
               if (typeof dest!=='number') return;
@@ -85,11 +98,11 @@ export function VersionRail({
         </div>
         <div className="dide-version-info">
           <strong>{preview.name}</strong>
-          <time>{new Date(preview.timestamp).toLocaleString()} · {preview.workspaceCaptured?'Source saved':'Screenshot only'}</time>
+          <time>{new Date(preview.timestamp).toLocaleString()} · {demo?'Editable':preview.workspaceCaptured?'Source saved':'Screenshot only'}</time>
           {preview.note && <p>{preview.note}</p>}
         </div>
         <div className="dide-version-preview-actions">
-          <button onClick={()=>{close();onOpenEvidence(preview);}}><PanelsTopLeft size={13}/>Evidence</button>
+          <button onClick={()=>{close();onOpenEvidence(preview);}}><PanelsTopLeft size={13}/>{demo?'View process':'Evidence'}</button>
           <button onClick={()=>{close();onCompare(preview);}}><GitCompareArrows size={13}/>Compare</button>
           {onRevise && <button onClick={()=>{close();onRevise(preview);}}><MessageSquareText size={13}/>Revise</button>}
         </div>

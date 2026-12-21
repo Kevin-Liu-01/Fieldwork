@@ -58,6 +58,7 @@ import { inkPoint, pageViewport, scrollCanvas } from './frame/canvasSpace.js';
 import { fitScale, viewportSize, rulerValue, type Axis, type Viewport } from './frame/viewport.js';
 import { CanvasRulers, IdeMark } from './frame/FrameChassis.js';
 import { VersionRail } from './frame/VersionRail.js';
+import { DemoSteps, DemoVersion, type DemoHistory } from './frame/DemoHistory.js';
 import { capturePage, compositeWithAnnotations } from './screenshot.js';
 import { anchorStroke, locate, paint, projectStroke, type Stroke as DrawStroke } from './marks.js';
 import { STUDIO_CSS } from './studio-theme.css.js';
@@ -66,6 +67,7 @@ interface DesignIDEPanelProps {
   designSystem: DesignSystemConfig;
   client: Pick<OverlayClient,'state'|'connect'|'onStateChange'|'onMessage'|'send'>;
   sandbox?:ProjectRequest;
+  demo?:DemoHistory;
   resetDemo?:()=>void;
   port: number;
 }
@@ -184,9 +186,12 @@ function cloneWorkspace(snapshot: WorkspaceSnapshot): WorkspaceSnapshot {
   return JSON.parse(JSON.stringify(snapshot)) as WorkspaceSnapshot;
 }
 
-export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port,sandbox,resetDemo }: DesignIDEPanelProps) {
+export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port,sandbox,demo,resetDemo }: DesignIDEPanelProps) {
   const daemonBase = sandbox ? '' : `http://127.0.0.1:${port}`;
-  const [recovery]=useState(()=>recoverEditor(daemonBase));
+  const editorBase=demo?'demo:'+demo.active:daemonBase;
+  const [recovery]=useState(()=>recoverEditor(editorBase));
+  const [initialURL]=useState(()=>location.href);
+  const [showRevision,setShowRevision]=useState(()=>!!demo && new URL(initialURL).searchParams.has('version'));
   const [isOpen, setIsOpen] = useState(() => localStorage.getItem('design-ide:open') !== 'false');
   const [sidebarOpen, setSidebarOpen] = useState(() => sandbox ? innerWidth>=980 : localStorage.getItem('design-ide:sidebar-open') === 'true');
   const [chatTrayExpanded, setChatTrayExpanded] = useState(false);
@@ -200,7 +205,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
   const [agentAvailable, setAgentAvailable] = useState(false);
   const [agentProvider, setAgentProvider] = useState<AgentProvider>('none');
   const [projectName, setProjectName] = useState('project');
-  const [viewport, setViewport] = useState<Viewport>('desktop');
+  const [viewport, setViewport] = useState<Viewport>(showRevision && innerWidth>680?'mobile':'desktop');
   const [panelWidth, setPanelWidth] = useState(() => Math.min(620, Math.max(300, Number(localStorage.getItem('design-ide:width') ?? 344))));
   const [commandOpen, setCommandOpen] = useState(false);
   const [commandQuery, setCommandQuery] = useState('');
@@ -208,7 +213,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
 
   const [picking, setPicking] = useState(false);
   const [elementOnly,setElementOnly]=useState(true);
-  const [selectedSelector, setSelectedSelector] = useState<string | null>(sandbox && innerWidth>=980?'#view':null);
+  const [selectedSelector, setSelectedSelector] = useState<string | null>(showRevision?'#trail-picker':sandbox && innerWidth>=980?'#view':null);
   const [original, setOriginal] = useState(false);
   const [peek, setPeek] = useState(false);
   const suppressPeek = useRef(false);
@@ -327,7 +332,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
     if(historyTarget)dialog.querySelector('[data-current=true]')?.scrollIntoView({block:'nearest'});
   },[historyTarget]);
   const [versions, setVersions] = useState<VersionRecord[]>([]);
-  const [selectedVersionId, setSelectedVersionId] = useState<string | null>(null);
+  const [selectedVersionId, setSelectedVersionId] = useState<string | null>(demo?.active??null);
   const [compare, setCompare] = useState<string[]>([]);
   const [captureName, setCaptureName] = useState('');
   const [captureNote, setCaptureNote] = useState('');
@@ -377,7 +382,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
   const evaluator = useMemo(() => new DesignSystemEvaluator(designSystem), [designSystem]);
   const [checkRevision,recheck]=useState(0);
   const codeOpen=sidebarOpen && tab==='code';
-  const source=useSourceEditor(daemonBase,page,codeOpen,
+  const source=useSourceEditor(editorBase,page,codeOpen,
     peek || (presenting?showSaved:original && tab==='code') || (!isOpen && !picking && !drawing),selectedElement,streaming,recovery,
     !!(sidebarOpen && tab==='overview' && selectedElement),selectedSelector??'',original && !presenting,sandbox);
   const synced=source.selection;
@@ -720,7 +725,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
           break;
         case 'version-saved':
           setVersions((current) => [...current, message.version]);
-          setSelectedVersionId(message.version.id);
+          if(!demo)setSelectedVersionId(message.version.id);
           setCapturing(false);
           setNotice('Version saved');
           setCaptureName('');
@@ -812,7 +817,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
     });
     client.connect();
     return () => { offMessage(); offState(); };
-  }, [client,beginRun,endRun]);
+  }, [client,beginRun,endRun,demo]);
 
   // Wait for the matching host sheet to be replaced before dropping live values.
   // Always remove them before checking the rendered result, even without HMR.
@@ -1017,6 +1022,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
     if (!ready || capturing || connection !== 'open') return;
     setCapturing(true);
     try {
+      demo?.capture(agentEditor.current.buffer,viewport,page);
       const screenshot = await capturePage(page);
       client.send({
         type: 'capture-version',
@@ -1032,7 +1038,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
       setNotice('Could not capture the page');
       setMessages((current) => [...current, { id: `capture-error-${Date.now()}`, role: 'system', content: `Capture failed: ${error}`, timestamp: Date.now(), status: 'error' }]);
     }
-  }, [capturing, connection, captureName, captureNote, client, lastDrawingPath, pageAudit, selectedSelector, versions.length,page,ready]);
+  }, [capturing, connection, captureName, captureNote, client, lastDrawingPath, pageAudit, selectedSelector, versions.length,page,ready,demo,viewport]);
 
   const saveBrief = useCallback((status: DesignBrief['status']) => {
     recordWorkspaceChange(status === 'locked' ? 'Lock brief' : 'Save brief');
@@ -1374,6 +1380,42 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
   const compareVersions = compare.map((id) => versions.find((version) => version.id === id)).filter(Boolean) as VersionRecord[];
   const latestVersion = versions[versions.length - 1];
   const selectedVersion = versions.find((version) => version.id === selectedVersionId) ?? latestVersion;
+  const loadVersion=(version:VersionRecord,reset=false)=>{
+    if(!demo || capturing)return;
+    setHistoryTarget(undefined);
+    if(reset)resetDemo?.();
+    const next=demo.load(version.id,reset?undefined:source.buffer);
+    source.loadCSS(next);
+    setSelectedVersionId(version.id);
+    setSelectedSelector(version.evidence?.selectedElement??'#trail-picker');
+    setShowRevision(true);
+    setPageAudit(null);
+    setContextAction(false);
+    setOriginal(false);
+    setBrowsing(false);
+    setZoom(null);
+    enterScroll.current=undefined;
+    setViewport(demo.viewport(version.id)??(innerWidth>680?'mobile':'desktop'));
+    if(compact)setSidebarOpen(false);
+    else setSidebarOpen(true);
+    if(tab!=='code')setTab('overview');
+    // A workspace checkpoint can contain CSS, DOM selectors and undoable
+    // controls for another revision. Never replay it onto this one.
+    undoStackRef.current=[];
+    redoStackRef.current=[];
+    setHistoryRevision(v=>v+1);
+    setNotice(next.issue?'Draft restored · check CSS':next.before!==next.text?'Draft restored · '+version.name:'');
+  };
+  React.useLayoutEffect(()=>{
+    if(!showRevision || !ready)return;
+    const target=page.querySelector('.trail-search');
+    if(!target)return;
+    const frame=requestAnimationFrame(()=>{
+      view.scrollTo({top:view.scrollY+target.getBoundingClientRect().top-(responsive?30:90),behavior:'instant'});
+      setShowRevision(false);
+    });
+    return ()=>cancelAnimationFrame(frame);
+  },[showRevision,ready,page,responsive,view,selectedVersionId]);
 
   const pin = (url:string) => {
     if (pins.includes(url)) { setPins(pins.filter(p=>p!==url));return; }
@@ -1541,9 +1583,10 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
     <div ref={deviceCanvas} className="dide-device-canvas" data-ready={ready || unavailable} style={{width:width*scale,height:height*scale}}>
       {showRulers && canvasRulers}
       <div className="dide-screen">
-      <iframe title="Responsive canvas" data-design-ide="responsive" src={window.location.href}
+      <iframe title="Responsive canvas" data-design-ide="responsive" src={demo?initialURL:window.location.href}
         onLoad={event=>{
           const next=event.currentTarget.contentDocument;
+          if(next)demo?.mount(next);
           if(next && enterScroll.current){
             next.defaultView?.scrollTo(enterScroll.current.x,enterScroll.current.y);
             enterScroll.current=undefined;
@@ -1670,15 +1713,16 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
             <VersionRail
               onCapture={captureVersion} onHistory={()=>viewHistory()} disabled={capturing || connection!=='open'}
               versions={versions}
-              selectedId={selectedVersion?.id}
+              selectedId={selectedVersion?.id} demo={!!demo}
               daemonBase={daemonBase}
               onSelect={(version) => {
+                if(demo)return loadVersion(version);
                 if (version.id === selectedVersionId) return;
                 recordWorkspaceChange(`Select ${version.name}`);
                 setSelectedVersionId(version.id);
               }}
               onOpenEvidence={(version) => {
-                if (version.id !== selectedVersionId) {
+                if (!demo && version.id !== selectedVersionId) {
                   recordWorkspaceChange(`Open evidence for ${version.name}`);
                   setSelectedVersionId(version.id);
                 }
@@ -1872,7 +1916,10 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
             </div>
             {sandbox ? <>
               <span className="dide-demo-tip">{selectedElement?'CSS saves in this browser':'Select any element to edit'}</span>
-              <button aria-label="Reset demo" title="Reset demo" onClick={()=>{if(confirm('Reset your playground CSS to the original?'))resetDemo?.();}}><RotateCcw size={16}/></button>
+              <button aria-label="Reset demo" title="Reset this version" onClick={()=>{if(confirm('Reset the CSS for this version only?')) {
+                if(demo && selectedVersion)loadVersion(selectedVersion,true);
+                else resetDemo?.();
+              }}}><RotateCcw size={16}/></button>
               <a className="dide-demo-repo" href="https://github.com/Kevin-Liu-01/fieldwork#run-locally" target="_blank" rel="noreferrer">Run locally <ArrowUpRight size={14}/></a>
             </> : <><form className="dide-quick-command" onSubmit={event=>{
               event.preventDefault();
@@ -1931,13 +1978,13 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
         onClick={e=>{if(e.target===e.currentTarget)setHistoryTarget(undefined);}}>
         <div className="dide-timeline">
           <header><h2>Version history</h2>
-            {selectedElement && <button aria-pressed={filterVersions} onClick={()=>setFilterVersions(!filterVersions)}>This element</button>}
+            {selectedElement && !demo && <button aria-pressed={filterVersions} onClick={()=>setFilterVersions(!filterVersions)}>This element</button>}
             <button aria-label="Close version history" onClick={()=>setHistoryTarget(undefined)}><X size={16}/></button>
           </header>
               <section className="dide-section">
                 <div className="dide-label"><Camera size={15}/>New version</div>
                 <div className="dide-grid-2"><input aria-label="Iteration name" className="dide-input" value={captureName} onChange={(event) => { recordWorkspaceChange('Edit capture details', true); setCaptureName(event.target.value); }} placeholder={`Iteration ${versions.length + 1}`} /><input aria-label="Iteration note" className="dide-input" value={captureNote} onChange={(event) => { recordWorkspaceChange('Edit capture details', true); setCaptureNote(event.target.value); }} placeholder="What changed?" /></div>
-                <button className="dide-btn" onClick={captureVersion} disabled={capturing || connection!=='open'}>{capturing ? <Loader2 className="dide-loading" size={12} /> : <Camera size={12} />}{capturing ? 'Capturing…' : sandbox?'Capture screenshot':'Capture screenshot + source'}</button>
+                <button className="dide-btn" onClick={captureVersion} disabled={capturing || connection!=='open'}>{capturing ? <Loader2 className="dide-loading" size={12} /> : <Camera size={12} />}{capturing ? 'Capturing…' : sandbox?'Save editable copy for this session':'Capture screenshot + source'}</button>
               </section>
               {compareVersions.length === 2 && <section className="dide-section"><div className="dide-section-head"><div className="dide-label"><GitCompareArrows size={15}/>Comparison</div><button className="dide-iconbtn" aria-label="Clear comparison" onClick={() => { recordWorkspaceChange('Clear comparison'); setCompare([]); }}><X size={12} /></button></div><Compare versions={compareVersions} base={daemonBase}/></section>}
               <section className="dide-section">
@@ -1946,20 +1993,23 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
                 {filterVersions && selectedElement && !versions.some(v=>v.evidence?.selectedElement===selectedSelector) && <p className="dide-meta">No snapshots captured with this element selected.</p>}
                 {[...versions].reverse().filter(v=>!(filterVersions && selectedElement) || v.evidence?.selectedElement===selectedSelector).map((version) => (
                   <article key={version.id} className="dide-version" data-current={version.id===historyTarget} data-selected={compare.includes(version.id)}>
-                    <img src={`${daemonBase}${version.screenshotPath}`} alt="" />
+                    {demo ? <DemoVersion version={version} index={versions.indexOf(version)}
+                      active={version.id===selectedVersionId} onLoad={()=>loadVersion(version)}/>
+                      : <img src={`${daemonBase}${version.screenshotPath}`} alt="" />}
                     <div className="dide-version-main">
-                      <div>
+                      {demo?.steps[version.id] && <DemoSteps version={version} steps={demo.steps[version.id]}
+                        expanded={version.id===(historyTarget || selectedVersionId)}/>}
+                      {!demo && <div>
                         <div className="dide-card-row"><span className="dide-version-title">{version.name}</span><span className="dide-badge" data-status={version.status}>{version.status ?? 'draft'}</span></div>
                         <div className="dide-meta">{new Date(version.timestamp).toLocaleString()} {version.audit ? `· ${version.audit.health}/100` : ''}</div>
                         {version.note && <div className="dide-copy">{version.note}</div>}
                         {version.evidence && <div className="dide-receipt"><span><Brief size={12}/>{version.evidence.briefId ? 'brief' : 'no brief'}</span><span><MousePointer2 size={12}/>{version.evidence.selectedElement ? 'DOM' : 'page'}</span><span><Pencil size={12}/>{version.evidence.drawingPath ? 'drawing' : 'visual'}</span><span><MessageSquare size={12}/>{version.evidence.messageCount} msgs</span></div>}
-                      </div>
-                      <div className="dide-version-actions">
+                      </div>}
+                      <div className="dide-version-actions" data-demo={!!demo}>
                         <button className="dide-btn-ghost" aria-pressed={compare.includes(version.id)} onClick={() => toggleCompare(version.id)}><GitCompareArrows size={13}/>Compare</button>
                         {!sandbox && <button className="dide-btn-ghost" onClick={() => reviseVersion(version)}><Pencil size={13}/>Revise</button>}
-                        {sandbox && version.url.startsWith('https://github.com/Kevin-Liu-01/fieldwork/commit/') &&
-                          <a className="dide-demo-repo" target="_blank" rel="noreferrer" href={version.url}>{version.id}<ArrowUpRight size={12}/></a>}
-                        <details className="dide-version-more">
+                        {demo && <button disabled={capturing} className="dide-btn" onClick={()=>loadVersion(version)}>Edit on canvas</button>}
+                        {!demo && <details className="dide-version-more">
                           <summary aria-label={'More actions for '+version.name}><Ellipsis size={17}/></summary>
                           <div>
                         <button className="dide-btn-ghost" onClick={() => changeVersionStatus(version, 'approved')}><Check size={10} />Approve</button>
@@ -1968,7 +2018,10 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
                         {version.workspaceCaptured && <button className="dide-btn-ghost" onClick={() => { if (window.confirm(`Restore captured files from ${version.name}? A rescue snapshot will be created first.`)) client.send({ type: 'restore-version', id: version.id, confirm: true }); }}><RotateCcw size={10} />Restore</button>}
                         <button className="dide-btn-ghost" aria-label={`Delete ${version.name}`} onClick={() => { if (window.confirm(`Delete ${version.name}?`)) client.send({ type: 'delete-version', id: version.id }); }}><Trash2 size={13}/>Delete</button>
                           </div>
-                        </details>
+                        </details>}
+                        {demo && !demo.steps[version.id] && <button aria-label={'Delete '+version.name}
+                          disabled={version.id===selectedVersionId} title={version.id===selectedVersionId?'Switch versions before deleting':'Delete copy'}
+                          onClick={()=>{if(confirm('Delete this session copy?')) client.send({type:'delete-version',id:version.id});}}><Trash2 size={14}/></button>}
                       </div>
                     </div>
                   </article>

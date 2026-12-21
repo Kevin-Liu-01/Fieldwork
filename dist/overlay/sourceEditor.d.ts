@@ -6,6 +6,7 @@ type Buffer = {
     preview: string;
     issue?: string;
 };
+export type EditorBuffer = Buffer;
 export type Payload = {
     action: 'list' | 'read' | 'save' | 'format';
     file?: string;
@@ -63,6 +64,7 @@ export declare function useSourceEditor(base: string, page: Document, enabled: b
     live: boolean | undefined;
     auto: boolean;
     setAuto: import("react").Dispatch<import("react").SetStateAction<boolean>>;
+    loadCSS: (next: EditorBuffer) => void;
     follow: (edit: AgentEdit) => boolean;
     begin: () => void;
     resume: () => void;

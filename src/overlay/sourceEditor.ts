@@ -5,6 +5,7 @@ import {sourceLocation} from './sourceLocation.js';
 import type {AgentEdit,Writing} from '../protocol.js';
 
 type Buffer = {file:string; before:string; text:string; preview:string; issue?:string};
+export type EditorBuffer = Buffer;
 export type Payload = {action:'list'|'read'|'save'|'format'; file?:string; before?:string; text?:string};
 async function projectRequest(base:string, payload:Payload,signal?:AbortSignal) {
   const res=await fetch(base+'/api/inspect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal});
@@ -341,7 +342,20 @@ export function useSourceEditor(base:string,page:Document,enabled:boolean,compar
     return ()=>cancelAnimationFrame(frame);
   },[page,live,buffer?.preview,compareRule]);
   useLayoutEffect(()=>{typing.current=dirty;},[dirty]);
-  return {files,buffer,selection,open,busy,error,dirty,change,save,format,revision,generation,saved,css,live,auto,setAuto,
+  // Swap an entire sandbox draft, not just its text. A new generation also
+  // isolates CodeMirror history and invalidates outstanding reads.
+  const loadCSS=(next:EditorBuffer)=>{
+    serial.current++;
+    setFiles([next.file]);
+    setBuffer(next);
+    setGeneration(v=>v+1);
+    setResult(undefined);
+    setSaved(false);
+    setError('');
+    setBusy(false);
+    setAuto(false);
+  };
+  return {files,buffer,selection,open,busy,error,dirty,change,save,format,revision,generation,saved,css,live,auto,setAuto,loadCSS,
     follow,begin,resume,pause,paused,highlight,latest,running,touched,write,append,clearStream,pending,matches,finding,
     incoming:!paused && !dirty && pending?.file===buffer?.file ? pending : undefined};
 }

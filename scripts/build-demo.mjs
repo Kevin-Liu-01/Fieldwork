@@ -1,5 +1,6 @@
 import {home, manifest, metadata} from './site-meta.mjs';
 import { build } from 'esbuild';
+import { applyPatch, parsePatch } from 'diff';
 import { readFile, writeFile, cp, mkdir, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
@@ -9,7 +10,7 @@ const site='examples/vite-app';
 const out='demo-dist';
 await rm(out,{recursive:true,force:true});
 await mkdir(out);
-for(const file of ['guide.css','main.js','guide.js','lavaredo.jpg','ridgeline.jpg','seceda.jpg','meadows.jpg']){
+for(const file of ['guide.js','lavaredo.jpg','ridgeline.jpg','seceda.jpg','meadows.jpg']){
   await cp(site+'/'+file,out+'/'+file);
 }
 await cp(site+'/public/fonts',out+'/fonts',{recursive:true});
@@ -43,9 +44,24 @@ const html=(await readFile(site+'/index.html','utf8'))
     <div id="intro" data-design-ide="intro" style="position:fixed;z-index:100;inset:0 0 auto;background:#222429;color:white;padding:12px 18px;font:14px/22px system-ui">
       <a href="/about/" style="color:white;font-weight:bold">Fieldwork</a> · Visual editor · Altura playground
       <noscript> — Enable JavaScript to edit this site.</noscript>
-    </div>`)
-  .replace('</body>','  <script type="module" src="/playground.js"></script>\n  </body>');
-await writeFile(out+'/guide.css',await readFile(site+'/guide.css','utf8')+'\n'+await readFile('demo/playground.css','utf8'));
+    </div>`);
+// Build historical sources without a .git checkout or developer session.
+// Altura's markup is shared; the current shell also preloads Instrument Serif.
+const currentCSS=await readFile(site+'/guide.css','utf8');
+const currentJS=await readFile(site+'/guide.js','utf8');
+const hostCSS='\n'+await readFile('demo/playground.css','utf8');
+const sheets={e2f6230:currentCSS+hostCSS};
+for (const [id,name] of [['78816b4','grid'],['258f260','rows']]) {
+  const [css,js]=parsePatch(await readFile('demo/revisions/'+name+'.patch','utf8'));
+  const sheet=applyPatch(currentCSS,css);
+  const guide=applyPatch(currentJS,js);
+  if (!sheet || !guide) throw Error('Refresh the Altura snapshot patch for '+id);
+  sheets[id]=sheet+hostCSS;
+  await writeFile(out+'/guide-'+id+'.js',guide);
+}
+await writeFile(out+'/guide.css',sheets.e2f6230);
+await writeFile(out+'/sheets.json',JSON.stringify(sheets));
+await cp('demo/canvas.js',out+'/main.js');
 await cp('demo/vercel.json',out+'/vercel.json');
 await writeFile(out+'/index.html',html);
 await build({

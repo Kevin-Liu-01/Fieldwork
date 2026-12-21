@@ -46,13 +46,71 @@ try {
     const ticks = page.locator('.dide-version-tick');
     assert.equal(await ticks.count(),3);
     await ticks.first().click();
+    const canvas=width>680?page.frameLocator('iframe[data-design-ide=responsive]'):page;
+    const picker=canvas.locator('#trail-picker');
+    await canvas.getByRole('heading',{name:'Granis'}).waitFor();
+    await picker.waitFor();
+    const columns=()=>picker.evaluate(e=>getComputedStyle(e).gridTemplateColumns.split(' ').length);
+    assert.equal(await columns(),2,'V1 must load the grid at '+width);
+    await versions.click();
+    await page.getByRole('button',{name:'View process'}).click();
+    const process=page.locator('.dide-version[data-current=true] .dide-process');
+    assert.match(await process.innerText(),/Add a compact search bar/);
+    await process.locator('.dide-drawing-link img').evaluate(img=>img.decode());
+    await process.locator('.dide-excerpt summary').click();
+    assert.match(await process.locator('pre').innerText(),/levelFilter/);
+    await page.getByRole('button',{name:'Edit Compact rows on canvas'}).click();
+    assert.equal(await columns(),1);
+    assert.equal(await canvas.locator('#title').textContent(),'Granis');
+    await versions.click();
+    await ticks.last().click();
+    assert.equal(await canvas.locator('#title').textContent(),'Seceda Ridge');
+    await versions.click();
     await page.getByRole('button',{name:'Compare',exact:true}).click();
-    await page.locator('.dide-version').first().getByText('Compare',{exact:true}).click();
+    await page.locator('.dide-version').last().getByText('Compare',{exact:true}).click();
     await page.locator('.dide-compare input').waitFor();
     const images = page.locator('.dide-compare img');
     assert.equal(await images.count(),2);
     await images.evaluateAll(els=>Promise.all(els.map(img=>img.decode())));
   }
+  await page.getByRole('button',{name:'Close version history'}).click();
+  const button=name=>page.getByRole('button',{name,exact:true});
+  const load=async number=>{
+    await button('Versions').click();
+    await page.locator('.dide-version-tick').nth(number-1).click();
+  };
+  const picker=page.frameLocator('iframe[data-design-ide=responsive]').locator('#trail-picker');
+  const gap=async value=>{
+    await picker.waitFor();
+    await picker.evaluate(async (element,expected)=>{
+      for(let i=0;i<100;i++){
+        if(getComputedStyle(element).gap===expected)return;
+        await new Promise(requestAnimationFrame);
+      }
+      throw Error('Expected gap '+expected+' but got '+getComputedStyle(element).gap);
+    },value);
+  };
+  await load(1);
+  await button('Live CSS').click();
+  const field=page.locator('[aria-label="Edit gap"]').first();
+  await field.fill('19px');
+  await field.press('Enter');
+  await gap('19px');
+  await load(2);
+  await gap('8px');
+  await load(1);
+  await gap('19px');
+  await button('Save styles').click();
+  await page.waitForFunction(()=>/gap:\s*19px/.test(localStorage.getItem('ide:playground:css:78816b4')??''));
+  await page.reload();
+  await gap('19px');
+  await button('Versions').click();
+  await button('Save version').click();
+  await page.getByText('Version saved',{exact:true}).waitFor();
+  await load(2);
+  await gap('8px');
+  await load(4);
+  await gap('19px');
   assert.deepEqual(errors,[]);
-  console.log('Passed: metadata, text guides, share images and Altura history on five viewport sizes.');
+  console.log('Passed: metadata, Altura history at five widths, original annotations, isolated drafts, reload and editable captures.');
 } finally { await browser.close(); }

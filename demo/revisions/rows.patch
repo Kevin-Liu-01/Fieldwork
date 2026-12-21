@@ -1,0 +1,51 @@
+diff --git examples/vite-app/guide.css examples/vite-app/guide.css
+index 8a8120e..80fe74d 100644
+--- examples/vite-app/guide.css
++++ examples/vite-app/guide.css
+@@ -1,2 +1,7 @@
++@font-face {
++  font-family:"Instrument Serif";
++  src:url("/fonts/instrument-serif/instrument-serif-latin-400-normal.woff2") format("woff2");
++  font-display:swap;
++}
+ :root {
+   font-family:"Instrument Serif",Georgia,serif;
+@@ -120,18 +125,10 @@ dd { margin-top:10px; font-size:clamp(22px,2vw,34px); font-weight:550; white-spa
+   .carousel { display:none; }
+   .trail-picker { grid-template-columns:1fr; gap:8px; }
+-  .trail-choice:not([hidden]) {
+-    display:grid;
+-    grid-template-columns:max-content minmax(0,1fr);
+-    column-gap:12px;
+-    align-content:center;
+-    min-height:76px;
+-    padding:10px 12px 10px calc(33% + 14px);
+-    border-radius:10px;
+-  }
++  .trail-choice:not([hidden]) { display:grid; grid-template-columns:minmax(0,1fr); align-content:center; min-height:76px; padding:10px 12px 10px calc(33% + 14px); border-radius:10px; }
+   .trail-choice img { width:33%; right:auto; opacity:.82; }
+   .trail-choice::before { background:linear-gradient(90deg,#07151220 0%,#07151242 30%,#071512c9 38%,#07151275 100%); }
+-  .trail-choice strong { grid-column:1 / -1; margin:0; font-size:21px; line-height:1.15; }
+-  .trail-choice span { font:12px/1.3 system-ui,sans-serif; letter-spacing:0; text-transform:none; }
+-  .trail-choice[aria-current=true] { background-color:#d4784f26; }
++  .trail-choice strong { margin:0; font-size:19px; line-height:1.15; }
++  .trail-choice span { font-size:10px; letter-spacing:1.2px; }
++  .trail-choice span + span { margin-top:3px; }
+   .trail-actions #view { height:42px; padding:0 14px; font-size:14px; gap:8px; }
+   .carousel button,.trail-actions #save { width:42px; height:42px; }
+@@ -203,4 +200,3 @@ dd { margin-top:10px; font-size:clamp(22px,2vw,34px); font-weight:550; white-spa
+   .trail-search input { font-size:16px; }
+   .trail-filters button { padding-inline:12px; }
+-  .trail-choice strong + span { margin-right:0; }
+ }
+diff --git examples/vite-app/guide.js examples/vite-app/guide.js
+index e2ad23b..4c35711 100644
+--- examples/vite-app/guide.js
++++ examples/vite-app/guide.js
+@@ -1,5 +1,5 @@
+ const trails = [
+   {
+-    id: 'seceda', name: 'Seceda Ridge', place: 'Val Gardena · Ortisei · South Tyrol · Italy', image: new URL('./seceda.jpg',import.meta.url),
++    id: 'seceda', name: 'Granis', place: 'Val Gardena · Ortisei · South Tyrol · Italy', image: new URL('./seceda.jpg',import.meta.url),
+     description: 'Follow the knife-edge ridge above Val Gardena, where rolling alpine pastures meet the sheer walls of the Odle.',
+     distance: 8.4, duration: '3 h 30 min', ascent: 460, level: 'Moderate',
