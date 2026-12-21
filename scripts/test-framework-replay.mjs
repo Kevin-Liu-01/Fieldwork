@@ -1,0 +1,183 @@
+// Two explicit Codex requests. Both sites and all their recordings are temporary.
+import {chromium} from 'playwright';
+import {createServer} from 'vite';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {setTimeout as delay} from 'node:timers/promises';
+import {mkdtemp,readFile,realpath,rm,writeFile,mkdir,symlink} from 'node:fs/promises';
+import {join,resolve} from 'node:path';
+import {tmpdir} from 'node:os';
+import assert from 'node:assert/strict';
+import {designIDE} from '../dist/vite-plugin.js';
+import {compactRecording} from '../dist/replayClock.js';
+import {playRecording} from '../dist/overlay/replayState.js';
+
+const model=process.env.DESIGN_IDE_MODEL||'gpt-6-luna';
+async function check({name,next,file,root,url,daemon,browser,write}){
+  const page=await browser.newPage({viewport:{width:1280,height:850}});
+  page.setDefaultTimeout(10000);
+  const wire=[],errors=[];
+  page.on('pageerror',e=>{errors.push(e.message);console.log(e.message.slice(0,250));});
+  page.on('websocket',ws=>{
+    if(ws.url().endsWith(':'+daemon+'/ws'))ws.on('framereceived',({payload})=>wire.push(JSON.parse(payload)));
+  });
+  const button=name=>page.getByRole('button',{name,exact:true});
+  await page.goto(url);
+  await page.locator('#add').waitFor();
+  await page.getByRole('textbox',{name:'Quick prompt'}).fill(
+    'In '+file+' change the Add one button to say Add three and increase the state by 3 per click instead of 1. Keep all IDs, props and the starting count. Change just that one line.');
+  const start=performance.now();
+  await button('Submit quick prompt').click();
+  const complete=()=>wire.find(e=>['agent-error','agent-done'].includes(e.type) ||
+    e.type==='session' && !e.agentBusy && e.messages.some(m=>m.role==='assistant' && m.status==='complete'));
+  while(!complete() && performance.now()-start<90000)await delay(100);
+  assert.ok(complete(),'Timed out waiting for Codex');
+  if(complete().type==='agent-error')throw Error(complete().message);
+  console.log(name,'Codex',Math.round(performance.now()-start),'ms');
+  await page.locator('#add').filter({hasText:'Add three'}).waitFor();
+  await button('Versions').click();
+  await button('Save version').click();
+  await page.getByText('Version saved',{exact:true}).waitFor();
+  const id=wire.find(e=>e.type==='version-saved').version.id;
+  const raw=JSON.parse(await readFile(join(root,'.design-ide/recordings',id+'.json'),'utf8'));
+  const data=compactRecording(raw);
+  console.log(name,'recording',Math.round(raw.duration),'→',Math.round(data.duration),'ms',Object.keys(data.scripts??{}));
+  assert.equal(raw.scripts?.[file],source);
+  assert.ok(data.events.some(e=>e.type==='agent-edit' && e.file===file));
+  assert.ok(data.events.some(e=>e.type==='agent-append'));
+  if(next)assert.deepEqual(Object.keys(data.scripts),[file]);
+  const other=source.replace('+1','+7').replace('Add one','Add seven');
+  await write(file,other);
+  await page.locator('#add').filter({hasText:'Add seven'}).waitFor();
+  await page.goto(url);
+  await page.locator('#add').filter({hasText:'Add seven'}).waitFor();
+  await button('Versions').click();
+  await button('Replay').click();
+  const dialog=page.getByRole('dialog',{name:'Version replay'});
+  await button('Pause replay').click();
+  const frame=dialog.locator('iframe');
+  assert.equal(await frame.getAttribute('sandbox'),'allow-scripts');
+  const site=dialog.frameLocator('iframe');
+  const seek=async ms=>{
+    await dialog.getByLabel('Replay position').fill(String(ms));
+    await delay(120);
+  };
+  const click=async expected=>{
+    const rect=await frame.boundingBox();
+    const [x,y]=await site.locator('#add').evaluate(el=>{
+      const b=el.getBoundingClientRect();
+      return [(b.x+b.width/2)/innerWidth,(b.y+b.height/2)/innerHeight];
+    });
+    await page.mouse.click(rect.x+x*rect.width,rect.y+y*rect.height);
+    await site.locator('#count').filter({hasText:String(expected)}).waitFor({timeout:2000});
+  };
+  await seek(0);
+  assert.equal(await site.locator('h2').textContent(),next?'Parcels':'Baskets');
+  if(next)assert.equal(await site.locator('h1').textContent(),'Dispatch');
+  await click(1);
+  const save=data.events.find(e=>e.type==='agent-edit' && e.file===file);
+  const play=playRecording(data);
+  const unindent=text=>text.replace(/^[ \t]+/gm,'').trimEnd();
+  const draft=data.events.find(e=>e.at<save.at && ['agent-writing','agent-append'].includes(e.type) &&
+    unindent(play(e.at).text)===unindent(save.text));
+  if(!draft){
+    console.log('Edit journal',data.events.filter(e=>['agent-writing','agent-edit','agent-append'].includes(e.type))
+      .map(e=>[e.at,e.type,e.draft?.text?.split('\n')[7]??e.added??e.text?.split('\n')[7]]));
+  }
+  assert.ok(draft,'no complete pre-save revision in this stream');
+  const nextEvent=data.events.find(e=>e.at>draft.at);
+  await seek((draft.at+nextEvent.at)/2);
+  assert.match(await dialog.locator('.cm-content').innerText(),/Add three/);
+  await click(3);
+  console.log(name,'new click behavior verified before save,',data.events.filter(e=>e.type==='agent-append').length,'streamed deltas');
+  await seek(0);
+  await seek(data.duration);
+  assert.match(await dialog.locator('.cm-content').innerText(),/Add three/);
+  await click(3);
+  await click(6);
+  await seek(0);
+  await click(1);
+  assert.equal(await page.locator('#count').textContent(),'0');
+  assert.equal(await readFile(join(root,file),'utf8'),other);
+  assert.deepEqual(errors,[]);
+  console.log(name,'passed: real state updates, archived TSX, isolated rewind and unchanged checkout');
+}
+const source=`'use client';
+import {useState} from 'react';
+export default function Picker({label="Baskets"}:{label?:string}) {
+  const [n,setN]=useState(0);
+  return <section>
+    <h2>{label}</h2>
+    <output id="count">{n}</output>
+    <button id="add" onClick={()=>setN(v=>v+1)}>Add one</button>
+  </section>;
+}
+`;
+
+async function run(next){
+  const name=next?'Next.js':'React';
+  const temp=await realpath(await mkdtemp(join(tmpdir(),'fieldwork-ui-')));
+  const root=join(temp,'site');
+  const write=(file,text)=>writeFile(join(root,file),text);
+  const file=next?'app/Picker.tsx':'src/Picker.tsx';
+  const port=next?15903:15902,daemon=next?19086:19085;
+  const url='http://127.0.0.1:'+port;
+  const children=[];
+  const launch=(script,args)=>{
+    const child=spawn(process.execPath,[resolve(script),...args],{cwd:root,stdio:'inherit',
+      env:{...process.env,NEXT_TELEMETRY_DISABLED:'1'}});
+    children.push(child);
+  };
+  let vite,browser;
+  try{
+    await symlink(resolve('node_modules'),join(temp,'node_modules'),'dir');
+    await mkdir(join(root,next?'app':'src'),{recursive:true});
+    await write('package.json',JSON.stringify({name:'ui-replay',private:true}));
+    await write(file,source);
+    if(next){
+      await write('next.config.mjs','export default {devIndicators:false};');
+      await write('app/layout.tsx',`import Script from 'next/script';
+export default function Layout({children}) {
+  return <html lang="en"><body>{children}<Script src="http://127.0.0.1:${daemon}/overlay.js" /></body></html>;
+}`);
+      await write('app/page.tsx',`import Picker from './Picker';
+export default async function Page(){
+  const props={label:'Parcels'};
+  return <main style={{padding:120}}><h1>Dispatch</h1>
+    <div data-fieldwork-component="${file}" data-fieldwork-props={JSON.stringify(props)}>
+      <Picker {...props}/>
+    </div>
+  </main>;
+}`);
+      launch('dist/cli.js',['--port',String(daemon),'--origin',url,'--agent','codex','--model',model,'--sources',file]);
+      launch('node_modules/next/dist/bin/next',['dev','--webpack','--hostname','127.0.0.1','--port',String(port)]);
+      for(let i=0;i<120;i++){
+        if(children.some(c=>c.exitCode!==null))throw Error('Test server exited');
+        if(await fetch(url).then(r=>r.ok).catch(()=>false))break;
+        await delay(250);
+      }
+    }else{
+      await write('index.html','<!doctype html><main style="padding:120px" id="root"></main><script type="module" src="/src/main.tsx"></script>');
+      await write('src/main.tsx',`import {createRoot} from "react-dom/client";
+import Picker from "./Picker";
+createRoot(document.getElementById("root")!).render(<Picker/>);`);
+      vite=await createServer({root,configFile:false,esbuild:{jsx:'automatic'},optimizeDeps:{include:['react/jsx-dev-runtime','react-dom/client','react']},plugins:[
+        designIDE({port:daemon,agentProvider:'codex',liveSources:'auto',codexModel:model})
+      ],server:{host:'127.0.0.1',port,strictPort:true}});
+      await vite.listen();
+    }
+    browser=await chromium.launch({channel:process.env.CHROME_CHANNEL||'chrome'});
+    await check({name,next,file,root,url,daemon,browser,write});
+  }finally{
+    await browser?.close();
+    await vite?.close();
+    await Promise.all(children.filter(c=>c.exitCode===null).map(child=>{
+      const done=once(child,'exit');
+      child.kill('SIGTERM');
+      return done;
+    }));
+    await rm(temp,{recursive:true,force:true});
+  }
+}
+if(process.argv[2]!=='next')await run(false);
+if(process.argv[2]!=='react')await run(true);
