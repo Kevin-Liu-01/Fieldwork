@@ -115,7 +115,10 @@ export class CodexSession {
         messageId = id;
         if (fast && !text) handlers.onActivity?.('generating');
         text += token;
-        if (fast) onPatch?.(text);
+        if (fast) {
+          handlers.onDelta?.(token);
+          onPatch?.(text);
+        }
         else handlers.onChunk(token);
       };
       this.active = {threadId, reject, onEvent:(method,p) => {

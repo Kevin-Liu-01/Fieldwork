@@ -1,3 +1,4 @@
+export const REPLAY_CSS = `
 [data-design-ide=container] .rp-player {
   color:var(--text); background:var(--metal); border:none; box-shadow:var(--float);
   width:min(990px,95vw); height:min(774px,92dvh); max-height:none; max-width:none;
@@ -37,6 +38,11 @@
     line-height:1.45; font-weight:450;
   }
   & .rp-request { border-radius:13px; background:var(--tile); padding:11px 14px; }
+  &.rp-recorded .rp-stage :is(img,canvas) { grid-area:1/1; width:100%; height:100%; object-fit:contain; min-height:0; min-width:0; }
+  &.rp-recorded .rp-chat { white-space:pre-wrap; overflow-wrap:anywhere; }
+  & .rp-empty { margin:auto; padding:12px; }
+  & .rp-file span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  & .rp-file button { padding:0 6px; min-height:24px; font-size:11px; background:var(--well); }
   & .rp-request strong { color:var(--tint); font-size:12px; margin-bottom:6px; }
   & .rp-request strong>svg:last-child { margin-left:auto; }
   & .rp-request a { gap:3px; color:var(--muted); font-size:11px; text-decoration:none; }
@@ -60,3 +66,5 @@
   }
 }
 }
+`;
+//# sourceMappingURL=replay-theme.js.map

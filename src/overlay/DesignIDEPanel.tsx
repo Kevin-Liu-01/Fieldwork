@@ -61,6 +61,8 @@ import { CanvasRulers, IdeMark } from './frame/FrameChassis.js';
 import { VersionRail } from './frame/VersionRail.js';
 import { DemoSteps, DemoVersion, type DemoHistory } from './frame/DemoHistory.js';
 import { capturePage, compositeWithAnnotations } from './screenshot.js';
+import { CanvasRecorder } from './recordCanvas.js';
+import { RecordedReplay } from './RecordedReplay.js';
 import { anchorStroke, locate, paint, projectStroke, type Stroke as DrawStroke } from './marks.js';
 import { STUDIO_CSS } from './studio-theme.css.js';
 
@@ -376,6 +378,8 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
   const [historyRevision, setHistoryRevision] = useState(0);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const recorder=useMemo(()=>sandbox?undefined:new CanvasRecorder(event=>client.send(event)),[client,sandbox]);
+  useEffect(()=>{if(streaming && ready)return recorder?.watch(page);},[recorder,streaming,page,ready]);
   const drawStrokesRef = useRef<DrawStroke[]>([]);
   const drawRedoRef = useRef<DrawStroke[]>([]);
   const activeStrokeRef = useRef<DrawStroke | null>(null);
@@ -562,6 +566,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
     const stroke = drawStrokesRef.current.pop();
     if (!stroke) return;
     drawRedoRef.current.push(stroke);
+    recorder?.mark({type:'undo'});
     redrawAnnotations();
     setHistoryRevision((revision) => revision + 1);
   }, [redrawAnnotations]);
@@ -570,6 +575,8 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
     const stroke = drawRedoRef.current.pop();
     if (!stroke) return;
     drawStrokesRef.current.push(stroke);
+    recorder?.mark({type:'redo'});
+    recorder?.project(drawStrokesRef.current,page);
     redrawAnnotations();
     setHistoryRevision((revision) => revision + 1);
   }, [redrawAnnotations]);
@@ -722,6 +729,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
           break;
         }
         case 'session-cleared':
+          recorder?.reset();
           setPins([]);
           setLastDrawingPath(undefined);
           setMessages([]);
@@ -732,7 +740,12 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
             ? current
             : message.versions[message.versions.length - 1]?.id ?? null);
           break;
+        case 'capture-error':
+          setCapturing(false);
+          setNotice(message.message);
+          break;
         case 'version-saved':
+          recorder?.reset();
           setVersions((current) => [...current, message.version]);
           if(!demo)setSelectedVersionId(message.version.id);
           setCapturing(false);
@@ -790,6 +803,10 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
           setMessages((current) => [...current.filter(entry => entry.status !== 'streaming'), { id: `error-${Date.now()}`, role: 'system', content: message.message, timestamp: Date.now(), status: 'error', artifacts: [{ kind: 'error', label: 'agent error' }] }]);
           break;
         case 'drawing-saved':
+          // Implement can unmount directly under the preview button. Wait for
+          // the pointer to leave before allowing another hover preview.
+          suppressPeek.current=true;
+          setPeek(false);
           setContextAction(false);
           setSelectedSelector(drawingTarget.current ?? null);
           setElementOnly(true);
@@ -966,6 +983,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
       }
       redrawAnnotations();
       prepared.current = capturePage(page).catch(() => null);
+      recorder?.prepare(prepared.current,drawStrokesRef.current,page);
     };
     let frame=0,timer=0;
     const invalidate=()=>{
@@ -1018,6 +1036,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
     const edit = includeContext && !explore ? prepareEdit(content, target,page) : undefined;
     followChat.current = true;
     setContextAction(false);
+    recorder?.chat(page);
     beginRun(edit);
     client.send({
       type: 'agent-message',
@@ -1029,10 +1048,12 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
 
   const captureVersion = useCallback(async () => {
     if (!ready || capturing || connection !== 'open') return;
+    if(startedAt.current){setNotice('Wait for the agent to finish before saving a version.');return;}
     setCapturing(true);
     try {
       demo?.capture(agentEditor.current.buffer,viewport,page);
       const screenshot = await capturePage(page);
+      await recorder?.flush();
       client.send({
         type: 'capture-version',
         name: captureName.trim() || `Iteration ${versions.length + 1}`,
@@ -1088,7 +1109,8 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
       const screenshot = await cached || await compositeWithAnnotations(canvas,Promise.resolve(base),page);
       if (sendToAgent) beginRun(edit);
       if (client.state !== 'open') throw new Error('Disconnected. Reconnect to retry.');
-      client.send({ type:'drawing-snapshot', screenshot, marks, viewport, note:drawNote.trim() || undefined,
+      recorder?.project(drawStrokesRef.current,page);
+      client.send({ type:'drawing-snapshot', screenshot, marks, viewport,ink:recorder?.submit(sendToAgent), note:drawNote.trim() || undefined,
         sendToAgent, references:sendToAgent ? pins : undefined, url:page.URL, styleHint:edit?.hint });
     } catch (error) {
       if (sendToAgent) endRun();
@@ -1100,6 +1122,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
 
   const startDrawing = useCallback(() => {
     if (!ready) return;
+    recorder?.beginDrawing();
     drawStrokesRef.current = [];
     drawRedoRef.current = [];
     activeStrokeRef.current = null;
@@ -1563,6 +1586,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
             composite.current=undefined;
             event.currentTarget.setPointerCapture(event.pointerId);
             activeStrokeRef.current = {tool,color:drawColor,points:[inkPoint(event.currentTarget,event.clientX,event.clientY)]};
+            recorder?.mark({type:'down',tool,color:drawColor,...activeStrokeRef.current.points[0]});
             redrawAnnotations();
           }}
           onPointerMove={event => {
@@ -1570,6 +1594,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
             if (!stroke || !event.isPrimary) return;
             if (stroke.tool!=='pen') stroke.points.length=1;
             stroke.points.push(inkPoint(event.currentTarget,event.clientX,event.clientY));
+            recorder?.mark({type:'move',...stroke.points[stroke.points.length-1]});
             redrawAnnotations();
           }}
           onLostPointerCapture={event => {
@@ -1577,6 +1602,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
             if (!stroke || !event.isPrimary) return;
             drawRedoRef.current=[];
             anchorStroke(stroke,page);
+            recorder?.mark({type:'up'});
             drawStrokesRef.current.push(stroke);
             activeStrokeRef.current=null;
             setHistoryRevision(revision => revision+1);
@@ -1720,10 +1746,10 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
             {sandbox ? <a className="dide-wordmark" href="/about/" title="About Fieldwork" target="_blank" rel="noopener">Fieldwork</a>
               : <span className="dide-project" title={projectName}>{projectName}</span>}
             <VersionRail
-              onCapture={captureVersion} onHistory={()=>viewHistory()} disabled={capturing || connection!=='open'}
+              onCapture={captureVersion} onHistory={()=>viewHistory()} disabled={streaming || capturing || connection!=='open'}
               versions={versions}
               selectedId={selectedVersion?.id} demo={!!demo}
-              onReplay={demo?setReplay:undefined} canReplay={v=>!!demo?.steps[v.id]}
+              onReplay={setReplay} canReplay={v=>!!(v.recording || demo?.steps[v.id])}
               daemonBase={daemonBase}
               onSelect={(version) => {
                 if(demo)return loadVersion(version);
@@ -1983,6 +2009,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
         </div>
       </aside>
 
+      {!demo && replay?.recording && <RecordedReplay version={replay} base={daemonBase} close={()=>setReplay(undefined)}/>}
       {demo && replay && <demo.Replay version={replay} close={closeReplay}
         edit={()=>{setReplay(undefined);loadVersion(replay);}}/>}
       {historyTarget!==undefined && <dialog ref={historyDialog} data-design-ide="history" className="dide-history-dialog"
@@ -1996,7 +2023,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
               <section className="dide-section">
                 <div className="dide-label"><Camera size={15}/>New version</div>
                 <div className="dide-grid-2"><input aria-label="Iteration name" className="dide-input" value={captureName} onChange={(event) => { recordWorkspaceChange('Edit capture details', true); setCaptureName(event.target.value); }} placeholder={`Iteration ${versions.length + 1}`} /><input aria-label="Iteration note" className="dide-input" value={captureNote} onChange={(event) => { recordWorkspaceChange('Edit capture details', true); setCaptureNote(event.target.value); }} placeholder="What changed?" /></div>
-                <button className="dide-btn" onClick={captureVersion} disabled={capturing || connection!=='open'}>{capturing ? <Loader2 className="dide-loading" size={12} /> : <Camera size={12} />}{capturing ? 'Capturing…' : sandbox?'Save editable copy for this session':'Capture screenshot + source'}</button>
+                <button className="dide-btn" onClick={captureVersion} disabled={streaming || capturing || connection!=='open'}>{capturing ? <Loader2 className="dide-loading" size={12} /> : <Camera size={12} />}{capturing ? 'Capturing…' : sandbox?'Save editable copy for this session':'Capture screenshot + source + replay'}</button>
               </section>
               {compareVersions.length === 2 && <section className="dide-section"><div className="dide-section-head"><div className="dide-label"><GitCompareArrows size={15}/>Comparison</div><button className="dide-iconbtn" aria-label="Clear comparison" onClick={() => { recordWorkspaceChange('Clear comparison'); setCompare([]); }}><X size={12} /></button></div><Compare versions={compareVersions} base={daemonBase}/></section>}
               <section className="dide-section">
@@ -2018,7 +2045,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
                         {version.evidence && <div className="dide-receipt"><span><Brief size={12}/>{version.evidence.briefId ? 'brief' : 'no brief'}</span><span><MousePointer2 size={12}/>{version.evidence.selectedElement ? 'DOM' : 'page'}</span><span><Pencil size={12}/>{version.evidence.drawingPath ? 'drawing' : 'visual'}</span><span><MessageSquare size={12}/>{version.evidence.messageCount} msgs</span></div>}
                       </div>}
                       <div className="dide-version-actions" data-demo={!!demo}>
-                        {demo?.steps[version.id] && <button disabled={capturing} aria-label={'Replay '+version.name}
+                        {(version.recording || demo?.steps[version.id]) && <button disabled={capturing} aria-label={'Replay '+version.name}
                           onClick={()=>{setHistoryTarget(undefined);setReplay(version);}}><Play size={13}/>Replay</button>}
                         <button className="dide-btn-ghost" aria-pressed={compare.includes(version.id)} onClick={() => toggleCompare(version.id)}><GitCompareArrows size={13}/>Compare</button>
                         {!sandbox && <button className="dide-btn-ghost" onClick={() => reviseVersion(version)}><Pencil size={13}/>Revise</button>}

@@ -13,6 +13,7 @@ import { CodexAdapter } from './codexAdapter.js';
 import { planStylePatch } from './stylePatch.js';
 import { inspectSource, isClientSource, planSource } from './sourceStream.js';
 import { editRanges } from './editRanges.js';
+import { Recorder, stamp } from './recording.js';
 import { referenceURL } from './designPrompts.js';
 import { DESIGN_FIXTURES } from './designFixtures.js';
 import { DEFAULT_DAEMON_PORT } from './protocol.js';
@@ -187,6 +188,9 @@ export async function startDaemon(options = {}) {
     };
     const stateDir = join(projectRoot, '.design-ide');
     const versionsDir = join(stateDir, 'versions');
+    const recordingsDir = join(stateDir, 'recordings');
+    const recorder = new Recorder();
+    mkdirSync(recordingsDir, { recursive: true, mode: 0o700 });
     const drawingsDir = join(stateDir, 'drawings');
     const workspaceDir = join(stateDir, 'workspaces');
     const designSystemPath = join(projectRoot, 'design-ide.config.json');
@@ -313,6 +317,21 @@ export async function startDaemon(options = {}) {
         }
     });
     app.get('/api/versions', (context) => context.json(versions));
+    app.get('/api/recordings/:id', context => {
+        if (!isAllowedOrigin(context.req.header('origin')))
+            return context.text('Forbidden', 403);
+        const id = context.req.param('id');
+        if (!/^v\d+$/.test(id) || !versions.some(v => v.id === id && v.recording))
+            return context.notFound();
+        try {
+            return context.body(readFileSync(join(recordingsDir, id + '.json')), 200, {
+                'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'
+            });
+        }
+        catch {
+            return context.notFound();
+        }
+    });
     app.get('/api/health', (context) => context.json({ ok: true, agentAvailable, agentProvider, projectRoot, projectName, allowedOrigins: [...allowedOrigins], skipPermissions: options.skipPermissions ?? false }));
     app.get('/files/versions/:name', (context) => {
         const name = context.req.param('name');
@@ -343,6 +362,7 @@ export async function startDaemon(options = {}) {
             socket.send(JSON.stringify(message));
     };
     const broadcast = (message) => {
+        recorder.agent(message);
         for (const socket of webSockets.clients)
             send(socket, message);
     };
@@ -415,6 +435,9 @@ export async function startDaemon(options = {}) {
                 return;
             }
             switch (message.type) {
+                case 'record-frame':
+                    recorder.frame(message.at, message.screenshot);
+                    break;
                 case 'drawing-snapshot':
                 case 'agent-message': {
                     let request;
@@ -431,6 +454,7 @@ export async function startDaemon(options = {}) {
                             break;
                         }
                         const path = `/files/drawings/${fileName}`;
+                        recorder.ink(message.ink);
                         send(socket, { type: 'drawing-saved', path });
                         if (!message.sendToAgent)
                             break;
@@ -476,12 +500,14 @@ export async function startDaemon(options = {}) {
                         send(socket, { type: 'agent-error', message: 'The agent is busy. Wait for the current change to finish.' });
                         break;
                     }
+                    recorder.add({ type: 'prompt', at: stamp(), content: request.content, provider: agentProvider });
                     addMessage('user', request.content, 'complete', artifacts);
                     // Keep the drawing, note and response together in every open preview.
                     broadcast({ type: 'session', messages, agentBusy: agentAvailable });
                     if (!agent || !agentAvailable) {
                         const detail = `${agentProvider === 'none' ? 'No agent configured' : `${agentProvider} CLI not found`}. Start with --agent claude|codex.`;
                         addMessage('system', detail, 'error');
+                        recorder.agent({ type: 'agent-error', message: detail });
                         send(socket, { type: 'agent-error', message: detail });
                         return;
                     }
@@ -576,6 +602,7 @@ export async function startDaemon(options = {}) {
                         catch { /* Fall back to the ordinary editor for unsupported source files. */ }
                     }
                     const handlers = {
+                        onDelta: content => recorder.add({ type: 'delta', at: stamp(), content }),
                         // Some tool runs expose a unified diff before the file operation,
                         // not model tokens. Show only patches against an approved revision.
                         onPatch: (path, diff) => {
@@ -628,8 +655,11 @@ export async function startDaemon(options = {}) {
                         },
                         onSource: source,
                         onStyles: changes => {
-                            if (target)
-                                send(socket, { type: 'agent-styles', target, changes });
+                            if (target) {
+                                const event = { type: 'agent-styles', target, changes };
+                                recorder.agent(event);
+                                send(socket, event);
+                            }
                         },
                         onChunk: (text) => {
                             partial += text;
@@ -677,6 +707,7 @@ export async function startDaemon(options = {}) {
                         working = [];
                         partial = '';
                         activity = undefined;
+                        recorder.add({ type: 'stopped', at: stamp() });
                         broadcast({ type: 'session', messages, agentBusy: false, stopped: true });
                         live?.warmUp();
                         break;
@@ -691,6 +722,7 @@ export async function startDaemon(options = {}) {
                         live.warmUp();
                     }
                     messages = [];
+                    recorder.reset();
                     persistMessages();
                     broadcast({ type: 'session-cleared' });
                     break;
@@ -704,6 +736,10 @@ export async function startDaemon(options = {}) {
                     break;
                 }
                 case 'capture-version': {
+                    if (agent?.busy) {
+                        send(socket, { type: 'capture-error', message: 'Wait for the agent to finish before saving a version.' });
+                        break;
+                    }
                     const id = `v${Date.now()}`;
                     const fileName = `${id}.png`;
                     try {
@@ -740,8 +776,18 @@ export async function startDaemon(options = {}) {
                             messageCount: messages.length
                         }
                     };
+                    const recording = recorder.snapshot(version.screenshotPath);
+                    try {
+                        writeFileSync(join(recordingsDir, id + '.json'), JSON.stringify(recording), { mode: 0o600, flag: 'wx' });
+                    }
+                    catch {
+                        send(socket, { type: 'capture-error', message: 'Could not save replay. Check disk space and retry.' });
+                        break;
+                    }
+                    version.recording = { events: recording.events.length, duration: recording.duration, incomplete: recording.incomplete };
                     versions.push(version);
                     persistVersions();
+                    recorder.reset();
                     broadcast({ type: 'version-saved', version });
                     break;
                 }
@@ -762,6 +808,8 @@ export async function startDaemon(options = {}) {
                     if (!version)
                         return;
                     rmSync(join(versionsDir, basename(version.screenshotPath)), { force: true });
+                    if (/^v\d+$/.test(version.id))
+                        rmSync(join(recordingsDir, version.id + '.json'), { force: true });
                     rmSync(join(workspaceDir, version.id), { recursive: true, force: true });
                     versions = versions.filter((candidate) => candidate.id !== message.id);
                     persistVersions();
@@ -773,6 +821,7 @@ export async function startDaemon(options = {}) {
                     const snapshot = join(workspaceDir, message.id);
                     if (!version?.workspaceCaptured || !existsSync(snapshot))
                         return;
+                    recorder.reset();
                     const rescueId = `rescue-${Date.now()}`;
                     copyWorkspace(projectRoot, join(workspaceDir, rescueId));
                     copyWorkspace(snapshot, projectRoot);

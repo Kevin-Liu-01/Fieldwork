@@ -29,6 +29,7 @@ export interface VersionRecord {
   status?: 'draft' | 'approved' | 'rejected';
   /** A source-tree snapshot was captured and can be restored deliberately. */
   workspaceCaptured?: boolean;
+  recording?: { duration:number; events:number; incomplete:boolean };
   audit?: { health: number; tokenCoverage: number };
   parentVersionId?: string;
   evidence?: {
@@ -100,6 +101,7 @@ export interface BriefUpdateIn {
 
 export interface DrawingSnapshotIn {
   type: 'drawing-snapshot';
+  ink?:InkEvent[];
   references?: string[];
   styleHint?: string;
   /** data:image/png;base64,... — page screenshot with annotations baked in. */
@@ -161,6 +163,7 @@ export interface PromoteVersionIn {
 }
 
 export type ClientMessage =
+  | {type:'record-frame'; at:number; screenshot:string}
   | AgentMessageIn
   | CaptureVersionIn
   | DrawingSnapshotIn
@@ -288,6 +291,7 @@ export interface AgentEdit {
 }
 
 export type ServerMessage =
+  | {type:'capture-error';message:string}
   | {type:'agent-writing';draft?:Writing}
   | {type:'agent-append';added:string}
   | AgentEdit
@@ -308,3 +312,24 @@ export type ServerMessage =
   | SessionClearedOut
   | TokenUpdatedOut
   | BriefOut;
+
+export type InkEvent={at:number} & (
+  | {type:'down'; tool:'pen'|'box'|'arrow'; color:string; x:number;y:number}
+  | {type:'move';x:number;y:number}
+  | {type:'up'|'undo'|'redo'|'clear'}
+  | {type:'project';offsets:[number,number][]}
+);
+export type ReplayEvent={at:number} & (
+  | InkEvent
+  | {type:'frame';image:string}
+  | {type:'prompt';content:string;provider:AgentProvider}
+  | {type:'delta';content:string}
+  | {type:'stopped'}
+  | Extract<ServerMessage,{type:`agent-${string}`}>
+);
+export interface Recording {
+  format:1;
+  events:ReplayEvent[];
+  duration:number;
+  incomplete:boolean;
+}

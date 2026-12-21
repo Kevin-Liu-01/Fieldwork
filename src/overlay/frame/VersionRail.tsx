@@ -74,6 +74,7 @@ export function VersionRail({
         <strong>Versions</strong>
         <button disabled={disabled} onClick={()=>{close();onCapture();}}><Camera size={15}/>Save version</button>
       </div>
+      {!demo && <small>Submitted drawings, prompts, source streams and page snapshots are saved locally with each version.</small>}
       {preview ? <>
         <div className="dide-version-preview-media">
           {demo?<button className="dide-open-snapshot" disabled={disabled} onClick={()=>select(preview)}
@@ -100,7 +101,8 @@ export function VersionRail({
         </div>
         <div className="dide-version-info">
           <strong>{preview.name}</strong>
-          <time>{new Date(preview.timestamp).toLocaleString()} · {demo?'Editable':preview.workspaceCaptured?'Source saved':'Screenshot only'}</time>
+          <time>{new Date(preview.timestamp).toLocaleString()} · {demo?'Editable':preview.workspaceCaptured?'Source saved':'Screenshot only'}
+            {preview.recording && (preview.recording.incomplete?' · Partial replay':preview.recording.events===1?' · Still':' · '+Math.ceil(preview.recording.duration/1000)+'s')}</time>
           {preview.note && <p>{preview.note}</p>}
         </div>
         <div className="dide-version-preview-actions">

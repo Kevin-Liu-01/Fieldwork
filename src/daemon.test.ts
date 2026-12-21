@@ -300,6 +300,34 @@ describe('daemon', () => {
     expect(contract).not.toContain('New brief B');
   });
 
+  it('opens a recorded version after restart and deletes its private recording with the version',async()=>{
+    root=mkdtempSync(join(tmpdir(),'fieldwork-replay-'));
+    const port=await availablePort();
+    const origin='http://127.0.0.1:5173';
+    const start=()=>startDaemon({port,projectRoot:root,agentProvider:'none'});
+    const connect=()=>new WebSocket('ws://127.0.0.1:'+port+'/ws',{origin});
+    daemon=await start();
+    let ws=connect();
+    await nextMessage(ws,'brief');
+    const saved=nextMessage(ws,'version-saved');
+    ws.send(JSON.stringify({type:'capture-version',name:'Empty',url:origin,screenshot:'data:image/png;base64,AAAA'}));
+    const {version}=await saved;
+    expect(version.recording?.events).toBe(1);
+    await daemon.close();
+    daemon=await start();
+    ws=connect();
+    await nextMessage(ws,'brief');
+    const path='http://127.0.0.1:'+port+'/api/recordings/'+version.id;
+    expect((await fetch(path)).status).toBe(403);
+    expect((await fetch(path,{headers:{origin}})).status).toBe(200);
+    const deleted=nextMessage(ws,'version-deleted');
+    ws.send(JSON.stringify({type:'delete-version',id:version.id}));
+    await deleted;
+    expect(existsSync(join(root,'.design-ide','recordings',version.id+'.json'))).toBe(false);
+    expect((await fetch(path,{headers:{origin}})).status).toBe(404);
+    ws.close();
+  });
+
   it('persists visual-context artifacts with conversation messages', async () => {
     root = mkdtempSync(join(tmpdir(), 'design-ide-artifacts-'));
     const port = await availablePort();

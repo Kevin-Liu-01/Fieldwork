@@ -1,7 +1,9 @@
 import round from '@katagami/fonts/files/KatagamiRound.woff2';
+import { REPLAY_CSS } from './replay-theme.js';
 // Scoped to the injected application. The host page owns its typography,
 // layout and viewport; only explicit style previews may change its content.
 export const STUDIO_CSS = `
+${REPLAY_CSS}
 @font-face { font-family:"Katagami Round"; src:url("${round}") format("woff2"); font-weight:100 900; font-display:swap; }
 [data-design-ide="container"] {
   --metal: #202124;
@@ -708,6 +710,7 @@ export const STUDIO_CSS = `
   & .dide-version-preview time { display:block; font-size:11px; color:var(--muted); }
   & .dide-version-info { padding:0 3px; height:58px; overflow:auto; overflow-wrap:anywhere; scrollbar-width:thin; }
   & .dide-version-preview-actions button { padding:0 5px; font-size:11px; flex:1; }
+  & .dide-version-preview-actions:has(>button:nth-child(4)) { display:grid; grid-template-columns:1fr 1fr; }
   & .dide-version-all { background:none; }
   & .dide-version-preview .dide-open-snapshot { width:100%; display:block; padding:0; }
   & .dide-open-snapshot span { display:flex; align-items:center; gap:4px; }
@@ -723,6 +726,7 @@ export const STUDIO_CSS = `
   & .dide-load-version span span { color:var(--muted); font-weight:450; }
   & .dide-load-version:hover strong { color:var(--tint); }
   & .dide-version-actions[data-demo=true] { display:flex; gap:6px; }
+  & .dide-version-actions[data-demo=false]:has([aria-label^="Replay "]) { grid-template-columns:repeat(3,1fr) 32px; }
   & .dide-version-actions[data-demo=true] button:last-child:not(.dide-btn) { flex:0; }
   & .dide-process { border-radius:10px; background:var(--metal); }
   & .dide-process summary, & .dide-process-label, & .dide-process-label a {

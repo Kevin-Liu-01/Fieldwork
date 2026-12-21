@@ -89,6 +89,16 @@ export function designIDE(options: DesignIDEPluginOptions = {}): Plugin {
     name: 'design-ide',
     apply: 'serve',
 
+    config(config){
+      if(!enabled)return;
+      // Vite compiles deny patterns before configResolved. Keep the default
+      // exclusions as well as any explicit project patterns (arrays merge).
+      return {server:{
+        watch:{ignored:['**/.design-ide/**']},
+        fs:{deny:[...(config.server?.fs?.deny?[]:['.env','.env.*','*.{crt,pem}','**/.git/**']),'**/.design-ide/**']}
+      }};
+    },
+
     configResolved(config) {
       isDev = config.command === 'serve';
     },

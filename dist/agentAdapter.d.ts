@@ -12,6 +12,8 @@ export type SavedStyle = StyleChange & {
 };
 export type AgentActivity = 'reading' | 'editing' | 'changed' | 'replying' | 'matching' | 'generating' | 'checking' | 'searching' | 'composing' | 'persisted';
 export interface StreamHandlers {
+    /** Fast edit modes consume these actual model deltas as patches, not chat. */
+    onDelta?: (chunk: string) => void;
     onWriting?: (draft?: {
         file: string;
         text: string;

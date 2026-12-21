@@ -116,8 +116,10 @@ export class CodexSession {
                 if (fast && !text)
                     handlers.onActivity?.('generating');
                 text += token;
-                if (fast)
+                if (fast) {
+                    handlers.onDelta?.(token);
                     onPatch?.(text);
+                }
                 else
                     handlers.onChunk(token);
             };

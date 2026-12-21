@@ -25,6 +25,8 @@ import { CanvasRulers, IdeMark } from './frame/FrameChassis.js';
 import { VersionRail } from './frame/VersionRail.js';
 import { DemoSteps, DemoVersion } from './frame/DemoHistory.js';
 import { capturePage, compositeWithAnnotations } from './screenshot.js';
+import { CanvasRecorder } from './recordCanvas.js';
+import { RecordedReplay } from './RecordedReplay.js';
 import { anchorStroke, locate, paint, projectStroke } from './marks.js';
 import { STUDIO_CSS } from './studio-theme.css.js';
 const DRAW_COLORS = ['#259bff', '#fb5273', '#171512', '#f3b61f', '#ffffff'];
@@ -291,6 +293,9 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
     });
     const [historyRevision, setHistoryRevision] = useState(0);
     const canvasRef = useRef(null);
+    const recorder = useMemo(() => sandbox ? undefined : new CanvasRecorder(event => client.send(event)), [client, sandbox]);
+    useEffect(() => { if (streaming && ready)
+        return recorder?.watch(page); }, [recorder, streaming, page, ready]);
     const drawStrokesRef = useRef([]);
     const drawRedoRef = useRef([]);
     const activeStrokeRef = useRef(null);
@@ -477,6 +482,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
         if (!stroke)
             return;
         drawRedoRef.current.push(stroke);
+        recorder?.mark({ type: 'undo' });
         redrawAnnotations();
         setHistoryRevision((revision) => revision + 1);
     }, [redrawAnnotations]);
@@ -485,6 +491,8 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
         if (!stroke)
             return;
         drawStrokesRef.current.push(stroke);
+        recorder?.mark({ type: 'redo' });
+        recorder?.project(drawStrokesRef.current, page);
         redrawAnnotations();
         setHistoryRevision((revision) => revision + 1);
     }, [redrawAnnotations]);
@@ -646,6 +654,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
                     break;
                 }
                 case 'session-cleared':
+                    recorder?.reset();
                     setPins([]);
                     setLastDrawingPath(undefined);
                     setMessages([]);
@@ -656,7 +665,12 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
                         ? current
                         : message.versions[message.versions.length - 1]?.id ?? null);
                     break;
+                case 'capture-error':
+                    setCapturing(false);
+                    setNotice(message.message);
+                    break;
                 case 'version-saved':
+                    recorder?.reset();
                     setVersions((current) => [...current, message.version]);
                     if (!demo)
                         setSelectedVersionId(message.version.id);
@@ -718,6 +732,10 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
                     setMessages((current) => [...current.filter(entry => entry.status !== 'streaming'), { id: `error-${Date.now()}`, role: 'system', content: message.message, timestamp: Date.now(), status: 'error', artifacts: [{ kind: 'error', label: 'agent error' }] }]);
                     break;
                 case 'drawing-saved':
+                    // Implement can unmount directly under the preview button. Wait for
+                    // the pointer to leave before allowing another hover preview.
+                    suppressPeek.current = true;
+                    setPeek(false);
                     setContextAction(false);
                     setSelectedSelector(drawingTarget.current ?? null);
                     setElementOnly(true);
@@ -919,6 +937,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
             }
             redrawAnnotations();
             prepared.current = capturePage(page).catch(() => null);
+            recorder?.prepare(prepared.current, drawStrokesRef.current, page);
         };
         let frame = 0, timer = 0;
         const invalidate = () => {
@@ -981,6 +1000,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
         const edit = includeContext && !explore ? prepareEdit(content, target, page) : undefined;
         followChat.current = true;
         setContextAction(false);
+        recorder?.chat(page);
         beginRun(edit);
         client.send({
             type: 'agent-message',
@@ -992,10 +1012,15 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
     const captureVersion = useCallback(async () => {
         if (!ready || capturing || connection !== 'open')
             return;
+        if (startedAt.current) {
+            setNotice('Wait for the agent to finish before saving a version.');
+            return;
+        }
         setCapturing(true);
         try {
             demo?.capture(agentEditor.current.buffer, viewport, page);
             const screenshot = await capturePage(page);
+            await recorder?.flush();
             client.send({
                 type: 'capture-version',
                 name: captureName.trim() || `Iteration ${versions.length + 1}`,
@@ -1054,7 +1079,8 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
                 beginRun(edit);
             if (client.state !== 'open')
                 throw new Error('Disconnected. Reconnect to retry.');
-            client.send({ type: 'drawing-snapshot', screenshot, marks, viewport, note: drawNote.trim() || undefined,
+            recorder?.project(drawStrokesRef.current, page);
+            client.send({ type: 'drawing-snapshot', screenshot, marks, viewport, ink: recorder?.submit(sendToAgent), note: drawNote.trim() || undefined,
                 sendToAgent, references: sendToAgent ? pins : undefined, url: page.URL, styleHint: edit?.hint });
         }
         catch (error) {
@@ -1068,6 +1094,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
     const startDrawing = useCallback(() => {
         if (!ready)
             return;
+        recorder?.beginDrawing();
         drawStrokesRef.current = [];
         drawRedoRef.current = [];
         activeStrokeRef.current = null;
@@ -1510,6 +1537,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
             composite.current = undefined;
             event.currentTarget.setPointerCapture(event.pointerId);
             activeStrokeRef.current = { tool, color: drawColor, points: [inkPoint(event.currentTarget, event.clientX, event.clientY)] };
+            recorder?.mark({ type: 'down', tool, color: drawColor, ...activeStrokeRef.current.points[0] });
             redrawAnnotations();
         }, onPointerMove: event => {
             const stroke = activeStrokeRef.current;
@@ -1518,6 +1546,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
             if (stroke.tool !== 'pen')
                 stroke.points.length = 1;
             stroke.points.push(inkPoint(event.currentTarget, event.clientX, event.clientY));
+            recorder?.mark({ type: 'move', ...stroke.points[stroke.points.length - 1] });
             redrawAnnotations();
         }, onLostPointerCapture: event => {
             const stroke = activeStrokeRef.current;
@@ -1525,6 +1554,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
                 return;
             drawRedoRef.current = [];
             anchorStroke(stroke, page);
+            recorder?.mark({ type: 'up' });
             drawStrokesRef.current.push(stroke);
             activeStrokeRef.current = null;
             setHistoryRevision(revision => revision + 1);
@@ -1586,7 +1616,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
                                 window.addEventListener('pointermove', onMove);
                                 window.addEventListener('pointerup', onUp);
                             } }), _jsxs("header", { className: "dide-header", children: [_jsxs("div", { className: "dide-brand", children: [_jsx("button", { className: "dide-logo", title: "Minimize Fieldwork", "aria-label": "Minimize Fieldwork", onClick: () => setIsOpen(false), children: _jsx(IdeMark, { size: 23 }) }), sandbox ? _jsx("a", { className: "dide-wordmark", href: "/about/", title: "About Fieldwork", target: "_blank", rel: "noopener", children: "Fieldwork" })
-                                            : _jsx("span", { className: "dide-project", title: projectName, children: projectName }), _jsx(VersionRail, { onCapture: captureVersion, onHistory: () => viewHistory(), disabled: capturing || connection !== 'open', versions: versions, selectedId: selectedVersion?.id, demo: !!demo, onReplay: demo ? setReplay : undefined, canReplay: v => !!demo?.steps[v.id], daemonBase: daemonBase, onSelect: (version) => {
+                                            : _jsx("span", { className: "dide-project", title: projectName, children: projectName }), _jsx(VersionRail, { onCapture: captureVersion, onHistory: () => viewHistory(), disabled: streaming || capturing || connection !== 'open', versions: versions, selectedId: selectedVersion?.id, demo: !!demo, onReplay: setReplay, canReplay: v => !!(v.recording || demo?.steps[v.id]), daemonBase: daemonBase, onSelect: (version) => {
                                                 if (demo)
                                                     return loadVersion(version);
                                                 if (version.id === selectedVersionId)
@@ -1638,9 +1668,9 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
                                                             _jsx("button", { type: "button", className: "dide-stop", disabled: run?.phase === 'checking', "aria-label": "Stop implementation", title: "Stop implementation", onClick: stopRun, children: _jsx(Square, { fill: "currentColor", size: 12 }) }) :
                                                             _jsx("button", { type: "submit", className: "dide-btn", "aria-label": "Submit quick prompt", disabled: !ready || connection !== 'open' || !agentAvailable || !input.trim(), children: _jsx(ArrowUp, { size: 17 }) })] }), _jsxs("button", { className: "dide-chat-toggle", "aria-label": chatTrayExpanded ? 'Collapse chat' : 'Open chat', title: "Chat history", "aria-expanded": chatTrayExpanded, onClick: chatTrayExpanded ? toggleChatTrayExpanded : openChat, children: [_jsx(MessageSquare, { size: 18 }), _jsx("span", { children: "Chat" })] })] }), _jsxs("button", { className: "dide-peek", ref: previewButton, "aria-label": "Preview website", "aria-keyshortcuts": "P", "aria-describedby": "dide-preview-tip", onPointerEnter: event => { if (event.pointerType !== 'touch' && !event.buttons && !suppressPeek.current)
                                                 setPeek(true); }, onPointerMove: event => { if (event.pointerType !== 'touch' && !event.buttons && !peek && (event.movementX || event.movementY))
-                                                setPeek(true); }, onPointerLeave: () => { suppressPeek.current = false; setPeek(false); }, onClick: () => enterPreview(), children: [_jsx(Eye, { size: 18 }), _jsx("span", { children: "Preview" }), _jsxs("span", { id: "dide-preview-tip", role: "tooltip", children: ["Click to keep preview ", _jsx("kbd", { children: "P" })] })] })] })] })] }), demo && replay && _jsx(demo.Replay, { version: replay, close: closeReplay, edit: () => { setReplay(undefined); loadVersion(replay); } }), historyTarget !== undefined && _jsx("dialog", { ref: historyDialog, "data-design-ide": "history", className: "dide-history-dialog", "aria-label": "Version history", onCancel: () => setHistoryTarget(undefined), onKeyDown: e => e.stopPropagation(), onClick: e => { if (e.target === e.currentTarget)
-                        setHistoryTarget(undefined); }, children: _jsxs("div", { className: "dide-timeline", children: [_jsxs("header", { children: [_jsx("h2", { children: "Version history" }), selectedElement && !demo && _jsx("button", { "aria-pressed": filterVersions, onClick: () => setFilterVersions(!filterVersions), children: "This element" }), _jsx("button", { "aria-label": "Close version history", onClick: () => setHistoryTarget(undefined), children: _jsx(X, { size: 16 }) })] }), _jsxs("section", { className: "dide-section", children: [_jsxs("div", { className: "dide-label", children: [_jsx(Camera, { size: 15 }), "New version"] }), _jsxs("div", { className: "dide-grid-2", children: [_jsx("input", { "aria-label": "Iteration name", className: "dide-input", value: captureName, onChange: (event) => { recordWorkspaceChange('Edit capture details', true); setCaptureName(event.target.value); }, placeholder: `Iteration ${versions.length + 1}` }), _jsx("input", { "aria-label": "Iteration note", className: "dide-input", value: captureNote, onChange: (event) => { recordWorkspaceChange('Edit capture details', true); setCaptureNote(event.target.value); }, placeholder: "What changed?" })] }), _jsxs("button", { className: "dide-btn", onClick: captureVersion, disabled: capturing || connection !== 'open', children: [capturing ? _jsx(Loader2, { className: "dide-loading", size: 12 }) : _jsx(Camera, { size: 12 }), capturing ? 'Capturing…' : sandbox ? 'Save editable copy for this session' : 'Capture screenshot + source'] })] }), compareVersions.length === 2 && _jsxs("section", { className: "dide-section", children: [_jsxs("div", { className: "dide-section-head", children: [_jsxs("div", { className: "dide-label", children: [_jsx(GitCompareArrows, { size: 15 }), "Comparison"] }), _jsx("button", { className: "dide-iconbtn", "aria-label": "Clear comparison", onClick: () => { recordWorkspaceChange('Clear comparison'); setCompare([]); }, children: _jsx(X, { size: 12 }) })] }), _jsx(Compare, { versions: compareVersions, base: daemonBase })] }), _jsxs("section", { className: "dide-section", children: [_jsxs("div", { className: "dide-section-head", children: [_jsxs("div", { className: "dide-label", children: [_jsx(History, { size: 15 }), "Timeline"] }), _jsx("span", { className: "dide-meta", children: "choose two to compare" })] }), versions.length === 0 && _jsx("div", { className: "dide-empty", children: "No iterations yet. Capture before a meaningful design change." }), filterVersions && selectedElement && !versions.some(v => v.evidence?.selectedElement === selectedSelector) && _jsx("p", { className: "dide-meta", children: "No snapshots captured with this element selected." }), [...versions].reverse().filter(v => !(filterVersions && selectedElement) || v.evidence?.selectedElement === selectedSelector).map((version) => (_jsxs("article", { className: "dide-version", "data-current": version.id === historyTarget, "data-selected": compare.includes(version.id), children: [demo ? _jsx(DemoVersion, { version: version, index: versions.indexOf(version), active: version.id === selectedVersionId, onLoad: () => loadVersion(version) })
-                                                : _jsx("img", { src: `${daemonBase}${version.screenshotPath}`, alt: "" }), _jsxs("div", { className: "dide-version-main", children: [demo?.steps[version.id] && _jsx(DemoSteps, { version: version, steps: demo.steps[version.id], expanded: version.id === (historyTarget || selectedVersionId) }), !demo && _jsxs("div", { children: [_jsxs("div", { className: "dide-card-row", children: [_jsx("span", { className: "dide-version-title", children: version.name }), _jsx("span", { className: "dide-badge", "data-status": version.status, children: version.status ?? 'draft' })] }), _jsxs("div", { className: "dide-meta", children: [new Date(version.timestamp).toLocaleString(), " ", version.audit ? `· ${version.audit.health}/100` : ''] }), version.note && _jsx("div", { className: "dide-copy", children: version.note }), version.evidence && _jsxs("div", { className: "dide-receipt", children: [_jsxs("span", { children: [_jsx(Brief, { size: 12 }), version.evidence.briefId ? 'brief' : 'no brief'] }), _jsxs("span", { children: [_jsx(MousePointer2, { size: 12 }), version.evidence.selectedElement ? 'DOM' : 'page'] }), _jsxs("span", { children: [_jsx(Pencil, { size: 12 }), version.evidence.drawingPath ? 'drawing' : 'visual'] }), _jsxs("span", { children: [_jsx(MessageSquare, { size: 12 }), version.evidence.messageCount, " msgs"] })] })] }), _jsxs("div", { className: "dide-version-actions", "data-demo": !!demo, children: [demo?.steps[version.id] && _jsxs("button", { disabled: capturing, "aria-label": 'Replay ' + version.name, onClick: () => { setHistoryTarget(undefined); setReplay(version); }, children: [_jsx(Play, { size: 13 }), "Replay"] }), _jsxs("button", { className: "dide-btn-ghost", "aria-pressed": compare.includes(version.id), onClick: () => toggleCompare(version.id), children: [_jsx(GitCompareArrows, { size: 13 }), "Compare"] }), !sandbox && _jsxs("button", { className: "dide-btn-ghost", onClick: () => reviseVersion(version), children: [_jsx(Pencil, { size: 13 }), "Revise"] }), demo && _jsx("button", { disabled: capturing, className: "dide-btn", onClick: () => loadVersion(version), children: "Edit on canvas" }), !demo && _jsxs("details", { className: "dide-version-more", children: [_jsx("summary", { "aria-label": 'More actions for ' + version.name, children: _jsx(Ellipsis, { size: 17 }) }), _jsxs("div", { children: [_jsxs("button", { className: "dide-btn-ghost", onClick: () => changeVersionStatus(version, 'approved'), children: [_jsx(Check, { size: 10 }), "Approve"] }), !sandbox && _jsxs("button", { className: "dide-btn-ghost", onClick: () => client.send({ type: 'promote-version', id: version.id }), children: [_jsx(ArrowUp, { size: 13 }), "Promote"] }), _jsxs("button", { className: "dide-btn-ghost", onClick: () => changeVersionStatus(version, 'rejected'), children: [_jsx(Ban, { size: 10 }), "Reject"] }), version.workspaceCaptured && _jsxs("button", { className: "dide-btn-ghost", onClick: () => { if (window.confirm(`Restore captured files from ${version.name}? A rescue snapshot will be created first.`))
+                                                setPeek(true); }, onPointerLeave: () => { suppressPeek.current = false; setPeek(false); }, onClick: () => enterPreview(), children: [_jsx(Eye, { size: 18 }), _jsx("span", { children: "Preview" }), _jsxs("span", { id: "dide-preview-tip", role: "tooltip", children: ["Click to keep preview ", _jsx("kbd", { children: "P" })] })] })] })] })] }), !demo && replay?.recording && _jsx(RecordedReplay, { version: replay, base: daemonBase, close: () => setReplay(undefined) }), demo && replay && _jsx(demo.Replay, { version: replay, close: closeReplay, edit: () => { setReplay(undefined); loadVersion(replay); } }), historyTarget !== undefined && _jsx("dialog", { ref: historyDialog, "data-design-ide": "history", className: "dide-history-dialog", "aria-label": "Version history", onCancel: () => setHistoryTarget(undefined), onKeyDown: e => e.stopPropagation(), onClick: e => { if (e.target === e.currentTarget)
+                        setHistoryTarget(undefined); }, children: _jsxs("div", { className: "dide-timeline", children: [_jsxs("header", { children: [_jsx("h2", { children: "Version history" }), selectedElement && !demo && _jsx("button", { "aria-pressed": filterVersions, onClick: () => setFilterVersions(!filterVersions), children: "This element" }), _jsx("button", { "aria-label": "Close version history", onClick: () => setHistoryTarget(undefined), children: _jsx(X, { size: 16 }) })] }), _jsxs("section", { className: "dide-section", children: [_jsxs("div", { className: "dide-label", children: [_jsx(Camera, { size: 15 }), "New version"] }), _jsxs("div", { className: "dide-grid-2", children: [_jsx("input", { "aria-label": "Iteration name", className: "dide-input", value: captureName, onChange: (event) => { recordWorkspaceChange('Edit capture details', true); setCaptureName(event.target.value); }, placeholder: `Iteration ${versions.length + 1}` }), _jsx("input", { "aria-label": "Iteration note", className: "dide-input", value: captureNote, onChange: (event) => { recordWorkspaceChange('Edit capture details', true); setCaptureNote(event.target.value); }, placeholder: "What changed?" })] }), _jsxs("button", { className: "dide-btn", onClick: captureVersion, disabled: streaming || capturing || connection !== 'open', children: [capturing ? _jsx(Loader2, { className: "dide-loading", size: 12 }) : _jsx(Camera, { size: 12 }), capturing ? 'Capturing…' : sandbox ? 'Save editable copy for this session' : 'Capture screenshot + source + replay'] })] }), compareVersions.length === 2 && _jsxs("section", { className: "dide-section", children: [_jsxs("div", { className: "dide-section-head", children: [_jsxs("div", { className: "dide-label", children: [_jsx(GitCompareArrows, { size: 15 }), "Comparison"] }), _jsx("button", { className: "dide-iconbtn", "aria-label": "Clear comparison", onClick: () => { recordWorkspaceChange('Clear comparison'); setCompare([]); }, children: _jsx(X, { size: 12 }) })] }), _jsx(Compare, { versions: compareVersions, base: daemonBase })] }), _jsxs("section", { className: "dide-section", children: [_jsxs("div", { className: "dide-section-head", children: [_jsxs("div", { className: "dide-label", children: [_jsx(History, { size: 15 }), "Timeline"] }), _jsx("span", { className: "dide-meta", children: "choose two to compare" })] }), versions.length === 0 && _jsx("div", { className: "dide-empty", children: "No iterations yet. Capture before a meaningful design change." }), filterVersions && selectedElement && !versions.some(v => v.evidence?.selectedElement === selectedSelector) && _jsx("p", { className: "dide-meta", children: "No snapshots captured with this element selected." }), [...versions].reverse().filter(v => !(filterVersions && selectedElement) || v.evidence?.selectedElement === selectedSelector).map((version) => (_jsxs("article", { className: "dide-version", "data-current": version.id === historyTarget, "data-selected": compare.includes(version.id), children: [demo ? _jsx(DemoVersion, { version: version, index: versions.indexOf(version), active: version.id === selectedVersionId, onLoad: () => loadVersion(version) })
+                                                : _jsx("img", { src: `${daemonBase}${version.screenshotPath}`, alt: "" }), _jsxs("div", { className: "dide-version-main", children: [demo?.steps[version.id] && _jsx(DemoSteps, { version: version, steps: demo.steps[version.id], expanded: version.id === (historyTarget || selectedVersionId) }), !demo && _jsxs("div", { children: [_jsxs("div", { className: "dide-card-row", children: [_jsx("span", { className: "dide-version-title", children: version.name }), _jsx("span", { className: "dide-badge", "data-status": version.status, children: version.status ?? 'draft' })] }), _jsxs("div", { className: "dide-meta", children: [new Date(version.timestamp).toLocaleString(), " ", version.audit ? `· ${version.audit.health}/100` : ''] }), version.note && _jsx("div", { className: "dide-copy", children: version.note }), version.evidence && _jsxs("div", { className: "dide-receipt", children: [_jsxs("span", { children: [_jsx(Brief, { size: 12 }), version.evidence.briefId ? 'brief' : 'no brief'] }), _jsxs("span", { children: [_jsx(MousePointer2, { size: 12 }), version.evidence.selectedElement ? 'DOM' : 'page'] }), _jsxs("span", { children: [_jsx(Pencil, { size: 12 }), version.evidence.drawingPath ? 'drawing' : 'visual'] }), _jsxs("span", { children: [_jsx(MessageSquare, { size: 12 }), version.evidence.messageCount, " msgs"] })] })] }), _jsxs("div", { className: "dide-version-actions", "data-demo": !!demo, children: [(version.recording || demo?.steps[version.id]) && _jsxs("button", { disabled: capturing, "aria-label": 'Replay ' + version.name, onClick: () => { setHistoryTarget(undefined); setReplay(version); }, children: [_jsx(Play, { size: 13 }), "Replay"] }), _jsxs("button", { className: "dide-btn-ghost", "aria-pressed": compare.includes(version.id), onClick: () => toggleCompare(version.id), children: [_jsx(GitCompareArrows, { size: 13 }), "Compare"] }), !sandbox && _jsxs("button", { className: "dide-btn-ghost", onClick: () => reviseVersion(version), children: [_jsx(Pencil, { size: 13 }), "Revise"] }), demo && _jsx("button", { disabled: capturing, className: "dide-btn", onClick: () => loadVersion(version), children: "Edit on canvas" }), !demo && _jsxs("details", { className: "dide-version-more", children: [_jsx("summary", { "aria-label": 'More actions for ' + version.name, children: _jsx(Ellipsis, { size: 17 }) }), _jsxs("div", { children: [_jsxs("button", { className: "dide-btn-ghost", onClick: () => changeVersionStatus(version, 'approved'), children: [_jsx(Check, { size: 10 }), "Approve"] }), !sandbox && _jsxs("button", { className: "dide-btn-ghost", onClick: () => client.send({ type: 'promote-version', id: version.id }), children: [_jsx(ArrowUp, { size: 13 }), "Promote"] }), _jsxs("button", { className: "dide-btn-ghost", onClick: () => changeVersionStatus(version, 'rejected'), children: [_jsx(Ban, { size: 10 }), "Reject"] }), version.workspaceCaptured && _jsxs("button", { className: "dide-btn-ghost", onClick: () => { if (window.confirm(`Restore captured files from ${version.name}? A rescue snapshot will be created first.`))
                                                                                     client.send({ type: 'restore-version', id: version.id, confirm: true }); }, children: [_jsx(RotateCcw, { size: 10 }), "Restore"] }), _jsxs("button", { className: "dide-btn-ghost", "aria-label": `Delete ${version.name}`, onClick: () => { if (window.confirm(`Delete ${version.name}?`))
                                                                                     client.send({ type: 'delete-version', id: version.id }); }, children: [_jsx(Trash2, { size: 13 }), "Delete"] })] })] }), demo && !demo.steps[version.id] && _jsx("button", { "aria-label": 'Delete ' + version.name, disabled: version.id === selectedVersionId, title: version.id === selectedVersionId ? 'Switch versions before deleting' : 'Delete copy', onClick: () => { if (confirm('Delete this session copy?'))
                                                                     client.send({ type: 'delete-version', id: version.id }); }, children: _jsx(Trash2, { size: 14 }) })] })] })] }, version.id)))] })] }) }), commandOpen && (_jsx("dialog", { ref: commandDialogRef, className: "dide-command-backdrop", "data-design-ide": "commands", "aria-label": "Fieldwork commands", onCancel: () => setCommandOpen(false), onMouseDown: (event) => { if (event.target === event.currentTarget)
