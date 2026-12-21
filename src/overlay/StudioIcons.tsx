@@ -56,6 +56,7 @@ export const ArrowUpRight=glyph('M4 20 20 4M8 4h12v12');
 export const ExternalLink=glyph('M10 4H4v16h16v-6M10 14 21 3M14 3h7v7');
 export const Check=glyph('m4 12 5 5L20 6');
 export const X=glyph('M5 5l14 14M19 5 5 19');
+export const Plus=glyph('M5 12h14M12 5v14');
 export const Square=glyph('M6 4h12q2 0 2 2v12q0 2-2 2H6q-2 0-2-2V6q0-2 2-2Z');
 export const Scan=glyph('M3 8V3h5m8 0h5v5M3 16v5h5m8 0h5v-5M2 12h20');
 export const Copy=glyph('M9 9h12v12H9ZM5 15H3V3h12v2');

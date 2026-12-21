@@ -1,5 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowUp, Check, Copy, Eye, MousePointer2, RotateCcw, Scan, X, Palette, Type, Pencil, Code, FontSize, Tracking, Leading, Corner, InsetX, InsetY } from './StudioIcons.js';
+import { ArrowUp, Check, Copy, Eye, MousePointer2, RotateCcw, Scan, X, Palette, Type, Pencil, Code, ChevronDown, FontSize, Tracking, Leading, Corner, InsetX, InsetY } from './StudioIcons.js';
+import {AnimatePresence,motion,useReducedMotion} from 'motion/react';
+import {FRAME_FADE,FRAME_REDUCED} from './frame/frame-motion.js';
+import {Paint} from './Paint.js';
+import {StyleRules} from './StyleRules.js';
+import {ElementAudit,checksFor} from './ElementAudit.js';
+import type {UIElementAudit} from '../types.js';
 import { cssSelectorFor } from './elementPicker.js';
 import { previewCSS, rgbHex, type Drafts } from './liveStyles.js';
 
@@ -7,6 +13,7 @@ const controls = [
   ['font-size', 'Size', 1, 180, 1],
   ['letter-spacing', 'Tracking', -12, 24, 0.1],
   ['line-height', 'Line height', 1, 200, 1],
+  ['gap', 'Gap', 0, 160, 1],
   ['border-radius', 'Radius', 0, 100, 1],
   ['padding-inline', 'Inset X', 0, 120, 1],
   ['padding-block', 'Inset Y', 0, 120, 1],
@@ -78,6 +85,10 @@ export function PageStyles({ onPick, page }: { page:Document; onPick(el: HTMLEle
 interface EditorProps {
   page:Document;
   selector: string;
+  onCode():void;
+  audit:UIElementAudit;
+  onFix(edits:Drafts[string]):void;
+  refresh():void;
   drafts: Drafts;
   original: boolean;
   onCompare(value: boolean): void;
@@ -86,7 +97,9 @@ interface EditorProps {
   onPick(el: HTMLElement): void;
 }
 
-export function StyleEditor({ page:document, selector, drafts, original, onCompare, onChange, onHandoff, onPick }: EditorProps) {
+export function StyleEditor({ onCode,audit,onFix,refresh:recheck,page:document, selector, drafts, original, onCompare, onChange, onHandoff, onPick }: EditorProps) {
+  const [expanded,setExpanded]=useState(false);
+  const reduced=useReducedMotion();
   const [copy, setCopy] = useState('');
   const [, refresh] = useState(0);
   useEffect(() => {
@@ -106,22 +119,36 @@ export function StyleEditor({ page:document, selector, drafts, original, onCompa
   const rect = el.getBoundingClientRect();
   const computed = getComputedStyle(el);
   const edits = drafts[selector] ?? {};
-  const css = previewCSS(drafts);
+  const css = previewCSS({[selector]:edits});
+  const text=el.matches('button,input,select,textarea,a,label') || [...el.childNodes].some(node=>node.nodeType===3 && node.textContent?.trim());
+  const media=el.matches('img,picture,video,iframe,canvas');
+  const layout=/flex|grid/.test(computed.display);
+  const checks=checksFor(el,audit);
+  const count=checks.filter(c=>c.status==='review').length;
   return <section className="dide-section dide-editor">
     <div className="dide-section-head">
       <h3><Code size={17}/>{el.tagName.toLowerCase()} <small>{Math.round(rect.width)} × {Math.round(rect.height)}</small></h3>
       {el.parentElement && el.parentElement !== document.body && <button onClick={() => onPick(el.parentElement!)}><ArrowUp size={14}/>Parent</button>}
     </div>
-    <code className="dide-selector">{selector}</code>
-    <div className="dide-grid-2">{['color','background-color'].map((key,i) => {
-      const color = edits[key] ?? rgbHex(computed.getPropertyValue(key));
-      return <label key={key} className="dide-paint">
-        <input type="color" aria-label={i?'Fill color':'Text color'} value={color || '#ffffff'} onChange={e => onChange(key,e.target.value)} />
-        <span>{i?'Fill':'Text'}<b>{color || 'None'}</b></span>
-      </label>;
-    })}</div>
-    {controls.map(([key,label,min,max,step]) => {
-      const Icon = {'font-size': FontSize, 'letter-spacing': Tracking, 'line-height': Leading, 'border-radius': Corner, 'padding-inline': InsetX, 'padding-block': InsetY}[key];
+    <code className="dide-selector" title={selector}>{selector}</code>
+    <div className="dide-diagnostics">
+      <button className="dide-audit-jump" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>
+        <Scan size={15}/>Element checks<span data-review={!!count}>{count ? count+' to review' : 'No flags'}</span><ChevronDown size={14}/>
+      </button>
+      <AnimatePresence initial={false}>
+        {expanded && <motion.div initial={{height:0,opacity:0}} animate={{height:'auto',opacity:1}} exit={{height:0,opacity:0}}
+          transition={reduced?FRAME_REDUCED:FRAME_FADE} style={{overflow:'hidden'}}>
+          <ElementAudit checks={checks} fix={onFix} code={onCode} refresh={recheck}/>
+        </motion.div>}
+      </AnimatePresence>
+    </div>
+    <Paint el={el} edits={edits} change={onChange}/>
+    <div className="dide-quick-props">
+    {media && <label>Object fit<select value={computed.objectFit} onChange={e=>onChange('object-fit',e.target.value)}>
+      {['contain','cover','fill','none','scale-down'].map(fit=><option key={fit}>{fit}</option>)}
+    </select></label>}
+    {controls.filter(([key])=>key==='gap'?layout:key==='border-radius'||key.startsWith('padding')?!media||key==='border-radius':text).map(([key,label,min,max,step]) => {
+      const Icon = {'gap':Tracking,'font-size': FontSize, 'letter-spacing': Tracking, 'line-height': Leading, 'border-radius': Corner, 'padding-inline': InsetX, 'padding-block': InsetY}[key];
       const parsed = parseFloat(edits[key] ?? computed.getPropertyValue(key));
       const value = Number.isFinite(parsed) ? +parsed.toFixed(1) : key === 'line-height' ? Math.round(parseFloat(computed.fontSize)*1.2) : 0;
       return <div className="dide-scrub" key={key} data-edited={!!edits[key]}>
@@ -132,17 +159,16 @@ export function StyleEditor({ page:document, selector, drafts, original, onCompa
         <button title={'Reset '+label} disabled={!edits[key]} onClick={() => onChange(key)}>{value}</button>
       </div>;
     })}
-    <div className="dide-btn-row">
-      <button aria-pressed={original} disabled={!css} onClick={() => onCompare(!original)}>{original?<Pencil size={14}/>:<Eye size={14}/>}{original?'Show edits':'Original'}</button>
-      <button disabled={!drafts[selector]} onClick={() => onChange()}><RotateCcw size={14}/>Reset</button>
     </div>
+    <StyleRules el={el} edits={edits} change={onChange}/>
     {css && <div className="dide-preview-actions">
-      <span className="dide-meta">Preview only · {Object.keys(drafts).length} edited</span>
       <div className="dide-btn-row">
+        <button aria-pressed={original} onClick={() => onCompare(!original)}>{original?<Pencil size={14}/>:<Eye size={14}/>}{original?'Show edits':'Original'}</button>
+        <button aria-label="Reset" title="Reset this element" onClick={() => onChange()}><RotateCcw size={14}/></button>
         <button onClick={async () => {
           try { await navigator.clipboard.writeText(css); setCopy('Copied'); } catch { setCopy('Select CSS'); }
         }}>{copy==='Copied'? <Check size={14}/> : <Copy size={14}/>}{copy || 'Copy CSS'}</button>
-        <button className="dide-btn" onClick={() => onHandoff(css)}><Pencil size={14}/>Draft prompt</button>
+        <button className="dide-btn" title="Draft prompt" aria-label="Draft prompt" onClick={() => onHandoff(css)}><Pencil size={14}/>Prompt</button>
       </div>
       {copy==='Select CSS' && <textarea readOnly value={css} onFocus={e=>e.target.select()}/>}
     </div>}
