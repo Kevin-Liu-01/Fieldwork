@@ -25,9 +25,9 @@ flowchart LR
 
 `src/overlay/DesignIDEPanel.tsx` is the single product entry point. It owns:
 
-- edge-attached metal frame state, a toggleable/resizable overlay instrument bay joined to the top and bottom rails without changing host document width, one connected lower tool trapezoid, and viewport constraints;
-- selected-version state and actions for a keyboard-complete edge navigation rail;
-- an independently toggleable conversation tray above the trapezoid with message-level artifact receipts;
+- an overlay inspector, a prompt dock, a single application bar and optional rulers without changing the host document width;
+- selected-version state and actions for the keyboard-accessible project menu;
+- an independently toggleable conversation tray at the prompt with message-level artifact receipts;
 - compact projection of the last prompt/result and latest visual receipt around the live website;
 - persistent Vision Constructor brief;
 - DOM selection through `ElementPicker`;
@@ -43,9 +43,9 @@ Workspace undo/redo is an in-memory browser concern. Checkpoints restore local v
 
 The overlay is marked with `data-design-ide` and all capture/audit code must exclude those nodes. It is bundled as a single browser IIFE by esbuild.
 
-The frame presentation is split into `src/overlay/frame/` modules. `FrameChassis.tsx` renders four narrow perimeter rails plus bounded local SVG material bays for navigation, utility controls, the sidebar, conversation, and dock. It deliberately renders no viewport-sized SVG or mask layer: browser verification showed those surfaces could invalidate the host compositor during disclosure transitions. `frameGeometry.ts` retains tested normalized reference states, while the active chassis uses stable local coordinates and CSS sizing. `VersionRail.tsx` owns only rail focus, preview, and pin behavior; version selection and actions return to `DesignIDEPanel`. Motion remains local to rail layout/presence and other bounded content surfaces.
+The header, pointer-tracking `CanvasRulers`, `VersionRail` and floating tools live in the overlay. Rulers track viewport coordinates via scoped CSS variables, not React renders.
 
-The desktop instrument bay is deliberately an overlay: `html.dide-docked` keeps a zero right margin, while the perimeter rails and overlapping same-material bays form the visible website perimeter and connect directly to the bay. This prevents the instrumentation layer from changing application breakpoints. The seven primary actions share one bottom bay; the recent-message tray rests as a narrower collapsed capsule and expands vertically on request while remaining narrower than the toolbar. Both the tray and bay participate in workspace undo/redo, and hiding the bay recenters the lower surfaces without changing host document width. At compact widths the center title bay retracts before it can collide; on mobile the context bay becomes a connected overlay between the horizontal version track and attached trapezoid.
+The right inspector overlays the website. Only the available work area of the overlay changes when the inspector opens. The dock translates just enough to avoid the inspector. Chat opens above it without reflowing the prompt. Ruler drags and device presets share one preview iframe, preserving its state between resizes. A drag records one undo checkpoint.
 
 ### Local daemon
 

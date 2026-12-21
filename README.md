@@ -1,15 +1,13 @@
-# Design IDE
+# ![Design IDE](docs/design-ide.svg)
 
-Design IDE is a browser-native visual development studio for coding agents. It attaches to the application you are already running and keeps the exact DOM, design-system findings, agent conversation, annotations, source references, screenshots, and reversible source snapshots in one workflow.
-
-It is not a website builder and not a chat sidebar. The running application remains the canvas; Design IDE is the evidence and control layer around it.
+Draw on your running website, select a real element, or describe a change in the dock. Design IDE connects the page to your coding agent so you can watch edits land, compare versions, and keep the source in your project.
 
 ## What ships
 
-- **Live website chassis:** four bounded frosted-metal perimeter rails and SVG-backed navbar, utility, sidebar, conversation, and dock bays form one continuous cutout frame around the uncompressed running app; the sidebar overlays the canvas on desktop and becomes a full attached surface on mobile.
-- **Version navigation rail:** hover or focus the left-edge tick rail to preview visual iterations, click to select without restoring source, and open Evidence, Compare, or Revise directly; the rail becomes horizontal on mobile.
-- **Connected tool trapezoid:** color/tokens, chat, DOM selection, screenshot capture, drawing, audit, and the full command surface share one attached trapezoid instead of floating as separate controls.
-- **Conversation artifact tray:** a narrow collapsed capsule sits above the wider trapezoid, expands on demand, and keeps each message's brief, page/DOM, audit, drawing, response, and visual receipts directly beneath that message.
+- **Drafting canvas:** Select (V) targets components, including form fields. Browse (H) lets you use the website while the tools stay visible. Draw (D) annotates the active page. Right-click for more actions. Shift-right-click keeps the browser menu.
+- **Rulers:** click a tick or drag horizontally on the top scale for width or vertically on the left scale for height. Arrow keys step by 1 px, Shift by 10. Keep editing at any size. Reset the canvas with the dimensions button, or select Desktop.
+- **Versions:** use the version button beside the project to save a snapshot or browse with the arrow keys. Selecting a version does not restore files.
+- **Conversation:** open Chat beside the prompt for the transcript, drawings, file changes, and references.
 - **Vision Constructor:** a persistent objective, audience, product tension, forbidden-cliché list, fixture set, and acceptance criteria that can be locked before implementation.
 - **DOM inspector:** select the exact rendered element, generate a stable selector, audit its computed styles, and route relevant component sources.
 - **Page audit:** design-token, color, spacing, typography, radius, shadow, and motion findings with health and coverage metrics.
@@ -22,9 +20,7 @@ It is not a website builder and not a chat sidebar. The running application rema
 - **Command surface:** Command/Ctrl+K routes every major action.
 - **Reversible workspace:** Command/Ctrl+Z and redo shortcuts restore IDE changes, while Draw mode keeps independent stroke history and focused text fields retain native editing undo.
 
-The overlay uses ABC Monument Grotesk as its primary interface family when
-installed, with Monument-family and system grotesk fallbacks. Technical receipts
-remain mono.
+The IDE bundles [Katagami Round](https://katagami.kevinliu.studio/download) locally. The website keeps its own fonts.
 
 ## Quick start
 
@@ -83,7 +79,20 @@ Disable agent execution while retaining audit, board, token, annotation, and ver
 npx design-ide --agent none
 ```
 
-The daemon checks whether the selected CLI is available and reports readiness in the studio. It does not copy credentials into the project.
+The daemon checks whether the selected CLI is available and reports readiness in the studio. It does not copy credentials into the project. Codex runs at low reasoning effort for interactive edits, including resumed turns. Set `designIDE({ codexReasoningEffort: 'inherit' })` to use your CLI default, or choose `medium` or `high`. The Altura example uses `gpt-6-luna`; set `DESIGN_IDE_MODEL` when launching the example to override it. Other projects keep their configured model.
+
+For a persistent Codex connection with streamed replies and file activity, use a Codex CLI with app-server support and set `liveStylesheets: []` in the Vite plugin. Omit both `liveStylesheets` and `liveSources` to keep the CLI execution path.
+
+To also allow quick CSS edits, list project-relative stylesheets explicitly, e.g. `designIDE({ agentProvider: 'codex', liveStylesheets: ['guide.css'] })`. For a single ID target with one matching source rule, Codex can return up to six style values in order. Try “Give this button a deep navy background, white text, 14px corners and a soft shadow.” The submitting page renders each complete, validated value while Codex works. Design IDE checks the original file, saves the complete patch atomically, drops the live preview and checks the visible result. An available root font is also supported. Other edits use source streaming if enabled, or the full agent. These file lists limit the quick writers, not the full agent’s usual workspace access.
+
+### Design workflow
+
+- **Preview:** hover for the original, move away to return, or click to keep previewing. **P** previews edits. Switch between Original and Edits when drafts exist. Press **Esc** to return. Neither action undoes a source edit.
+- Settings opens page colors, typography, tokens and the brief. In the dock, the agent menu selects Edit or Explore when available. Codex and Claude Code logos come from [Lobe Icons](https://github.com/lobehub/lobe-icons), bundled locally.
+
+- **Chat** defaults to Edit. Explore opens a separate read-only Codex thread for questions and research. Web references appear as links with a Pin action; no external page is embedded. Pin up to four for your next edit, or remove them in the composer. Pins stay attached until removed or reloaded.
+- **Inspect** targets a real element. Draw an arrow for a more direct request; the marked element stays selected for follow-ups. The mic in chat and drawing uses browser speech recognition if supported. Your browser may use a speech service. Review or type over the transcript before sending.
+- **Ideas** searches the project's reference catalog. Pin a reference to chat or star it for the brief. **History** compares and restores saved versions. Use the command menu for the design brief, page styles, audits and tokens.
 
 ## Configuration
 
@@ -187,7 +196,35 @@ npm run check
 npm run example
 ```
 
-Open [http://127.0.0.1:5173](http://127.0.0.1:5173). The example intentionally contains design-system violations so the inspector and page audit have useful evidence.
+Open [Altura](http://127.0.0.1:5173), the example trail guide. The route statistics are illustrative.
+
+### Streaming real source edits
+
+Use the **Edit** field at the bottom of the page. Try “Add a route search field and filter the results as I type.” Open the conversation for the files changed. **Saved** means the daemon has replaced a file on disk; it is not a browser-only preview or a test result.
+
+Use `designIDE({ liveSources: 'auto' })` on a trusted Vite project with a root `index.html` to include the page, its local scripts, stylesheets and client imports. No component catalog, JSON presets or DOM bindings are needed. For a narrower working set, list the files explicitly instead:
+
+```js
+designIDE({
+  agentProvider: 'codex',
+  liveSources: ['index.html', 'src/App.tsx', 'src/styles.css']
+})
+```
+
+- Use paths relative to the Vite root. The streaming path accepts HTML, CSS, JS, JSX, TS and TSX (up to 16 files and 38,000 characters combined). Use a small working set, not an entire repository. The source is sent to Codex; only include trusted client code without secrets.
+- A tool-free Codex turn generates incremental edits against numbered original lines. The daemon checks syntax, verifies the file hasn't changed, atomically replaces it and confirms the write. **Stop** keeps completed writes. Syntax checks do not guarantee behavior. Generated JavaScript runs in the local site like any code you edit.
+- Vite handles normal hot updates. For script-free HTML with an explicit body the plugin can also update the page in place as new controls, styles and scripts arrive. Existing script changes, unsupported page structures or missing HMR boundaries can require a reload.
+- For out-of-scope edits, the regular coding agent can read the project, create files or finish partially applied work. The full agent is **not** restricted by `liveSources`. Explore remains read-only. First-save and completion times depend on the model and request.
+
+For a multi-file test, find a reference in **Explore**, pin it, switch to **Edit**, and ask for a hero change that includes an interaction. Altura accepts updates to the markup inside `#guide` and the code in `guide.js` without navigating. Keep the mount function scoped to its supplied root and register global listeners with its abort signal. Vite updates `guide.css` separately. If a partial update cannot mount, the demo keeps the last working page until the matching files arrive.
+
+The agent pointer follows the selection or the updated part of the page. A host app can retarget it after rendering by dispatching `window.dispatchEvent(new CustomEvent('design-ide:render', { detail: element }))` with the updated DOM element. Other apps still need their own hot-update support. Changes to the bootstrap, build configuration, or dependencies may require a reload.
+
+Press **D**, draw a box around “Explore trail” or point at it with an arrow, and add a note like “Make this a white button with dark green text.” Press **⌘/Ctrl+Enter** or **Implement** to request a source edit. The daemon saves the sketch and attaches it to full Codex requests alongside the viewport, marked targets and brief. Quick CSS edits skip image processing by the model. The disk icon saves without running an agent. The tray shows live activity and the result; open Chat for the full sketch and response.
+
+For one target, try “Change this button background to #87eac1” or “Set the font size to 24px”. A **Preview** label indicates a temporary browser style, not a saved change. This also works in chat with visual context for selected elements or a main font already available on the page. Matching CSS rules help the agent locate the source. The preview clears on completion, error, disconnection or stop; stopping does not undo file edits already made by the agent. Ambiguous or multi-target changes go directly to the agent.
+
+Demo photos from Unsplash: [Giuseppe Mondì](https://unsplash.com/photos/hBqNu0-gMbg), [kai muro](https://unsplash.com/photos/rE0PPBEr1n8), [Massimiliano Morosinotto](https://unsplash.com/photos/61oIlQD56DU), and [Guillaume Briard](https://unsplash.com/photos/Lo98seJM71o).
 
 ## Architecture
 

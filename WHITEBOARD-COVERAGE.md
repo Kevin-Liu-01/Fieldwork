@@ -6,10 +6,10 @@ Audited against the Design IDE specification captured in Kevin’s agent-OS whit
 | --- | --- | --- |
 | Attach to localhost without replacing the app | Complete | Vite injection and a development-only manual script keep the running app as the canvas. |
 | Preserve the agent thread | Complete | `.design-ide/session.json` survives reloads and persists typed brief, page/DOM, audit, drawing, response, error, and visual receipts with the message that produced them. |
-| Frame the live website with prompt/result context | Complete | A continuous frosted-metal chassis joins the top rail, toggleable cutout right instrument bay, thin lower rail, message/artifact tray, and tool trapezoid without compressing the host page. |
-| Keep high-frequency controls at the canvas edge | Complete | One connected trapezoid rises from the lower rail and encapsulates Colors, Chat, DOM, Capture, Draw, Audit, and More without a seven-color navigation stack. |
-| Keep chats and their artifacts above the controls | Complete | The independently toggleable tray projects recent messages with artifact receipts directly below each message; Full thread reveals the durable transcript. |
-| Let the context rail disappear cleanly | Complete | The sidebar is independently toggleable, participates in workspace undo/redo, and reconnects/recenters the remaining frame surfaces without changing host width. |
+| Frame the live website with prompt/result context | Complete | A drafting canvas with optional pixel rulers and an overlay inspector keeps the host viewport intact. |
+| Keep high-frequency controls at the canvas edge | Complete | Click or right-click a component for local actions. Draw, Chat and Preview share the prompt dock. |
+| Keep chats and their artifacts above the controls | Complete | Chat opens the transcript directly above the prompt, with artifacts under their messages. |
+| Let the context rail disappear cleanly | Complete | The sidebar is independently toggleable, participates in workspace undo/redo, and keeps the prompt visible without changing host width. |
 | Make workspace changes reversible | Complete | Command/Ctrl+Z and redo shortcuts restore navigation, settings, brief, token, filtering, capture, and status checkpoints; annotation strokes have independent history. |
 | Preserve every meaningful UI state | Complete | Screenshot plus conservative source-tree snapshot per version. |
 | Select exact DOM or visual region | Complete | DOM picker, stable selector, element audit, and screenshot annotation canvas. |

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="68" viewBox="0 0 300 68" role="img" aria-labelledby="name">
+  <title id="name">Design IDE</title>
+  <path fill="#202124" d="M0 0H300V6H275Q268 6 265 13L248 56Q244 66 234 66H0Z"/>
+  <g fill="#8ac7ff" transform="translate(16 12) scale(1.75)">
+    <path d="M1 3h3.5v18H1zM6.5 3a9 9 0 0 1 0 18v-3.5a5.5 5.5 0 0 0 0-11z"/>
+    <path d="M6.5 3H23v3.5H12zM14 10.25h7.5v3.5H14zM6.5 21H23v-3.5H12z"/>
+  </g>
+  <text x="72" y="43" fill="#fafafa" font-family="Katagami Round, system-ui, Helvetica Neue, Arial, sans-serif" font-size="31" font-weight="600" letter-spacing="-1.65">Design<tspan fill="#c0c4cd" font-weight="400" dx="5">IDE</tspan></text>
+</svg>

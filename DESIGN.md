@@ -6,22 +6,19 @@ Design IDE is an instrument panel attached to the real application, not a chat b
 
 ## Visual Thesis
 
-Precision instrument meets quiet wearable hardware.
+**Drafting table.** The mark is built from a single upright, a D bowl, and three outward arms that finish the E. Use the standalone mark in the toolbar next to the project, reserving the full wordmark for documentation.
 
-- Frosted silver, graphite, and white define the chrome; status is communicated by labels, symbols, depth, and weight instead of a rainbow of semantic colors.
-- One-pixel graphite edges, inset metal highlights, continuous segmented borders, chamfered cutouts, and restrained inner radii create a premium hardware surface without ornamental linework.
-- ABC Monument Grotesk is the preferred interface family, with Monument Grotesk and Helvetica Neue fallbacks; PP Monument Extended is reserved for display moments when available. Mono remains limited to receipts and technical metadata.
-- Color appears only when color itself is the material being edited, such as token or drawing controls.
-- The host application remains the focal object. Context lives in a right rail and high-frequency actions live in a compact bottom dock.
+- The website is the canvas. Pair pixel scales and blue pointer ticks with direct component actions, a single prompt dock and a neutral top bar. Avoid decorative perimeter geometry.
+- Blue identifies the primary action, selection, focus and live activity. Pair state color with text or an icon. Completion and error use distinct temporary signals.
+- Use bundled Katagami Round for the interface, mono only for technical values. Never restyle the host typography.
+- The agent prompt is the fastest route from intent to implementation. Expose Edit/Explore through a labeled mode menu, with dictation and submit beside the prompt; keep long conversations and artifacts in the workspace. An activity meter, last saved line, and elapsed time make individual edits observable without opening a panel.
+- Build actions on the 24-unit grid in [StudioIcons](src/overlay/StudioIcons.tsx). Use the locally bundled [Lobe Icons](https://github.com/lobehub/lobe-icons) marks for Codex and Claude Code only when identifying the provider.
 
 ## Interaction Thesis
 
-- The implemented unified geometry, integrated navbar, rounded bay system, and left-side version navigator are specified in [`FRAME-SYSTEM-SPEC.md`](FRAME-SYSTEM-SPEC.md).
-- High-frequency controls respond immediately; context-view swaps use a brief directional reveal so spatial changes remain legible.
-- The IDE chassis is flush with every viewport edge. Its resizable right instrument bay overlays the live canvas instead of changing document width, joins directly to the top and bottom rails, and can be fully toggled without disturbing the host layout.
-- The bounded perimeter rails, SVG-backed navbar bays, sidebar bridge, conversation tray, and one seven-action trapezoid read as a connected frame. Rounded Bézier shoulders and overlapping same-material junctions translate the original whiteboard silhouette into flat UI geometry without ornamental linework.
-- A compact left version rail previews visual iterations on hover or focus and selects them on click without restoring source. It becomes horizontal on mobile and exposes Evidence, Compare, and Revise from the preview.
-- The message/artifact tray is independently toggleable above the trapezoid. It rests as a narrower collapsed capsule, expands only when requested, and keeps every visible message's relevant brief, page/DOM, audit, drawing, response, error, and visual receipts immediately below the message content.
+- Hover Preview to reveal the saved page. Leave to return, click to stay, or press P to preview edits. Escape returns to the editor without changing source.
+- See [the canvas contract](FRAME-SYSTEM-SPEC.md) for placement and motion. The right inspector overlays the page, never resizing it.
+- Preview versions beside the project name or open History. Selecting a version does not restore source.
 - Default views summarize prompt/result, context, and the latest visual receipt; progressive disclosure, direct tools, and Command/Ctrl+K reveal deeper capability without stacking explanatory text in the primary frame.
 - Every consequential action produces evidence: audit findings, screenshot, source snapshot, agent message, or approval state.
 - Destructive restore/delete actions require explicit confirmation. Restores create a rescue snapshot first.
@@ -33,23 +30,23 @@ Precision instrument meets quiet wearable hardware.
 
 | Token | Value | Role |
 | --- | --- | --- |
-| `color.ink` | `#171a1e` | Graphite edges, primary text, focus, status, and strong controls |
-| `color.paper` | `#e9ebea` | Frosted silver frame canvas |
-| `color.paper.raised` | `rgba(250, 251, 250, 0.48)` | Raised glass-metal cards and fields |
-| `color.signal` | `#171a1e` | Active state and primary visual signal |
-| `color.focus` | `#2d3238` | Keyboard focus and linked evidence |
-| `space.unit` | `4px` | Component rhythm |
-| `space.layout` | `8px` | Layout rhythm |
-| `radius.control` | `2px` | Operational controls |
-| `motion.fast` | `120ms` | Hover and press response |
-| `motion.panel` | `240ms` | Dock/collapse transition |
+| `--metal` | `#202124` | Canvas tools and panels |
+| `--well` | `#141518` | Recessed fields |
+| `--tile` | `#303136` | Raised surface |
+| `--text` | `#f6f7fb` | Primary type |
+| `--muted` | `#c0c4cd` | Secondary labels |
+| `--accent` | `#2498ff` | Signal |
+| `--tint` | `#8ac7ff` | Focus, marks and selected text |
+| `--feedback` | `140ms` | Press and hover |
+| `--enter` | `180ms` | Reveal |
+| `--spring` | `255ms` | Panel transitions |
 
 ## Product Surfaces
 
 1. **Frame** — the running app, viewport presets, last prompt/result, proof state, and latest selection picture.
-2. **Tool trapezoid** — Colors, Chat, DOM, Capture, Draw, Audit, and More share one connected high-frequency control surface.
-3. **Conversation tray** — toggleable recent messages with message-level artifact receipts; Full thread opens the durable conversation surface.
-4. **Context rail** — toggleable switchable Frame, Brief, Evidence, and Sources views; Inspect, Thread, and Colors open directly from actions.
+2. **Dock** — Draw, the prompt, Chat and Preview stay anchored together. Click a component to target it, or right-click for the full menu.
+3. **Conversation** — Chat reveals the transcript above the prompt with artifacts following each message.
+4. **Inspector** — Styles, Inspect, Ideas and History. Settings opens colors, typography, tokens, audits and the brief.
 5. **Brief** — objective, audience, visual direction, tension, forbidden clichés, fixtures, and proof criteria.
 6. **Inspect** — DOM selection, element/page audits, task-specific spacing/color/motion requests, component-source routing.
 7. **Thread** — persistent configured-agent conversation with opt-in visual context and automatic brief context.
