@@ -64,6 +64,40 @@ Start your usual Vite development server. The overlay runs during development on
 
 **Trust boundary:** Only enable editing for a trusted local app. Scripts on its allowed origin can read and write approved frontend files (64 KB per file). List only browser-safe sources. The file list limits the editor and fast writers, not the actions a local coding agent can take.
 
+## React and Next.js replay
+
+**React + Vite:** Set `liveSources: 'auto'` on a trusted small app, or list the entry and all its local client imports. Use a standard `<script type="module" src="/src/main.tsx">` entry. Fieldwork replays the archived JSX or TSX with a bundled React runtime. Pause to click a button or type, then rewind to remount the earlier revision.
+
+**Next.js:** Run your Next dev server and the Fieldwork CLI from the app root in separate terminals. Use the exact origin shown in your browser. For example:
+
+```sh
+npx fieldwork --origin http://localhost:3000 --agent codex --sources app/Picker.tsx,app/controls.ts
+```
+
+In the root layout, import `Script` from `next/script` and include this inside `<body>`:
+
+```tsx
+{process.env.NODE_ENV === 'development' && (
+  <Script src="http://127.0.0.1:9876/overlay.js" />
+)}
+```
+
+Mark the parent of each default-exported Client Component you want to replay. Use a project-relative source path, not a generated Next chunk. Pass only public, JSON-serializable props; omit the props attribute if there are none.
+
+```tsx
+const props = { label: 'Parcels' };
+return (
+  <div
+    data-fieldwork-component="app/Picker.tsx"
+    data-fieldwork-props={JSON.stringify(props)}
+  >
+    <Picker {...props} />
+  </div>
+);
+```
+
+List only the browser-safe modules and styles you need in `--sources`, including local dependencies. Never include server files or secrets. The recorded page supplies the surrounding server-rendered layout. Fieldwork mounts the marked components with their recorded props; it does **not** start a Next server or replay server actions. The sandbox supports relative module imports, React 18, React DOM and the automatic JSX runtime. Router context, custom aliases, third-party packages and live API calls aren't provided. Unsupported graphs fall back to captured HTML and CSS. See the [tested fixtures](scripts/test-framework-replay.mjs).
+
 ## Edit a page
 
 | View | What follows the selection |
@@ -135,7 +169,7 @@ The configuration filename and state directory retain their original Design IDE 
 - **No overlay:** Check the Vite terminal for the daemon URL. If port 9876 belongs to another project, set a different plugin `port` and restart. A production build of your host app intentionally omits the IDE.
 - **Save disabled:** Select an element, check the stylesheet name, and verify the file is listed in your configuration. Resolve any syntax errors or unsaved non-CSS draft first. The preview can keep the last valid CSS while you type.
 - **No matching source:** Open the project file picker. Generated DOM, runtime styles, cross-origin stylesheets and source maps may not resolve to the original component. Use Computed to inspect what the browser actually rendered.
-- **Not using Vite:** Run `npx fieldwork --root . --agent codex --origin http://127.0.0.1:3000` and include `<script src="http://127.0.0.1:9876/overlay.js" defer></script>` only in development. Substitute your exact app origin. The standalone CLI does not opt files into the source editor.
+- **Not using Vite:** Run `npx fieldwork --root . --agent codex --origin http://127.0.0.1:3000` and include `<script src="http://127.0.0.1:9876/overlay.js" defer></script>` only in development. Substitute your exact app origin. Pass `--sources` to opt specific frontend files into the editor and replay.
 
 ## Development
 
@@ -145,6 +179,7 @@ The configuration filename and state directory retain their original Design IDE 
 | `npm run test:sync` | Run Chrome against a temporary Vite fixture. Checks both editing directions, sibling isolation, save, reload and conflicts. Run after building; uses ports 15893 and 19076. |
 | `npm run test:recording` | Opt-in test with **two real Codex requests** (uses your CLI login and quota). After building, run against an isolated Vite fixture with Chrome on ports 15894 and 19078. |
 | `npm run test:live-replay` | Opt-in **real Codex** multi-file replay test on ports 15897 and 19081. Checks archived JS via a TypeScript entry, HTML, CSS, isolated interactions after changing the checkout, and rewind. |
+| `npm run test:frameworks` | Opt-in **two real Codex requests** after building. Runs React/Vite and Next.js App Router in Chrome on ports 15902–15903 and 19085–19086. Tests pre-save clicks, rewind and changed working copies. |
 | `npm run build:demo` | Build the browser-only playground in `demo-dist/`. Serve this directory over HTTP. |
 | `node scripts/test-playground.mjs [base-url]` | Check metadata, guides, social cards, search, mobile layouts, replays, drafts and version comparison in Chrome. Defaults to production. |
 | `node scripts/record-altura.mjs N [previous-run-dir]` | Opt-in: after building, run 1, 2 and 3 in order with Chrome and a full Git checkout. Pass the previous printed directory to runs 2 and 3. Sends five real Codex requests in total on ports 15895 and 19079. Review the results; runs vary. |
