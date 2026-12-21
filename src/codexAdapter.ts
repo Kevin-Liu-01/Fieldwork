@@ -165,6 +165,11 @@ export class CodexAdapter implements AgentAdapter {
           handlers.onDone('Implemented in '+[...source.changes].map(file=>'`'+file+'`').join(', ')+'.',result.threadId);
           return;
         }
+        if (source.maxWidth) {
+          this.running=false;
+          handlers.onError('Stopped at the mobile CSS boundary. '+(source.changes.size ? 'Review the mobile rules already saved.' : 'No edits saved.'));
+          return;
+        }
         handlers.onActivity?.('reading',result.text.trim()==='MORE' ? 'Checking project context' : 'Continuing in source');
         prompt+='\nLive edits already saved in: '+([...source.changes].join(', ')||'no files')+'. These edits are partial. Inspect what remains and implement any missing layout, styling or behavior before replying.';
       }

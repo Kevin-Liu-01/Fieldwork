@@ -16,6 +16,36 @@ describe('incremental frontend edits',()=>{
   });
   afterEach(()=>rmSync(root,{recursive:true,force:true}));
 
+  it('keeps the entire stylesheet intact when a mobile edit targets shared lines',()=>{
+    const css='.row {display:flex}\n.row[aria-current=true]::after {outline:2px solid red}\n';
+    write('theme.css',css);
+    const source=planSource(root,['index.html','theme.css'],'Update only the mobile layout up to 680px',390)!;
+    const saved=vi.fn();
+    const first='A2=.row[aria-current=true] { background:coral }\n';
+    source.push(first,saved);
+    expect(read('theme.css')).toBe(css+'\n@media (max-width:680px) {\n  .row[aria-current=true] { background:coral }\n}\n');
+    expect(saved).toHaveBeenCalledWith('theme.css',5,expect.any(String));
+    const second=first+'A1+.row { gap:1rem }\nDONE';
+    source.push(second,saved);
+    expect(source.complete(second)).toBe(true);
+    expect(read('theme.css')).toContain('background:coral }\n  .row { gap:1rem }\n}');
+    expect(read()).toBe(page);
+  });
+
+  it.each(['A1+} .row {display:none}', 'A1+@media (min-width:700px) {body{color:red}}',
+    'B1+<p>Other file</p>', 'A1+body {}'])('stops unsafe mobile overrides: %s',patch=>{
+    const css='@media (max-width:960px) {}\n@media (max-width:600px) {}\n@media (max-width:360px) {}';
+    write('theme.css',css);
+    const source=planSource(root,['index.html','theme.css'],'Redesign just the mobile layout',390)!;
+    expect(source.maxWidth).toBe(600);
+    const output=patch+'\nDONE';
+    source.push(output,vi.fn());
+    expect(source.complete(output)).toBe(false);
+    expect(read('theme.css')).toBe(css);
+    expect(read()).toBe(page);
+    expect(planSource(root,['theme.css'],'Redesign the layout across mobile and desktop',390)?.maxWidth).toBeUndefined();
+  });
+
   it('saves only complete instructions, in order, before the final message',()=>{
     const source=plan('index.html');
     const saved=vi.fn();

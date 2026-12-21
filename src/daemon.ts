@@ -472,7 +472,8 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
           if (live && !patch && !request.explore && (!request.context?.drawingPath || image) && options.liveSources) {
             try {
               const files=typeof options.liveSources==='function' ? options.liveSources() : options.liveSources;
-              streamPlan=planSource(projectRoot,files,request.content);
+              const viewport=message.type==='drawing-snapshot' ? message.viewport : request.context?.viewport;
+              streamPlan=planSource(projectRoot,files,request.content,viewport?.width);
             }
             catch { /* Fall back to the ordinary editor for unsupported source files. */ }
           }

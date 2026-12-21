@@ -53,6 +53,23 @@ export function isClientSource(file:string) {
     !/(^|\/)(?:node_modules|dist|vendor|build|public|server|api)\//.test(file);
 }
 
+// Only infer a breakpoint for an explicitly limited styling request, never
+// just because the designer happens to be looking at a phone-sized canvas.
+function mobileScope(request:string, css:string, width?:number) {
+  const limit=request.match(/\b(?:max-width\s*:?|up to|at most|≤)\s*(\d{3,4})\s*px\b/i);
+  if (!/\b(?:mobile|phone)\b/i.test(request) ||
+      !/\b(?:layout|css|styles?|styling|spacing|colors?|typography|font|padding|margin|grid|redesign|restyle)\b/i.test(request) ||
+      /\b(?:functionality|behavior changes|javascript|logic|on\s*click)\b/i.test(request)) return;
+  if (limit) return Number(limit[1]);
+  if (!/\bonly\b|\bjust\b|desktop\s+(?:unchanged|stays? the same)/i.test(request) || !width) return;
+  const points:number[]=[];
+  postcss.parse(css).walkAtRules('media',rule=>{
+    const match=rule.params.match(/^\(\s*max-width\s*:\s*(\d+)px\s*\)$/i);
+    if (match && +match[1]>=width) points.push(+match[1]);
+  });
+  return points.sort((a,b)=>a-b)[0];
+}
+
 function openSource(root:string,file:string) {
   if (!isClientSource(file)) throw Error('Not a frontend source file');
   const path=join(realpathSync(root),file);
@@ -82,7 +99,8 @@ function openSource(root:string,file:string) {
   let staged:Map<number,string[]>|undefined;
   const pending:string[]=[];
   let anchor=0;
-  return {file,original,insertionHint, commit(start:number,end:number,insert:boolean,code:string,grouped=false) {
+  const scopedRules:string[]=[];
+  return {file,original,insertionHint, commit(start:number,end:number,insert:boolean,code:string,grouped=false,maxWidth?:number) {
     if (loader==='html' && insert && /^\s*<\/style>\s*$/i.test(original[start-1]) && /^\s*[^<>]+\{/.test(code)) {
       start--; end--;
     }
@@ -92,9 +110,19 @@ function openSource(root:string,file:string) {
     }
     if (pending.length && (anchor!==start || !insert)) return false;
     const chunk=[...pending,code].join('\n');
-    if (start<1 || end>original.length || end<start || (insert && end!==start)) return false;
     const next=new Map(staged ?? edits);
-    for (let i=start;i<=end;i++) {
+    if (maxWidth) {
+      // A model can miscount lines or point at a global selector. Only append
+      // complete selector rules; the editor owns the wrapper and its location.
+      if (loader!=='css' || grouped) return false;
+      let rule;
+      try { rule=postcss.parse(code); } catch { return false; }
+      if (!rule.nodes.length || !rule.nodes.every(n=>n.type==='rule' && n.nodes.length &&
+          n.nodes.every(child=>child.type==='decl'))) return false;
+      scopedRules.push('  '+code.trim());
+      next.set(original.length,[original.at(-1)!, '@media (max-width:'+maxWidth+'px) {',...scopedRules,'}', '']);
+    } else if (start<1 || end>original.length || end<start || (insert && end!==start)) return false;
+    else for (let i=start;i<=end;i++) {
       if (!insert && next.has(i)) return false;
       next.set(i,insert?[...next.get(i)??[original[i-1]],chunk]:i===start?[chunk]:[]);
     }
@@ -107,7 +135,7 @@ function openSource(root:string,file:string) {
       pending.length=0;
     }
     catch {
-      if (staged || !insert || chunk.length>12000) return false;
+      if (maxWidth || staged || !insert || chunk.length>12000) return false;
       pending.push(code);
       anchor=start;
       const endTags=loader==='html' && containerEnd(chunk);
@@ -135,20 +163,27 @@ function openSource(root:string,file:string) {
 }
 
 /** Only the local project can opt files in. Browser data never chooses a path. */
-export function planSource(root:string, files:string[], request:string) {
+export function planSource(root:string, files:string[], request:string, viewportWidth?:number) {
   if (!files.length || !/^(?:please )?(?:create|build|make|change|move|add|insert|redesign|replace|rewrite|implement|turn|restyle|update|remove|put|give|rework|design)\b/i.test(request.trim())
       || /\b(?:preview only|do not (?:edit|modify|implement)|don't edit|explain|no changes|read[- ]only|plan only)\b/i.test(request)) return;
   if (files.length>16) return;
-  const sources=[...new Set(files)].map(file=>openSource(root,file));
+  const unique=[...new Set(files)];
+  const styles=unique.filter(file=>file.endsWith('.css'));
+  const named=styles.filter(file=>request.includes(file));
+  const sheet=named.length===1 ? named[0] : styles.length===1 ? styles[0] : undefined;
+  const candidate=sheet && openSource(root,sheet);
+  const maxWidth=candidate ? mobileScope(request,candidate.original.join('\n'),viewportWidth) : undefined;
+  const sources=maxWidth && candidate ? [candidate] : unique.map(file=>candidate && candidate.file===file ? candidate : openSource(root,file));
   if (sources.reduce((n,s)=>n+s.original.join('\n').length,0)>38000) return;
-  const prompt=sources.map((source,index)=>String.fromCharCode(65+index)+' '+source.file+source.insertionHint+'\n'+source.original.map((line,i)=>(i+1)+' '+line).join('\n')).join('\n\n');
+  const prompt=sources.map((source,index)=>String.fromCharCode(65+index)+' '+source.file+source.insertionHint+'\n'+source.original.map((line,i)=>(i+1)+' '+line).join('\n')).join('\n\n')+
+    (maxWidth ? '\nMobile CSS overrides only. The editor appends each rule inside @media (max-width:'+maxWidth+'px). Output A1+ followed by one complete CSS selector rule per line, then DONE. No media wrapper, deletions, groups or other files. Preserve existing rules by overriding just the needed properties.' : '');
   const changes=new Set<string>();
-  let cursor=0,terminal='',invalid=false;
+  let cursor=0,terminal='',invalid=false,scopedCount=1;
   let group=false, last='';
   // Keep one instruction back until END so commit validates the combined file.
   let fileInGroup='';
   return {
-    prompt,changes,
+    prompt,changes,maxWidth,
     push(output:string, saved:(file:string,line:number,code:string)=>void) {
       let end;
       while (!invalid && (end=output.indexOf('\n',cursor))!==-1) {
@@ -180,14 +215,14 @@ export function planSource(root:string, files:string[], request:string) {
         if (line==='DONE'||line==='MORE') { terminal=line; continue; }
         const m=/^([A-P])(\d+)(?:-(\d+))?([+=]) ?([\s\S]+)$/.exec(line);
         const src=m && sources[m[1].charCodeAt(0)-65];
-        const result=m && src && m[5].length<=12000 && src.commit(+m[2],+(m[3]||m[2]),m[4]==='+',m[5],group);
+        const result=m && src && m[5].length<=12000 && src.commit(+m[2],+(m[3]||m[2]),m[4]==='+',m[5],group,maxWidth);
         if (!m || !src || !result) {
           invalid=true;
           return;
         }
         if (result==='pending') continue;
         changes.add(src.file);
-        saved(src.file,+m[2],m[5]);
+        saved(src.file,maxWidth ? src.original.length+1+scopedCount++ : +m[2],m[5]);
       }
     },
     complete(output:string) {
