@@ -1,10 +1,11 @@
 import type {ClientMessage,InkEvent} from '../protocol.js';
 import {capturePage} from './screenshot.js';
+import {captureReplayPage} from './replayPage.js';
 import {projectStroke,type Stroke} from './marks.js';
 
 // Shared wall-clock origin with the local daemon, including across HMR.
 const now=()=>performance.timeOrigin+performance.now();
-type Frame={at:number;image:Promise<string|null>};
+type Frame={at:number;image:Promise<string|null>;page?:ReturnType<typeof captureReplayPage>};
 type Untimed<T>=T extends InkEvent?Omit<T,'at'>:never;
 export class CanvasRecorder {
   private ink:InkEvent[]=[];
@@ -12,10 +13,22 @@ export class CanvasRecorder {
   private pending=new Set<Promise<void>>();
   private active=false;
   private generation=0;
-  constructor(private send:(event:ClientMessage)=>void){}
+  constructor(private send:(event:ClientMessage)=>void,private key:string){}
+  private track(active:boolean){
+    this.active=active;
+    try{
+      if(active)sessionStorage.setItem(this.key,String(Date.now()));
+      else sessionStorage.removeItem(this.key);
+    }catch{/* Storage is optional. */}
+  }
+  reconnect(busy:boolean){
+    // Only the initiating tab resumes observation after a Vite reload.
+    try{this.track(busy && Date.now()-Number(sessionStorage.getItem(this.key))<3600000);}
+    catch{/* Reconnect without recording a different tab. */}
+  }
   reset(){
     this.beginDrawing();
-    this.active=false;
+    this.track(false);
     this.generation++;
   }
   beginDrawing(){
@@ -36,7 +49,7 @@ export class CanvasRecorder {
   prepare(image:Promise<string|null>,strokes:Stroke[],page:Document){
     this.project(strokes,page);
     if(!strokes.length && !this.ink.length)this.frames=[];
-    if(this.frames.length<16)this.frames.push({at:now(),image});
+    if(this.frames.length<16)this.frames.push({at:now(),image,page:captureReplayPage(page)});
   }
   submit(sendToAgent:boolean){
     if(!this.ink.length)return;
@@ -45,23 +58,26 @@ export class CanvasRecorder {
     this.frames.forEach((frame,i)=>this.enqueue(i?frame:{...frame,at:start}));
     this.ink=[];
     this.frames=[];
-    this.active=sendToAgent;
+    this.track(sendToAgent);
     return ink;
   }
   chat(page:Document){
-    this.active=true;
+    this.track(true);
     this.capture(page);
   }
-  private enqueue({at,image}:Frame){
+  private enqueue({at,image,page}:Frame){
+    if(page){this.send({type:'record-page',at,page});return;}
     const generation=this.generation;
     const task=image.then(screenshot=>{
       if(generation===this.generation && screenshot)this.send({type:'record-frame',at,screenshot});
     }).finally(()=>this.pending.delete(task));
     this.pending.add(task);
   }
-  capture(page:Document){
-    if(!this.active || this.pending.size>=2)return;
-    this.enqueue({at:now(),image:capturePage(page).catch(()=>null)});
+  capture(page:Document,force=false){
+    if((!force && !this.active) || this.pending.size>=2)return;
+    const at=now(),snapshot=captureReplayPage(page);
+    if(snapshot)this.send({type:'record-page',at,page:snapshot});
+    else this.enqueue({at,image:capturePage(page).catch(()=>null)});
   }
   async flush(){await Promise.all(this.pending);}
   // Capture actual renders, not arbitrary code from an old revision. Exclude
@@ -70,7 +86,7 @@ export class CanvasRecorder {
     if(!this.active)return;
     let timer=0;
     const queue=()=>{
-      if(!timer)timer=window.setTimeout(()=>{timer=0;this.capture(page);},115);
+      if(!timer)timer=window.setTimeout(()=>{timer=0;this.capture(page);},80);
     };
     const observer=new MutationObserver(records=>{
       if(records.some(r=>{
@@ -79,11 +95,15 @@ export class CanvasRecorder {
       }))queue();
     });
     observer.observe(page.documentElement,{childList:true,subtree:true,characterData:true,attributes:true});
+    page.defaultView?.addEventListener('scroll',queue);
+    page.defaultView?.addEventListener('resize',queue);
     window.addEventListener('design-ide:render',queue);
     queue();
     return ()=>{
       clearTimeout(timer);
       observer.disconnect();
+      page.defaultView?.removeEventListener('scroll',queue);
+      page.defaultView?.removeEventListener('resize',queue);
       window.removeEventListener('design-ide:render',queue);
       this.capture(page);
     };

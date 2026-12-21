@@ -1,4 +1,4 @@
-import type {Recording,ReplayEvent} from '../protocol.js';
+import type {Recording,ReplayEvent,ReplayPage} from '../protocol.js';
 import type {Stroke} from './marks.js';
 import type {AgentProvider} from '../agentAdapter.js';
 
@@ -6,6 +6,8 @@ function initial(){
   return {
     strokes:[] as Stroke[],redo:[] as Stroke[],active:undefined as Stroke|undefined,
     image:'',file:'',text:'',cursor:0,status:'Ready',raw:'',before:undefined as string|undefined,
+    page:undefined as ReplayPage|undefined,css:new Map<string,string>(),markup:'',inline:'',program:'',
+    preview:'',scriptPreview:'',
     chat:[] as {prompt:string;reply:string;provider:AgentProvider}[]
   };
 }
@@ -13,6 +15,12 @@ export type ReplayState=ReturnType<typeof initial>;
 function reduce(s:ReplayState,e:ReplayEvent){
   const turn=s.chat[s.chat.length-1];
   switch(e.type){
+    case 'page':
+      s.page=e.page;s.css=new Map();s.markup='';s.inline='';
+      break;
+    case 'agent-styles':
+      if(/^#[\w-]+$/.test(e.target))s.inline=e.changes.map(c=>e.target+(c.hover?':hover':'')+'{'+c.property+':'+c.value+'!important}').join('\n');
+      break;
     case 'frame':s.image=e.image;break;
     case 'down':
       s.status='Drawing';
@@ -48,6 +56,7 @@ function reduce(s:ReplayState,e:ReplayEvent){
     case 'delta':s.raw+=e.content;break;
     case 'agent-chunk':if(turn)turn.reply+=e.content;break;
     case 'agent-writing':
+      s.preview=s.scriptPreview='';
       if(e.draft){
         s.status='Writing';
         s.file=e.draft.file;s.text=e.draft.text;s.cursor=e.draft.cursor;s.before=e.draft.before;
@@ -59,7 +68,12 @@ function reduce(s:ReplayState,e:ReplayEvent){
       s.text=s.text.slice(0,s.cursor)+e.added+s.text.slice(s.cursor);
       s.cursor+=e.added.length;
       break;
+    case 'source-save':
     case 'agent-edit':
+      s.preview=s.scriptPreview='';
+      if(e.program!==undefined)s.program=e.program;
+      if(e.file.endsWith('.css'))s.css=new Map(s.css).set(e.file,e.text);
+      if(e.file.endsWith('.html'))s.markup=e.text;
       s.before=undefined;
       s.file=e.file;s.text=e.text;
       s.cursor=e.text.split('\n').slice(0,e.line).join('\n').length;
@@ -73,11 +87,32 @@ function reduce(s:ReplayState,e:ReplayEvent){
 
 // Advance once per event, never interpolate deltas, and rebuild on rewind.
 export function playRecording(recording:Recording){
-  let index=0,state=initial();
+  const first=recording.events.find(e=>e.type==='page');
+  const start=()=>({...initial(),page:first?.type==='page'?first.page:undefined,program:recording.program??''});
+  let index=0,state=start();
+  // Only run a recorded entry revision once its actual saved bytes have
+  // arrived. Never execute speculative, canceled or syntactically partial JS.
+  const saved=new Map<number,{file:string;text:string;program?:string}>();
+  let next:Extract<ReplayEvent,{type:'agent-edit'}>|undefined;
+  if(recording.program)for(let i=recording.events.length-1;i>=0;i--){
+    const e=recording.events[i];
+    if(e.type==='agent-edit')next=e;
+    if(e.type==='prompt' || e.type==='agent-error' || e.type==='stopped')next=undefined;
+    if(next?.program && (e.type==='agent-writing'||e.type==='agent-append'))saved.set(i,next);
+  }
   return (at:number)=>{
-    if(index && recording.events[index-1].at>at){index=0;state=initial();}
-    while(index<recording.events.length && recording.events[index].at<=at)
-      reduce(state,recording.events[index++]);
+    if(index && recording.events[index-1].at>at){index=0;state=start();}
+    while(index<recording.events.length && recording.events[index].at<=at){
+      const event=recording.events[index];
+      reduce(state,event);
+      if(state.before!==undefined && (event.type==='agent-writing'||event.type==='agent-append')){
+        if(state.file.endsWith('.html') && /(?:<\/[-\w]+>|<(?:img|input|hr|br)\b[^>]*>)\s*$/i.test(state.text.slice(0,state.cursor)))
+          state.preview=state.text;
+        const final=saved.get(index);
+        if(final?.file===state.file && state.text.trimEnd()===final.text.trimEnd())state.scriptPreview=final.program!;
+      }
+      index++;
+    }
     return {...state,index};
   };
 }

@@ -293,7 +293,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
     });
     const [historyRevision, setHistoryRevision] = useState(0);
     const canvasRef = useRef(null);
-    const recorder = useMemo(() => sandbox ? undefined : new CanvasRecorder(event => client.send(event)), [client, sandbox]);
+    const recorder = useMemo(() => sandbox ? undefined : new CanvasRecorder(event => client.send(event), 'fieldwork:recording:' + port), [client, sandbox, port]);
     useEffect(() => { if (streaming && ready)
         return recorder?.watch(page); }, [recorder, streaming, page, ready]);
     const drawStrokesRef = useRef([]);
@@ -311,7 +311,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
     const evaluator = useMemo(() => new DesignSystemEvaluator(designSystem), [designSystem]);
     const [checkRevision, recheck] = useState(0);
     const codeOpen = sidebarOpen && tab === 'code';
-    const source = useSourceEditor(editorBase, page, codeOpen, peek || (presenting ? showSaved : original && tab === 'code') || (!isOpen && !picking && !drawing), selectedElement, streaming, recovery, !!(sidebarOpen && tab === 'overview' && selectedElement), selectedSelector ?? '', original && !presenting, sandbox);
+    const source = useSourceEditor(editorBase, page, codeOpen, peek || (presenting ? showSaved : original && tab === 'code') || (!isOpen && !picking && !drawing), selectedElement, streaming, recovery, !!(sidebarOpen && tab === 'overview' && selectedElement), selectedSelector ?? '', original && !presenting, sandbox, () => recorder?.capture(page, true));
     const synced = source.selection;
     const changeStyle = (key, value) => {
         if (!selectedSelector)
@@ -591,6 +591,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
         const offMessage = client.onMessage((message) => {
             switch (message.type) {
                 case 'hello':
+                    recorder?.reconnect(!!message.agentBusy);
                     setCanExplore(!!message.canExplore);
                     if (!message.canExplore)
                         setExplore(false);
@@ -1019,6 +1020,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
         setCapturing(true);
         try {
             demo?.capture(agentEditor.current.buffer, viewport, page);
+            recorder?.capture(page, true);
             const screenshot = await capturePage(page);
             await recorder?.flush();
             client.send({

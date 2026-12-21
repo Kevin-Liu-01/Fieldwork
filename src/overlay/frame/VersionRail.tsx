@@ -102,7 +102,7 @@ export function VersionRail({
         <div className="dide-version-info">
           <strong>{preview.name}</strong>
           <time>{new Date(preview.timestamp).toLocaleString()} · {demo?'Editable':preview.workspaceCaptured?'Source saved':'Screenshot only'}
-            {preview.recording && (preview.recording.incomplete?' · Partial replay':preview.recording.events===1?' · Still':' · '+Math.ceil(preview.recording.duration/1000)+'s')}</time>
+            {preview.recording && (preview.recording.incomplete?' · Partial replay':!preview.recording.duration?' · Still':' · '+Math.ceil(preview.recording.duration/1000)+'s')}</time>
           {preview.note && <p>{preview.note}</p>}
         </div>
         <div className="dide-version-preview-actions">

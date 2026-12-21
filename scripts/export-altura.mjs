@@ -38,6 +38,11 @@ for(const [i,id] of ids.entries()){
   assert.equal(extra.length,0);
   assert.match(recording,/^v\d+\.json$/);
   const data=JSON.parse(await readFile(join(dir,'recordings',recording),'utf8'));
+  // The public build uses reviewed project sources only. Never publish
+  // captured local documents, entry scripts or manual editor buffers.
+  data.events=data.events.filter(e=>e.type!=='page' && e.type!=='source-save');
+  delete data.scripts;
+  delete data.playbackDuration;
   const events=type=>data.events.filter(e=>e.type===type);
   assert.equal(data.format,1);
   assert.equal(data.incomplete,false);
@@ -58,7 +63,7 @@ for(const [i,id] of ids.entries()){
     if(index===-1)index=frames.push(bytes)-1;
     e.image='/history/'+id+'/frame-'+index+'.webp';
   }
-  assert.ok(frames.length>1);
+  assert.ok(frames.length>=1);
   const [drawing,...others]=await readdir(join(dir,'drawings'));
   assert.equal(others.length,0);
   assert.match(drawing,/^draw-\d+\.png$/);

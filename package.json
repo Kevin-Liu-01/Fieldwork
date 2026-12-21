@@ -37,6 +37,7 @@
     "test": "vitest run",
     "test:sync": "node scripts/test-style-sync.mjs",
     "test:recording": "node scripts/test-recording.mjs",
+    "test:live-replay": "node scripts/test-live-replay.mjs",
     "build:demo": "node scripts/build-demo.mjs",
     "check": "npm run type-check && npm test && npm run build",
     "example": "npm --prefix examples/vite-app run dev -- --host 127.0.0.1"

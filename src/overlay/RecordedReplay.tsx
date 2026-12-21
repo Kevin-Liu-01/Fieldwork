@@ -1,5 +1,8 @@
 import React,{useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import type {Recording,VersionRecord} from '../protocol.js';
+import {compactRecording} from '../replayClock.js';
+import {renderPage,visualUpdate} from './replayPage.js';
+import {replayBase,runnable,sandboxDocument,scriptUpdate} from './replaySandbox.js';
 import {paint} from './marks.js';
 import {playRecording,type ReplayState} from './replayState.js';
 import {ReplayEditor} from './CodePanel.js';
@@ -20,13 +23,14 @@ export function RecordedReplay({version,base,close,edit}:{
     const url=edit?'/history/'+version.id+'/recording.json':base+'/api/recordings/'+version.id;
     fetch(url,{signal:controller.signal}).then(r=>r.json()).then((data:Recording)=>{
       if(data.format!==1 || !Array.isArray(data.events))throw Error();
-      if(!controller.signal.aborted)setRecording(data);
+      if(!controller.signal.aborted)setRecording(edit?data:compactRecording(data));
     }).catch(()=>{if(!controller.signal.aborted)setError(true);});
     return ()=>{controller.abort();element.close();};
   },[version.id,base,!!edit]);
   return <dialog className="rp-player rp-recorded" aria-label="Version replay" ref={dialog} data-design-ide="replay"
     onKeyDown={e=>e.stopPropagation()} onWheel={e=>e.stopPropagation()} onCancel={close}>
-    <header><div><strong>{version.name}</strong><small>{recording?.incomplete?'Partial recording':'Recorded'} · {edit?'Altura with Codex':'Local session'}</small></div>
+    <header><div><strong>{version.name}</strong><small>{recording?.incomplete?'Partial recording':'Recorded'} · {edit?'Altura with Codex':
+      !recording?'Local session':!recording.duration?'Still':recording.events.some(e=>e.type==='page')?'Live canvas · Idle time skipped':'Snapshot replay'}</small></div>
       {edit && <button className="dide-btn" onClick={edit}><Pencil size={14}/>Edit on canvas</button>}
       <button aria-label="Close replay" onClick={close}><X size={16}/></button></header>
     {recording && !error?<Playback data={recording} base={base} live={edit?version.id:undefined} onError={setError}/>:<p role="status">{error?'Recording unavailable.':'Opening recording…'}</p>}
@@ -39,27 +43,46 @@ function Surface({state,base,live,running,ready,fail}:SurfaceProps){
   const frame=useRef<HTMLIFrameElement>(null);
   const [size,setSize]=useState(live?[390,844]:[1,1]);
   const [loaded,setLoaded]=useState(false);
+  const local=state.page;
+  const [sandbox]=useState(()=>local && runnable(state.program)?sandboxDocument(local):null);
+  const port=useRef<MessagePort>();
+  useLayoutEffect(()=>()=>port.current?.close(),[]);
+  const width=local?.width??390,height=local?.height??844;
+  const last=useRef<{page:typeof local;key:string}>();
   const previous=useRef(0);
   useLayoutEffect(()=>{
     const el=frame.current;
     if(!el)return;
     const observer=new ResizeObserver(([{contentRect}])=>{
-      el.style.transform='scale('+Math.min(contentRect.width/390,contentRect.height/844)+')';
+      el.style.transform='scale('+Math.min(contentRect.width/width,contentRect.height/height)+')';
     });
     observer.observe(el.parentElement!);
-    const timer=setTimeout(()=>{if(!(el.contentWindow as ReplayWindow)?.alturaReplay)fail(true);},15000);
+    const timer=live?setTimeout(()=>{if(!(el.contentWindow as ReplayWindow)?.alturaReplay)fail(true);},15000):undefined;
     return ()=>{observer.disconnect();clearTimeout(timer);};
-  },[fail]);
+  },[fail,live,width,height,!!local]);
   useLayoutEffect(()=>{
     if(!loaded)return;
     frame.current!.inert=running;
+    if(local){
+      const update=visualUpdate(state,local);
+      const key=JSON.stringify([update.markup,update.inline,update.css,state.scriptPreview||state.program]);
+      const reset=previous.current>state.index || local!==last.current?.page;
+      if(reset || last.current?.key!==key){
+        if(port.current)port.current.postMessage(scriptUpdate(state,local,reset));
+        else renderPage(frame.current!.contentDocument!,update,reset);
+      }
+      last.current={page:local,key};
+      previous.current=state.index;
+      return;
+    }
     const win=frame.current!.contentWindow as ReplayWindow;
     if(!win?.alturaReplay)return;
     const reset=state.index<previous.current || !running && state.index!==previous.current;
     if(!running)win.document.getAnimations().forEach(a=>a.cancel());
     win.alturaReplay(state.index,running && !reset,reset);
     previous.current=state.index;
-  },[loaded,state.index,running]);
+  },[loaded,state.index,running,local]);
+  useLayoutEffect(()=>{if(local)setSize([local.width,local.height]);},[local]);
   useLayoutEffect(()=>{
     const ctx=canvas.current?.getContext('2d');
     if(!ctx)return;
@@ -73,7 +96,24 @@ function Surface({state,base,live,running,ready,fail}:SurfaceProps){
     if(state.active)paint(ctx,state.active);
   },[state.index,size]);
   return <div className="rp-stage">
-    {live?<iframe ref={frame} title="Live Altura replay" width="390" height="844"
+    {sandbox?<iframe ref={frame} title="Live website replay" data-design-ide="playback"
+      sandbox="allow-scripts" style={{width,height}} referrerPolicy="no-referrer" srcDoc={sandbox}
+      onLoad={e=>{
+        if(port.current)return;
+        const channel=new MessageChannel();
+        port.current=channel.port1;
+        e.currentTarget.contentWindow!.postMessage('init','*',[channel.port2]);
+        setLoaded(true);ready(true);
+      }}/>:
+      local?<iframe ref={frame} title="Live website replay" data-design-ide="playback"
+      sandbox="allow-same-origin" style={{width,height}} referrerPolicy="no-referrer"
+      srcDoc={`<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; form-action 'none'; base-uri 'self'"><base href="${replayBase(local)}"><style>html{scrollbar-width:none;overflow-anchor:none;scroll-behavior:auto!important}</style><body>`}
+      onLoad={e=>{
+        const doc=e.currentTarget.contentDocument!;
+        doc.addEventListener('click',ev=>{if((ev.target as Element)?.closest?.('a'))ev.preventDefault();},true);
+        setLoaded(true);ready(true);
+      }}/>:
+      live?<iframe ref={frame} title="Live Altura replay" width="390" height="844"
       src={'/replay.html?version='+live+'#lavaredo'}
       onLoad={e=>{
         const win=e.currentTarget.contentWindow as ReplayWindow;
@@ -90,7 +130,7 @@ function Surface({state,base,live,running,ready,fail}:SurfaceProps){
 
 function Playback({data,base,live,onError}:{data:Recording;base:string;live?:string;onError:(error:boolean)=>void}){
   const play=useMemo(()=>playRecording(data),[data]);
-  const [ready,setReady]=useState(!live);
+  const [ready,setReady]=useState(!live && !data.events.some(e=>e.type==='page'));
   const [time,setTime]=useState(0);
   const [speed,setSpeed]=useState(1);
   const [running,setRunning]=useState(true);
@@ -149,7 +189,7 @@ function Playback({data,base,live,onError}:{data:Recording;base:string;live?:str
         {end?<RotateCcw size={16}/>:running?'Ⅱ':<Play size={16}/>}
       </button>
       <time>{clock(time)} / {clock(data.duration)}</time>
-      <input type="range" aria-label="Replay position" min={0} max={data.duration} value={time} step="any"
+      <input type="range" aria-label="Replay position" disabled={!data.duration} min={0} max={data.duration||1} value={time} step="any"
         aria-valuetext={clock(time)+' · '+state.status} onChange={e=>{setRunning(false);setTime(e.currentTarget.valueAsNumber);}}/>
       <button aria-label="Playback speed" onClick={()=>setSpeed(speed===2 ? .5 : speed===.5 ? 1 : 2)}>{speed}×</button>
     </footer>}

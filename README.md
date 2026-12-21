@@ -112,16 +112,20 @@ The local dock accepts a typed or dictated prompt. Review the included page cont
 
 Open **Versions** beside the project name to capture a screenshot and workspace snapshot. **Version history** compares captures, filters by element and exposes approval, revision and restore actions. Restore asks for confirmation and takes a rescue snapshot. Files created after the original capture are left intact. Keep using Git for source history.
 
-**Local recordings.** Draw and submit a change or send a chat prompt. When the agent finishes, choose **Versions → Save version → Versions → Replay**. New versions preserve the actual timed pointer samples (pen, box and arrow), undo/redo, submitted notes and prompts, visible agent responses, file drafts and editor deltas. Fast Codex patches also expose **Raw stream**. Scrub, pause or change playback speed. Playback uses captured page frames, never executes old code, and does not call the agent. Frames are sampled around changes, not continuous video; short-lived transitions and content the browser cannot capture may be missing. A version without recorded activity shows its final screenshot.
+**Local recordings.** Draw and submit a change, send a prompt, or save a change in Styles or Code. Choose **Versions → Save version → Versions → Replay**. New local recordings keep the rendered page, viewport, scroll position, submitted strokes, prompts, responses and available source deltas on one timeline. Replay caps idle gaps at 420 ms without changing the timestamps on disk. Pause, scrub, rewind, or switch between editor and raw Codex output. Manual edits replay at save, not keystroke by keystroke. Replaying doesn't call an agent or write to your project.
 
-The project daemon collects events in memory between saves. Saved recordings survive restarts. Clearing chat, restoring a version or stopping the daemon discards pending events; deleting a version deletes its recording. Canceled sketches and unsent prompt drafts are not logged. The journal is capped at 100,000 events or 48 MiB per version (32 MiB for page frames); over-limit recordings are marked partial. Keep the project and its recordings private. The demo build reads only reviewed fixtures under `demo/`, never your `.design-ide/` folder.
+The canvas renders recorded HTML and CSS, including completed declarations from in-progress drafts. To replay code, enable the relevant frontend files with `liveSources` / `liveStylesheets`. For self-contained JS and TS module graphs, the daemon bundles archived revisions in memory and runs them in an isolated iframe. A matching complete script can run before the save marker; incomplete drafts never run as scripts. Pause to try the controls.
+
+Projects with external dependencies, unsupported modules or server state use captured DOM updates, not a running copy of their backend. The IDE samples rendered changes during a turn. Remote styles, shadow roots, embedded frames, canvas pixels and some transient states may be missing. Images and fonts can depend on the local dev server. Older screenshot-only recordings still play as snapshots. An unchanged version shows a still.
+
+The project daemon collects events in memory between saves. Saved recordings survive restarts. Clearing chat, restoring a version or stopping the daemon discards pending events; deleting a version deletes its recording. Canceled sketches and unsent prompt drafts are not logged. The journal is capped at 100,000 events or 48 MiB per version (32 MiB for page captures); over-limit recordings are marked partial. Page text, CSS, approved frontend source and comparison screenshots can contain sensitive data. Keep recordings private and only replay trusted projects. The demo build reads only reviewed fixtures under `demo/`, never your `.design-ide/` folder.
 
 | Local path | Purpose |
 | --- | --- |
 | [design-ide.config.json](examples/vite-app/design-ide.config.json) | Project tokens, presets and audit rules. Token edits persist separately from stylesheet saves. |
 | `.design-ide/session.json` and `brief.json` | Conversation and design brief |
 | `.design-ide/versions.json`, `versions/`, `drawings/`, `workspaces/` | Receipts, screenshots, annotations and captured source |
-| `.design-ide/recordings/<version>.json` | Local event stream, source text and rendered frames |
+| `.design-ide/recordings/<version>.json` | Local event stream, approved source, DOM, styles and comparison image reference |
 | `DESIGN.md` | Promoting an approved version updates its managed design section. |
 
 The configuration filename and state directory retain their original Design IDE names. Keep `.design-ide/` out of source control. It can contain private screenshots, source and prompts.
@@ -140,6 +144,7 @@ The configuration filename and state directory retain their original Design IDE 
 | `npm run check` | Type-check, run unit/integration tests and rebuild the tracked distribution |
 | `npm run test:sync` | Run Chrome against a temporary Vite fixture. Checks both editing directions, sibling isolation, save, reload and conflicts. Run after building; uses ports 15893 and 19076. |
 | `npm run test:recording` | Opt-in test with **two real Codex requests** (uses your CLI login and quota). After building, run against an isolated Vite fixture with Chrome on ports 15894 and 19078. |
+| `npm run test:live-replay` | Opt-in **real Codex** multi-file replay test on ports 15897 and 19081. Checks archived JS via a TypeScript entry, HTML, CSS, isolated interactions after changing the checkout, and rewind. |
 | `npm run build:demo` | Build the browser-only playground in `demo-dist/`. Serve this directory over HTTP. |
 | `node scripts/test-playground.mjs [base-url]` | Check metadata, guides, social cards, search, mobile layouts, replays, drafts and version comparison in Chrome. Defaults to production. |
 | `node scripts/record-altura.mjs N [previous-run-dir]` | Opt-in: after building, run 1, 2 and 3 in order with Chrome and a full Git checkout. Pass the previous printed directory to runs 2 and 3. Sends five real Codex requests in total on ports 15895 and 19079. Review the results; runs vary. |

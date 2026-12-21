@@ -11,10 +11,14 @@ const css=join(root,'cards.css');
 const original='/* keep this */\nmain { margin:130px }\n.card { height:62px; width:99px; }\n';
 let server,browser;
 try {
-  await writeFile(join(root,'index.html'), '<!doctype html><link rel="stylesheet" href="/cards.css"><main><button class="card">One</button><button class="card">Two</button></main>');
+  await writeFile(join(root,'index.html'), '<!doctype html><link rel="stylesheet" href="/cards.css"><main><button class="card">One</button><button class="card">Two</button></main><script type="module" src="/app.js"></script>');
+  await writeFile(join(root,'app.js'),`if (window !== window.parent) {
+    document.body.replaceChildren();
+    throw new Error('This application needs a top-level document.');
+  }`);
   await writeFile(css,original);
   server=await createServer({root,configFile:false,plugins:[designIDE({
-    port:19076,agentProvider:'none',liveStylesheets:['cards.css']
+    port:19076,agentProvider:'none',liveStylesheets:['cards.css'],liveSources:['app.js']
   })],server:{host:'127.0.0.1',port:15893,strictPort:true}});
   await server.listen();
   browser=await chromium.launch({channel:process.env.CHROME_CHANNEL || 'chrome'});
@@ -51,6 +55,24 @@ try {
   const disk=await readFile(css,'utf8');
   assert.ok(disk.startsWith(original));
   assert.match(disk,/height: 89px/);
+  await button('Versions').click();
+  await button('Save version').click();
+  await page.getByText('Version saved',{exact:true}).waitFor();
+  await button('Versions').click();
+  await button('Replay').click();
+  const replay=page.getByRole('dialog',{name:'Version replay'});
+  const time=replay.getByLabel('Replay position');
+  const card=replay.frameLocator('iframe').locator('.card').last();
+  assert.equal(await replay.locator('iframe').getAttribute('sandbox'),'allow-scripts');
+  await button('Pause replay').click();
+  await time.fill('0');
+  assert.equal(await card.evaluate(el=>getComputedStyle(el).height),'62px');
+  await time.fill(await time.getAttribute('max'));
+  await page.waitForTimeout(120);
+  assert.equal(await card.evaluate(el=>getComputedStyle(el).height),'89px');
+  assert.match(await replay.locator('.cm-content').innerText(),/height: 89px/);
+  await button('Close replay').click();
+  console.log('Passed live replay of manual Styles and Code save.');
   await page.reload();
   await heights('89px');
   await page.locator('.card').last().click();

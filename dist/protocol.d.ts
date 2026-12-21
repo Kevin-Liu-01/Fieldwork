@@ -168,6 +168,10 @@ export interface PromoteVersionIn {
     id: string;
 }
 export type ClientMessage = {
+    type: 'record-page';
+    at: number;
+    page: ReplayPage;
+} | {
     type: 'record-frame';
     at: number;
     screenshot: string;
@@ -304,9 +308,32 @@ export type InkEvent = {
     type: 'project';
     offsets: [number, number][];
 });
+export interface ReplayPage {
+    width: number;
+    height: number;
+    x: number;
+    y: number;
+    path: string;
+    html: string;
+    scripts?: string[];
+    sheets: {
+        file: string;
+        css: string;
+        media: string;
+    }[];
+}
 export type ReplayEvent = {
     at: number;
+    program?: string;
 } & (InkEvent | {
+    type: 'page';
+    page: ReplayPage;
+} | {
+    type: 'source-save';
+    file: string;
+    text: string;
+    line: number;
+} | {
     type: 'frame';
     image: string;
 } | {
@@ -323,6 +350,9 @@ export type ReplayEvent = {
 }>);
 export interface Recording {
     format: 1;
+    program?: string;
+    scripts?: Record<string, string>;
+    playbackDuration?: number;
     events: ReplayEvent[];
     duration: number;
     incomplete: boolean;

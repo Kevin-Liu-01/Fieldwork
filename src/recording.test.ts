@@ -1,6 +1,62 @@
 import {it,expect} from 'vitest';
 import {Recorder,stamp} from './recording.js';
 import {playRecording} from './overlay/replayState.js';
+import {compactRecording} from './replayClock.js';
+import {compileReplay,prepareReplay} from './replayProgram.js';
+import {streamingCSS} from './overlay/replayPage.js';
+import type {Recording,ReplayPage} from './protocol.js';
+
+const page:ReplayPage={width:390,height:844,x:0,y:200,path:'/project/',html:'<body>Example</body>',sheets:[],scripts:['main.ts']};
+
+it('deduplicates rendered pages, skips idle heartbeats and retains the raw journal',()=>{
+  const record=new Recorder(),at=stamp()-11000;
+  record.page(at,{...page,width:-1});
+  record.page(at,page);
+  record.page(at+1,page);
+  record.script('main.ts','initial');
+  record.script('main.ts','later');
+  record.add({type:'agent-activity',phase:'starting',at:at+9000});
+  record.page(at+10000,{...page,width:1200});
+  record.add({type:'delta',content:'!',at:at+10020});
+  const raw=record.snapshot('compare');
+  const compact=compactRecording(raw);
+  expect(compact.events.map(e=>e.at)).toEqual([0,0,420,440]);
+  expect(compact.duration).toBe(760);
+  expect(raw.events[2].at).toBe(10000);
+  expect(raw.scripts).toEqual({'main.ts':'initial'});
+  const play=playRecording(compact);
+  expect(play(420).page?.width).toBe(1200);
+  expect(play(419).page?.width).toBe(390);
+  record.reset();
+  expect(record.snapshot('next').scripts).toBeUndefined();
+});
+
+it('previews completed declarations and preserves the unchanged suffix',()=>{
+  const prefix='@media (width < 500px){button{color:red;background:blu';
+  expect(streamingCSS(prefix+'\nfooter{}',prefix.length,'')).toBe('@media (width < 500px){button{color:red;}}\nfooter{}');
+  expect(streamingCSS('a{color:bl',10,'a{color:green}')).toBe('a{color:green}');
+});
+
+it('uses the archived module graph and only runs complete, saved program revisions',async()=>{
+  const file='counter.js',before='export const count=1;',text='export const count=2;';
+  const data:Recording={format:1,duration:300,incomplete:false,
+    scripts:{'main.ts':"import {count} from './counter'; document.title=String(count)",[file]:before},
+    events:[
+      {type:'page',page,at:0},
+      {type:'agent-writing',at:10,draft:{before,file,text:text.slice(0,-2),cursor:text.length-2,files:[file]}},
+      {type:'agent-append',at:20,added:'2;'},
+      {type:'agent-edit',at:28,file,text,line:1,files:[file],code:text,ranges:[]}
+    ]};
+  const play=playRecording(await prepareReplay(data));
+  expect(play(10).program).toContain('count = 1');
+  expect(play(10).scriptPreview).toBe('');
+  expect(play(20).scriptPreview).toContain('count = 2');
+  expect(play(28).program).toContain('count = 2');
+  expect(play(0).program).toContain('count = 1');
+  for(const path of ['react','./missing','node:fs']){
+    expect(await compileReplay(['main.ts'],new Map([['main.ts',"import '"+path+"'"]]))).toBe('');
+  }
+});
 
 it('restores the correct local frame when seeking across duplicate captures',()=>{
   const play=playRecording({format:1,incomplete:false,duration:600,events:[

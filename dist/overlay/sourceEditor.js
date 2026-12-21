@@ -82,7 +82,7 @@ export function recoverEditor(base) {
     }
     catch { /* Storage may be blocked. */ }
 }
-export function useSourceEditor(base, page, enabled, compare, selected, running, recovery, styles = false, selector = '', compareSelection = false, request = projectRequest) {
+export function useSourceEditor(base, page, enabled, compare, selected, running, recovery, styles = false, selector = '', compareSelection = false, request = projectRequest, beforeEdit) {
     const [files, setFiles] = useState(recovery?.files ?? []);
     const [buffer, setBuffer] = useState(recovery?.draft);
     const [busy, setBusy] = useState(false);
@@ -326,6 +326,8 @@ export function useSourceEditor(base, page, enabled, compare, selected, running,
         return () => window.removeEventListener('beforeunload', warn);
     }, [dirty]);
     const change = (text) => {
+        if (!dirty && buffer && text !== buffer.before)
+            beforeEdit?.();
         serial.current++;
         if (!writing.current)
             setBusy(false);

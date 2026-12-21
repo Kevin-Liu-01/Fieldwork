@@ -1,4 +1,5 @@
-import type {InkEvent,ReplayEvent,Recording,ServerMessage} from './protocol.js';
+import type {InkEvent,ReplayEvent,Recording,ReplayPage,ServerMessage} from './protocol.js';
+import {compactRecording} from './replayClock.js';
 
 // One ordered project journal, independent of WebSocket reconnects. Never
 // append reconnect snapshots: those are state synchronization, not new edits.
@@ -10,11 +11,23 @@ export class Recorder {
   private frames=0;
   private incomplete=false;
   private lastImage='';
+  private lastPage='';
+  private scripts:Record<string,string>={};
+  hasSources(){return Object.keys(this.scripts).length>0;}
+  script(file:string,text:string){
+    if(file in this.scripts || Object.keys(this.scripts).length>=32)return;
+    const size=Buffer.byteLength(JSON.stringify(text));
+    if(this.bytes+size>limit){this.incomplete=true;return;}
+    this.bytes+=size;
+    this.scripts[file]=text;
+  }
   reset(){
     this.events=[];
     this.bytes=this.frames=0;
     this.incomplete=false;
     this.lastImage='';
+    this.lastPage='';
+    this.scripts={};
   }
   add(event:ReplayEvent){
     if(this.bytes>=limit || this.events.length>=100000){this.incomplete=true;return;}
@@ -49,6 +62,24 @@ export class Recorder {
     }
     this.add({type:'clear',at:now});
   }
+  page(at:number,page:ReplayPage){
+    const now=stamp();
+    if(!page || !Number.isFinite(at) || at>now+1000 || at<now-86400000 ||
+      ![page.width,page.height].every(v=>Number.isInteger(v) && v>0 && v<=16384) ||
+      ![page.x,page.y].every(Number.isFinite) || typeof page.path!=='string' ||
+      (page.scripts!==undefined && (!Array.isArray(page.scripts) || page.scripts.length>32 ||
+        !page.scripts.every(file=>typeof file==='string' && /\.[jt]sx?$/.test(file)))) ||
+      typeof page.html!=='string' || !Array.isArray(page.sheets) ||
+      !page.sheets.every(s=>s && [s.file,s.css,s.media].every(v=>typeof v==='string')))return;
+    const key=JSON.stringify(page);
+    if(key===this.lastPage)return;
+    const size=Buffer.byteLength(key);
+    if(this.frames+size>32*1024*1024){this.incomplete=true;return;}
+    this.frames+=size;
+    this.lastPage=key;
+    this.add({type:'page',at,page});
+    return true;
+  }
   frame(at:number,image:string){
     const now=stamp();
     if(typeof image!=='string'||!Number.isFinite(at)||at>now+1000||at<now-86400000||
@@ -65,6 +96,9 @@ export class Recorder {
     const sorted=[...this.events,{type:'frame' as const,at:end,image:finalImage}].sort((a,b)=>a.at-b.at);
     const start=sorted[0].at;
     const events=sorted.map(e=>({...e,at:e.at-start}));
-    return {format:1,duration:events[events.length-1].at,events,incomplete:this.incomplete};
+    const data:Recording={format:1,duration:events[events.length-1].at,events,incomplete:this.incomplete};
+    if(Object.keys(this.scripts).length)data.scripts={...this.scripts};
+    data.playbackDuration=compactRecording(data).duration;
+    return data;
   }
 }

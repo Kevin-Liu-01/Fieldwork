@@ -17,6 +17,7 @@ import { planStylePatch } from './stylePatch.js';
 import { inspectSource, isClientSource, planSource } from './sourceStream.js';
 import { editRanges } from './editRanges.js';
 import { Recorder,stamp } from './recording.js';
+import {prepareReplay} from './replayProgram.js';
 import { referenceURL } from './designPrompts.js';
 import { DESIGN_FIXTURES } from './designFixtures.js';
 import {
@@ -328,6 +329,9 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
       }
       if (action==='save' && agent?.busy) return context.json({error:'Wait for the agent to finish before saving.'},409);
       const value=inspectSource(projectRoot,files,file,action==='save'?{before,text}:undefined);
+      if(action==='save' && before!==value){
+        recorder.add({type:'source-save',file,text:value,at:stamp(),line:editRanges(before,value)[0]?.from??1});
+      }
       return context.json({text:value});
     } catch(error) {
       const detail=error instanceof Error ? error.message : '';
@@ -335,12 +339,13 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
     }
   });
   app.get('/api/versions', (context) => context.json(versions));
-  app.get('/api/recordings/:id',context=>{
+  app.get('/api/recordings/:id',async context=>{
     if(!isAllowedOrigin(context.req.header('origin')))return context.text('Forbidden',403);
     const id=context.req.param('id');
     if(!/^v\d+$/.test(id)||!versions.some(v=>v.id===id && v.recording))return context.notFound();
     try {
-      return context.body(readFileSync(join(recordingsDir,id+'.json')),200,{
+      const data=JSON.parse(readFileSync(join(recordingsDir,id+'.json'),'utf8'));
+      return context.body(JSON.stringify(await prepareReplay(data)),200,{
         'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'
       });
     }catch{return context.notFound();}
@@ -436,6 +441,19 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
       }
 
       switch (message.type) {
+        case 'record-page':
+          if(recorder.page(message.at,message.page) && message.page.scripts?.length && !recorder.hasSources()){
+            // Resolve only through the project's existing frontend allowlist.
+            try{
+              const allowed=editableFiles();
+              if(!message.page.scripts.some(file=>allowed.includes(file)))break;
+              for(const file of allowed.slice(0,32)){
+                if(!/\.[jt]sx?$/.test(file))continue;
+                try{recorder.script(file,inspectSource(projectRoot,allowed,file));}catch{/* Not readable. */}
+              }
+            }catch{ /* A rendered DOM is still usable without the module. */ }
+          }
+          break;
         case 'record-frame':
           recorder.frame(message.at,message.screenshot);
           break;
@@ -738,7 +756,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
             send(socket,{type:'capture-error',message:'Could not save replay. Check disk space and retry.'});
             break;
           }
-          version.recording={events:recording.events.length,duration:recording.duration,incomplete:recording.incomplete};
+          version.recording={events:recording.events.length,duration:recording.playbackDuration??recording.duration,incomplete:recording.incomplete};
           versions.push(version);
           persistVersions();
           recorder.reset();

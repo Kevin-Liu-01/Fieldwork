@@ -1,4 +1,4 @@
-import type { Recording } from '../protocol.js';
+import type { Recording, ReplayPage } from '../protocol.js';
 import type { Stroke } from './marks.js';
 import type { AgentProvider } from '../agentAdapter.js';
 declare function initial(): {
@@ -12,6 +12,13 @@ declare function initial(): {
     status: string;
     raw: string;
     before: string | undefined;
+    page: ReplayPage | undefined;
+    css: Map<string, string>;
+    markup: string;
+    inline: string;
+    program: string;
+    preview: string;
+    scriptPreview: string;
     chat: {
         prompt: string;
         reply: string;
@@ -21,6 +28,8 @@ declare function initial(): {
 export type ReplayState = ReturnType<typeof initial>;
 export declare function playRecording(recording: Recording): (at: number) => {
     index: number;
+    page: ReplayPage | undefined;
+    program: string;
     strokes: Stroke[];
     redo: Stroke[];
     active: Stroke | undefined;
@@ -31,6 +40,11 @@ export declare function playRecording(recording: Recording): (at: number) => {
     status: string;
     raw: string;
     before: string | undefined;
+    css: Map<string, string>;
+    markup: string;
+    inline: string;
+    preview: string;
+    scriptPreview: string;
     chat: {
         prompt: string;
         reply: string;

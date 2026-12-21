@@ -28,7 +28,7 @@ type Recovery = {
 };
 export declare function recoverEditor(base: string): Recovery | undefined;
 export type ProjectRequest = typeof projectRequest;
-export declare function useSourceEditor(base: string, page: Document, enabled: boolean, compare: boolean, selected: HTMLElement | null, running: boolean, recovery?: Recovery, styles?: boolean, selector?: string, compareSelection?: boolean, request?: ProjectRequest): {
+export declare function useSourceEditor(base: string, page: Document, enabled: boolean, compare: boolean, selected: HTMLElement | null, running: boolean, recovery?: Recovery, styles?: boolean, selector?: string, compareSelection?: boolean, request?: ProjectRequest, beforeEdit?: () => void): {
     files: string[];
     buffer: Buffer | undefined;
     selection: {

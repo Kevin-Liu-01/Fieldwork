@@ -3,12 +3,15 @@ import { type Stroke } from './marks.js';
 type Untimed<T> = T extends InkEvent ? Omit<T, 'at'> : never;
 export declare class CanvasRecorder {
     private send;
+    private key;
     private ink;
     private frames;
     private pending;
     private active;
     private generation;
-    constructor(send: (event: ClientMessage) => void);
+    constructor(send: (event: ClientMessage) => void, key: string);
+    private track;
+    reconnect(busy: boolean): void;
     reset(): void;
     beginDrawing(): void;
     mark(event: Untimed<InkEvent>): void;
@@ -17,7 +20,7 @@ export declare class CanvasRecorder {
     submit(sendToAgent: boolean): InkEvent[] | undefined;
     chat(page: Document): void;
     private enqueue;
-    capture(page: Document): void;
+    capture(page: Document, force?: boolean): void;
     flush(): Promise<void>;
     watch(page: Document): (() => void) | undefined;
 }

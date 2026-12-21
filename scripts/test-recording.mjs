@@ -6,6 +6,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import assert from 'node:assert/strict';
 import {designIDE} from '../dist/vite-plugin.js';
+import {compactRecording} from '../dist/replayClock.js';
 
 const root=await realpath(await mkdtemp(join(tmpdir(),'fieldwork-record-')));
 const daemon='http://127.0.0.1:19078';
@@ -61,7 +62,11 @@ try {
   await page.getByText('Version saved',{exact:true}).waitFor({timeout:6000});
   const version=wire.find(m=>m.type==='version-saved').version;
   const path=join(root,'.design-ide/recordings',version.id+'.json');
-  const data=JSON.parse(await readFile(path,'utf8'));
+  const original=JSON.parse(await readFile(path,'utf8'));
+  const data=compactRecording(original);
+  console.log('Timeline',Math.round(original.duration),'→',Math.round(data.duration),'ms');
+  assert.equal(version.recording.duration,data.duration);
+  assert.ok(data.events.every((e,i)=>!i || e.at-data.events[i-1].at<=421));
   const events=type=>data.events.filter(e=>e.type===type);
   const counts=Object.fromEntries([...new Set(data.events.map(e=>e.type))].map(t=>[t,events(t).length]));
   console.log('Recorded events',counts);
@@ -71,7 +76,8 @@ try {
   assert.equal(events('prompt')[0].provider,'codex');
   assert.equal(events('down')[0].tool,'arrow');
   assert.equal(events('move').length,23);
-  assert.ok(events('frame').length>=2);
+  assert.ok(events('page').length>=2);
+  assert.equal(events('frame').length,0);
   assert.equal(data.incomplete,false);
   assert.ok(events('delta').length+events('agent-chunk').length>0);
   for(const type of ['agent-append','agent-chunk','agent-edit','agent-writing']){
@@ -87,12 +93,17 @@ try {
   await button('Replay').click({timeout:5000});
   const dialog=page.getByRole('dialog',{name:'Version replay'});
   const timeline=dialog.getByLabel('Replay position');
+  const site=dialog.frameLocator('iframe[title="Live website replay"]');
+  const reserve=site.locator('#reserve');
+  const color=()=>reserve.evaluate(el=>getComputedStyle(el).backgroundColor);
   await button('Pause replay').click({timeout:5000});
   const seek=async ms=>{
     await timeline.fill(String(ms));
     await page.waitForTimeout(90);
   };
   await seek(events('move')[10].at);
+  assert.equal(await color(),'rgb(255, 229, 153)');
+  assert.equal(await site.locator('[data-design-ide],script').count(),0);
   const ink=dialog.locator('canvas');
   const painted=()=>ink.evaluate(el=>el.getContext('2d').getImageData(0,0,el.width,el.height).data.some(n=>n));
   assert.equal(await painted(),true);
@@ -104,6 +115,15 @@ try {
   await seek(appends[Math.floor(appends.length/2)].at+.001);
   if(process.env.FIELDWORK_REPLAY_SCREENSHOT)await dialog.screenshot({path:process.env.FIELDWORK_REPLAY_SCREENSHOT});
   const mid=await dialog.locator('.cm-content').innerText();
+  const saved=events('agent-edit')[0];
+  const beforeSave=appends.filter(e=>e.at<saved.at).at(-1);
+  assert.ok(beforeSave,'expected a streamed edit before save');
+  // Codex can discard a draft and retry with a tool. Seek *inside* the
+  // streamed draft, not halfway through a subsequent fallback/retry.
+  const next=data.events.slice(data.events.indexOf(beforeSave)+1).find(e=>e.at>beforeSave.at);
+  await seek((beforeSave.at+next.at)/2);
+  assert.equal(await color(),'rgb(100, 57, 219)','missing streamed style: '+await dialog.locator('.cm-content').innerText());
+  console.log('Verified live CSS before save, at',Math.round(beforeSave.at),'ms in replay.');
   await button('Raw stream').click();
   await seek(events('agent-done')[0].at+.01);
   const raw=events('delta').map(e=>e.content).join('');
@@ -114,17 +134,20 @@ try {
   assert.equal(await dialog.locator('.rp-response p').last().textContent(),events('agent-done')[1].content);
   assert.notEqual(await dialog.locator('.cm-content').innerText(),mid);
   assert.equal((await dialog.locator('.cm-content').innerText()).trim(),css.trim());
-  assert.equal(await dialog.getByAltText('Recorded page').getAttribute('src'),daemon+version.screenshotPath);
+  assert.equal(await color(),'rgb(100, 57, 219)');
+  assert.equal(await reserve.evaluate(el=>getComputedStyle(el).borderRadius),'18px');
   await seek(events('down')[0].at);
+  assert.equal(await color(),'rgb(255, 229, 153)');
+  assert.equal(await readFile(join(root,'ui.css'),'utf8'),css);
   assert.equal(await dialog.locator('.rp-request').count(),0);
   await button('Close replay').click();
-  console.log('Passed replay after reload: pointer, prompt, partial code, raw output, final file, screenshot, rewind.');
+  console.log('Passed replay after reload: pointer, prompt, partial code, raw output, live DOM, rewind.');
   await button('Versions').click();
   await button('Save version').click();
   await page.getByText('Version saved',{exact:true}).waitFor();
   const second=wire.filter(e=>e.type==='version-saved').at(-1).version;
   assert.notEqual(version.id,second.id);
-  assert.equal(second.recording.events,1,'old events leaked into a new version');
+  assert.equal(second.recording.events,2,'expected only the new DOM and comparison image');
   console.log('Passed multi-turn chat and clean next version.');
   assert.deepEqual(errors,[]);
 } finally {

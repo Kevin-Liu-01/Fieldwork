@@ -2,12 +2,24 @@ function initial() {
     return {
         strokes: [], redo: [], active: undefined,
         image: '', file: '', text: '', cursor: 0, status: 'Ready', raw: '', before: undefined,
+        page: undefined, css: new Map(), markup: '', inline: '', program: '',
+        preview: '', scriptPreview: '',
         chat: []
     };
 }
 function reduce(s, e) {
     const turn = s.chat[s.chat.length - 1];
     switch (e.type) {
+        case 'page':
+            s.page = e.page;
+            s.css = new Map();
+            s.markup = '';
+            s.inline = '';
+            break;
+        case 'agent-styles':
+            if (/^#[\w-]+$/.test(e.target))
+                s.inline = e.changes.map(c => e.target + (c.hover ? ':hover' : '') + '{' + c.property + ':' + c.value + '!important}').join('\n');
+            break;
         case 'frame':
             s.image = e.image;
             break;
@@ -65,6 +77,7 @@ function reduce(s, e) {
                 turn.reply += e.content;
             break;
         case 'agent-writing':
+            s.preview = s.scriptPreview = '';
             if (e.draft) {
                 s.status = 'Writing';
                 s.file = e.draft.file;
@@ -82,7 +95,15 @@ function reduce(s, e) {
             s.text = s.text.slice(0, s.cursor) + e.added + s.text.slice(s.cursor);
             s.cursor += e.added.length;
             break;
+        case 'source-save':
         case 'agent-edit':
+            s.preview = s.scriptPreview = '';
+            if (e.program !== undefined)
+                s.program = e.program;
+            if (e.file.endsWith('.css'))
+                s.css = new Map(s.css).set(e.file, e.text);
+            if (e.file.endsWith('.html'))
+                s.markup = e.text;
             s.before = undefined;
             s.file = e.file;
             s.text = e.text;
@@ -106,14 +127,40 @@ function reduce(s, e) {
 }
 // Advance once per event, never interpolate deltas, and rebuild on rewind.
 export function playRecording(recording) {
-    let index = 0, state = initial();
+    const first = recording.events.find(e => e.type === 'page');
+    const start = () => ({ ...initial(), page: first?.type === 'page' ? first.page : undefined, program: recording.program ?? '' });
+    let index = 0, state = start();
+    // Only run a recorded entry revision once its actual saved bytes have
+    // arrived. Never execute speculative, canceled or syntactically partial JS.
+    const saved = new Map();
+    let next;
+    if (recording.program)
+        for (let i = recording.events.length - 1; i >= 0; i--) {
+            const e = recording.events[i];
+            if (e.type === 'agent-edit')
+                next = e;
+            if (e.type === 'prompt' || e.type === 'agent-error' || e.type === 'stopped')
+                next = undefined;
+            if (next?.program && (e.type === 'agent-writing' || e.type === 'agent-append'))
+                saved.set(i, next);
+        }
     return (at) => {
         if (index && recording.events[index - 1].at > at) {
             index = 0;
-            state = initial();
+            state = start();
         }
-        while (index < recording.events.length && recording.events[index].at <= at)
-            reduce(state, recording.events[index++]);
+        while (index < recording.events.length && recording.events[index].at <= at) {
+            const event = recording.events[index];
+            reduce(state, event);
+            if (state.before !== undefined && (event.type === 'agent-writing' || event.type === 'agent-append')) {
+                if (state.file.endsWith('.html') && /(?:<\/[-\w]+>|<(?:img|input|hr|br)\b[^>]*>)\s*$/i.test(state.text.slice(0, state.cursor)))
+                    state.preview = state.text;
+                const final = saved.get(index);
+                if (final?.file === state.file && state.text.trimEnd() === final.text.trimEnd())
+                    state.scriptPreview = final.program;
+            }
+            index++;
+        }
         return { ...state, index };
     };
 }

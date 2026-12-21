@@ -86,7 +86,7 @@ export function recoverEditor(base:string):Recovery|undefined {
 }
 
 export type ProjectRequest=typeof projectRequest;
-export function useSourceEditor(base:string,page:Document,enabled:boolean,compare:boolean,selected:HTMLElement|null,running:boolean,recovery?:Recovery,styles=false,selector='',compareSelection=false,request:ProjectRequest=projectRequest) {
+export function useSourceEditor(base:string,page:Document,enabled:boolean,compare:boolean,selected:HTMLElement|null,running:boolean,recovery?:Recovery,styles=false,selector='',compareSelection=false,request:ProjectRequest=projectRequest,beforeEdit?:()=>void) {
   const [files,setFiles]=useState<string[]>(recovery?.files ?? []);
   const [buffer,setBuffer]=useState<Buffer|undefined>(recovery?.draft);
   const [busy,setBusy]=useState(false);
@@ -283,6 +283,7 @@ export function useSourceEditor(base:string,page:Document,enabled:boolean,compar
     return ()=>window.removeEventListener('beforeunload',warn);
   },[dirty]);
   const change=(text:string)=>{
+    if(!dirty && buffer && text!==buffer.before)beforeEdit?.();
     serial.current++;
     if(!writing.current) setBusy(false);
     typing.current=buffer?.before!==text;
