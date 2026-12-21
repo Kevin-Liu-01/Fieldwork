@@ -16,6 +16,7 @@ declare global {
 }
 
 async function boot(): Promise<void> {
+  if (window.frameElement?.hasAttribute('data-design-ide')) return;
   if (window.__designIde) return; // already mounted (HMR / double inject)
   const port = window.__DESIGN_IDE_PORT__ ?? DEFAULT_DAEMON_PORT;
 

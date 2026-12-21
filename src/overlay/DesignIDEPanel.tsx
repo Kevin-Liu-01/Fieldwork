@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Hand, PanelRight, ChevronUp, ArrowUpRight, Layers, Ellipsis, Sparkles, Eye, Square, Save, ArrowUp,
   AlertCircle,
   AlertTriangle,
   Ban,
@@ -22,7 +23,6 @@ import {
   Redo2,
   RotateCcw,
   Search,
-  Send,
   SlidersHorizontal,
   Smartphone,
   Star,
@@ -30,21 +30,33 @@ import {
   Trash2,
   Undo2,
   X,
-  Zap
-} from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
+  Zap, type StudioIcon, GitCompareArrows, Pin, User, Code, Brief, Link, Scan, PanelsTopLeft, Type, Motion, Space, Corner, ChevronDown
+} from './StudioIcons.js';
+import {AgentMark, agentName} from './AgentMark.js';
 import { COMPONENT_LIBRARIES, getComponentLibrariesFor } from '../componentLibrary-v2.js';
 import { DESIGN_FIXTURES } from '../designFixtures.js';
+import {referenceURL} from '../designPrompts.js';
+import {Dictation} from './Dictation.js';
 import { DesignSystemEvaluator } from '../designSystemEvaluator.js';
-import type { AgentProvider } from '../agentAdapter.js';
+import type { AgentProvider, SavedStyle } from '../agentAdapter.js';
 import type { ConversationArtifact, ConversationMessage, DesignBrief, VersionRecord } from '../protocol.js';
 import type { DesignSystemConfig, DesignSystemEvaluationResult, UIElementAudit } from '../types.js';
 import { OverlayClient, type ConnectionState } from './client.js';
-import { CREAM_CSS } from './cream-theme.css.js';
-import { ElementPicker } from './elementPicker.js';
-import { FrameChassis } from './frame/FrameChassis.js';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { FRAME_FADE, FRAME_SPRING, FRAME_REDUCED } from './frame/frame-motion.js';
+import { Compare } from './Compare.js';
+import { PageStyles, StyleEditor } from './StyleEditor.js';
+import { previewCSS, updateDraft, type Drafts } from './liveStyles.js';
+import { prepareEdit, matchesPage } from './quickPreview.js';
+import { StreamLabel, StreamTarget, type RunState } from './StreamStatus.js';
+import { cssSelectorFor, elementFor, componentName } from './elementPicker.js';
+import { CanvasTools } from './CanvasTools.js';
+import { inkPoint, pageViewport } from './frame/canvasSpace.js';
+import { fitScale, viewportSize, rulerValue, type Axis, type Viewport } from './frame/viewport.js';
+import { CanvasRulers, IdeMark } from './frame/FrameChassis.js';
 import { VersionRail } from './frame/VersionRail.js';
 import { capturePage, compositeWithAnnotations } from './screenshot.js';
+import { locate, paint, type Stroke as DrawStroke } from './marks.js';
 import { STUDIO_CSS } from './studio-theme.css.js';
 
 interface DesignIDEPanelProps {
@@ -53,21 +65,46 @@ interface DesignIDEPanelProps {
   port: number;
 }
 
-type Tab = 'overview' | 'brief' | 'inspect' | 'agent' | 'versions' | 'board' | 'tokens';
-type Viewport = 'desktop' | 'tablet' | 'mobile';
+type Tab = 'overview' | 'brief' | 'inspect' | 'versions' | 'board' | 'tokens';
 type FixtureFilter = 'all' | 'workflow' | 'interface' | 'motion' | 'typography' | 'system' | 'favorites';
 
-const DRAW_COLORS = ['#ef4f32', '#2364ff', '#171512', '#f3b61f', '#ffffff'];
+const DRAW_COLORS = ['#259bff', '#fb5273', '#171512', '#f3b61f', '#ffffff'];
 
-const TAB_ITEMS: Array<[Tab, string, LucideIcon]> = [
-  ['overview', 'Frame', Monitor],
-  ['brief', 'Brief', Compass],
-  ['inspect', 'Inspect', MousePointer2],
-  ['agent', 'Thread', MessageSquare],
-  ['versions', 'Evidence', History],
-  ['board', 'Sources', LayoutGrid],
-  ['tokens', 'Colors', SlidersHorizontal]
+// Use text nodes for CLI output. Never execute Markdown or make file paths navigable.
+function Reply({text}: {text: string}) {
+  const parts = text.split(/(\[[^\]\n]+\]\((?:https:\/\/|\/|\.\/)[^)\n]+\)|`[^`\n]+`|\*\*[^*\n]+\*\*)/g);
+  return <>{parts.map((part, index) => {
+    if (!(index % 2)) return part;
+    if (part.startsWith('[')) {
+      const split = part.indexOf('](');
+      const href = referenceURL(part.slice(split+2,-1));
+      if (href) return <a key={index} href={href} target="_blank" rel="noreferrer">{part.slice(1,split)}</a>;
+      return <code key={index} title={part.slice(split+2,-1)}>{part.slice(1,split)}</code>;
+    }
+    if (part.startsWith('**')) return <strong key={index}>{part.slice(2,-2)}</strong>;
+    const value = part.slice(1,-1);
+    return <code key={index}>{/^#([\da-f]{3}|[\da-f]{6})$/i.test(value) && <i style={{backgroundColor:value}}/>}{value}</code>;
+  })}</>;
+}
+
+const TAB_ITEMS: Array<[Tab, string, StudioIcon]> = [
+  ['overview','Styles',Palette],
+  ['inspect','Inspect',MousePointer2],
+  ['board','Ideas',LayoutGrid],
+  ['versions','History',History],
+  ['brief', 'Brief', Brief],
+  ['tokens', 'Tokens', SlidersHorizontal]
 ];
+
+const categories = new Map<string,StudioIcon>([
+  ['all',LayoutGrid],['favorites',Star],['workflow',SlidersHorizontal],['interface',PanelsTopLeft],
+  ['motion',Motion],['system',Layers],['typography',Type],['color',Palette],['space',Space],
+  ['spacing',Space],['radius',Corner],['font',Type]
+]);
+function CategoryIcon({name}:{name:string}) {
+  const Icon=categories.get(name) || Layers;
+  return <Icon size={14}/>;
+}
 
 function scoreTone(score: number): 'good' | 'warn' | 'bad' {
   if (score >= 80) return 'good';
@@ -84,25 +121,31 @@ function Dot({ ok }: { ok: boolean }) {
 }
 
 function ArtifactGlyph({ kind }: { kind: ConversationArtifact['kind'] }) {
-  const icons: Record<ConversationArtifact['kind'], LucideIcon> = {
+  const icons: Record<ConversationArtifact['kind'], StudioIcon> = {
     page: Monitor,
     dom: MousePointer2,
     audit: Zap,
     drawing: Pencil,
-    brief: Compass,
+    source: Link,
+    file: Code,
+    brief: Brief,
     response: CheckCircle,
     error: AlertCircle
   };
   const Icon = icons[kind];
-  return <Icon size={9} />;
+  return <Icon size={12} />;
 }
 
 interface WorkspaceSnapshot {
+  drafts: Drafts;
+  selector: string | null;
   tab: Tab;
   viewport: Viewport;
+  browsing: boolean;
   panelWidth: number;
   sidebarOpen: boolean;
-  chatTrayOpen: boolean;
+  rulers: boolean;
+
   chatTrayExpanded: boolean;
   brief: DesignBrief;
   designSystem: DesignSystemConfig;
@@ -127,10 +170,6 @@ interface WorkspaceCheckpoint {
   timestamp: number;
 }
 
-interface DrawStroke {
-  color: string;
-  points: Array<{ x: number; y: number }>;
-}
 
 function cloneWorkspace(snapshot: WorkspaceSnapshot): WorkspaceSnapshot {
   return JSON.parse(JSON.stringify(snapshot)) as WorkspaceSnapshot;
@@ -138,10 +177,14 @@ function cloneWorkspace(snapshot: WorkspaceSnapshot): WorkspaceSnapshot {
 
 export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port }: DesignIDEPanelProps) {
   const [isOpen, setIsOpen] = useState(() => localStorage.getItem('design-ide:open') !== 'false');
-  const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem('design-ide:sidebar-open') !== 'false');
-  const [chatTrayOpen, setChatTrayOpen] = useState(() => localStorage.getItem('design-ide:chat-tray-open') !== 'false');
+  const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem('design-ide:sidebar-open') === 'true');
   const [chatTrayExpanded, setChatTrayExpanded] = useState(false);
   const [tab, setTab] = useState<Tab>('overview');
+  const [canExplore,setCanExplore] = useState(false);
+  const [explore,setExplore] = useState(false);
+  const [pins,setPins] = useState<string[]>([]);
+  const [working,setWorking] = useState<ConversationArtifact[]>([]);
+  const promptRef = useRef<HTMLTextAreaElement>(null);
   const [connection, setConnection] = useState<ConnectionState>('connecting');
   const [agentAvailable, setAgentAvailable] = useState(false);
   const [agentProvider, setAgentProvider] = useState<AgentProvider>('none');
@@ -154,13 +197,104 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
 
   const [picking, setPicking] = useState(false);
   const [selectedSelector, setSelectedSelector] = useState<string | null>(null);
-  const [selectedTag, setSelectedTag] = useState<string | null>(null);
+  const [drafts, setDrafts] = useState<Drafts>({});
+  const [original, setOriginal] = useState(false);
+  const [peek, setPeek] = useState(false);
+  const suppressPeek = useRef(false);
+  const [presenting,setPresenting] = useState(false);
+  const [rulers,setRulers] = useState(()=>localStorage.getItem('design-ide:rulers')!=='false');
+  useEffect(()=>{localStorage.setItem('design-ide:rulers',String(rulers));},[rulers]);
+  const previewButton = useRef<HTMLButtonElement>(null);
+  const modeButton = useRef<HTMLButtonElement>(null);
+  const [modeOpen,setModeOpen] = useState(false);
+  const [showSaved,setShowSaved] = useState(false);
+  const exitPreview = useCallback(() => {
+    suppressPeek.current = true;
+    setPresenting(false);
+    setShowSaved(false);
+    requestAnimationFrame(()=>previewButton.current?.focus({preventScroll:true}));
+  }, []);
+  const [notice, setNotice] = useState('');
+  const [commandIndex, setCommandIndex] = useState(0);
+  const reduced = useReducedMotion();
+  const fade = reduced ? FRAME_REDUCED : FRAME_FADE;
+
+  const [dimensions, setDimensions] = useState(() => [innerWidth,innerHeight]);
+  const [browsing,setBrowsing]=useState(false);
+  const [framePage,setFramePage]=useState<Document|null>(null);
+  const [unavailable,setUnavailable]=useState(false);
+  const responsive=viewport!=='desktop';
+  const page=responsive && framePage || document;
+  const ready=!responsive || !!framePage;
+  const selectedElement=ready ? elementFor(selectedSelector,page) : null;
+  const view=page.defaultView ?? window;
+  const selectedTag = selectedElement?.localName;
+  const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 799px)').matches);
+  const [contextAction,setContextAction] = useState(false);
+  const [auditFirst, setAuditFirst] = useState(false);
+  const preview = previewCSS(drafts,true);
+  const editCount = Object.keys(drafts).length;
   const [elementAudit, setElementAudit] = useState<UIElementAudit | null>(null);
   const [pageAudit, setPageAudit] = useState<DesignSystemEvaluationResult | null>(null);
 
   const [messages, setMessages] = useState<ConversationMessage[]>([]);
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(false);
+  const [run, setRun] = useState<RunState>();
+  const trayVisible = !(compact && sidebarOpen) && (streaming || chatTrayExpanded || !!run);
+  const [liveLine,setLiveLine] = useState('');
+  const pending = useRef<SavedStyle>();
+  const [quickCSS, setQuickCSS] = useState('');
+  const startedAt = useRef(0);
+  const waitingForRender = useRef(false);
+  useEffect(() => {
+    const message = 'Waiting for matching files · showing the last working page';
+    const wait = () => {
+      waitingForRender.current = true;
+      setNotice(message);
+      setRun(prev => prev && (prev.phase === 'success' || prev.phase === 'review') ? {...prev,phase:'warning',detail:'Page not updated'} : prev);
+    };
+    const render = () => {
+      waitingForRender.current = false;
+      setNotice(prev => prev === message ? '' : prev);
+    };
+    window.addEventListener('design-ide:waiting',wait);
+    window.addEventListener('design-ide:render',render);
+    return () => {
+      window.removeEventListener('design-ide:waiting',wait);
+      window.removeEventListener('design-ide:render',render);
+    };
+  }, []);
+  const beginRun = useCallback((edit?: ReturnType<typeof prepareEdit>) => {
+    setLiveLine('');
+    setWorking([]);
+    startedAt.current = Date.now();
+    pending.current = undefined;
+    setRun({phase:'starting',start:startedAt.current,target:edit?.key});
+    setQuickCSS(edit?.css ?? '');
+    setNotice('');
+    setStreaming(true);
+  }, []);
+  const endRun = useCallback((phase?: 'success'|'review'|'stopped'|'error'|'warning', detail?:string) => {
+    setLiveLine('');
+    setWorking([]);
+    if ((phase === 'success' || phase === 'review') && waitingForRender.current) {
+      phase = 'warning';
+      detail = 'Page not updated';
+    }
+    const now = Date.now();
+    const start = startedAt.current || now;
+    setRun(prev => phase ? {phase,start,elapsed:now-start,detail,target:prev?.target,targets:prev?.targets} : undefined);
+    pending.current = undefined;
+    startedAt.current = 0;
+    setQuickCSS('');
+    setStreaming(false);
+  }, []);
+  useEffect(() => {
+    if (!run || run.elapsed === undefined) return;
+    const timer = setTimeout(() => setRun(undefined), run.phase === 'success' ? 3200 : 6000);
+    return () => clearTimeout(timer);
+  },[run]);
   const [includeContext, setIncludeContext] = useState(true);
   const [versions, setVersions] = useState<VersionRecord[]>([]);
   const [selectedVersionId, setSelectedVersionId] = useState<string | null>(null);
@@ -170,7 +304,13 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
   const [capturing, setCapturing] = useState(false);
 
   const [drawing, setDrawing] = useState(false);
-  const [, setDrawRenderRevision] = useState(0);
+  const [tool,setTool] = useState<DrawStroke['tool']>('pen');
+  const [drawError,setDrawError] = useState('');
+  const [markTarget, setMarkTarget] = useState('');
+  const prepared = useRef<Promise<string|null>>();
+  const composite = useRef<Promise<string|null>>();
+  const requested = useRef(false);
+  const drawingTarget = useRef<string>();
   const [drawColor, setDrawColor] = useState(DRAW_COLORS[0]);
   const [drawNote, setDrawNote] = useState('');
   const [sendingDrawing, setSendingDrawing] = useState(false);
@@ -192,7 +332,6 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
   const [historyRevision, setHistoryRevision] = useState(0);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const strokingRef = useRef(false);
   const drawStrokesRef = useRef<DrawStroke[]>([]);
   const drawRedoRef = useRef<DrawStroke[]>([]);
   const activeStrokeRef = useRef<DrawStroke | null>(null);
@@ -200,16 +339,22 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
   const redoStackRef = useRef<WorkspaceCheckpoint[]>([]);
   const workspaceRef = useRef<WorkspaceSnapshot | null>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
+  const followChat = useRef(true);
+  const onLogScroll = (event:React.UIEvent<HTMLDivElement>) => {
+    const el = event.currentTarget;
+    followChat.current = el.scrollHeight-el.scrollTop-el.clientHeight<42;
+  };
   const evaluator = useMemo(() => new DesignSystemEvaluator(designSystem), [designSystem]);
-  const picker = useMemo(() => new ElementPicker(), []);
   const daemonBase = `http://127.0.0.1:${port}`;
 
   const workspaceSnapshot = useMemo<WorkspaceSnapshot>(() => ({
+    drafts, selector: selectedSelector,
     tab,
-    viewport,
+    viewport, browsing,
     panelWidth,
+    rulers,
     sidebarOpen,
-    chatTrayOpen,
+
     chatTrayExpanded,
     brief,
     designSystem,
@@ -226,27 +371,36 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
     drawNote,
     selectedVersionId,
     versionStatuses: Object.fromEntries(versions.map((version) => [version.id, version.status ?? 'draft']))
-  }), [boardQuery, brief, captureName, captureNote, chatTrayExpanded, chatTrayOpen, compare, designSystem, drawColor, drawNote, favorites, fixtureFilter, includeContext, input, panelWidth, selectedVersionId, sidebarOpen, tab, tokenCategory, versions, viewport]);
-  workspaceRef.current = cloneWorkspace(workspaceSnapshot);
+  }), [drafts, selectedSelector, boardQuery, brief, captureName, captureNote, chatTrayExpanded, compare, designSystem, drawColor, drawNote, favorites, fixtureFilter, includeContext, input, panelWidth, selectedVersionId, rulers, sidebarOpen, tab, tokenCategory, versions, viewport, browsing]);
+  workspaceRef.current = workspaceSnapshot;
 
   const recordWorkspaceChange = useCallback((label: string, coalesce = false) => {
     const current = workspaceRef.current;
     if (!current) return;
     const timestamp = Date.now();
     const previous = undoStackRef.current[undoStackRef.current.length - 1];
-    if (coalesce && previous?.label === label && timestamp - previous.timestamp < 700) return;
+    if (coalesce && previous?.label === label && !redoStackRef.current.length && timestamp - previous.timestamp < 700) {
+      previous.timestamp = timestamp;
+      return;
+    }
     undoStackRef.current.push({ label, snapshot: cloneWorkspace(current), timestamp });
     if (undoStackRef.current.length > 100) undoStackRef.current.shift();
     redoStackRef.current = [];
     setHistoryRevision((revision) => revision + 1);
   }, []);
 
+  const chooseMode=useCallback((browse:boolean)=>{
+    if (browse===browsing) return;
+    recordWorkspaceChange(browse?'Browse website':'Select components');
+    setBrowsing(browse);
+  },[browsing,recordWorkspaceChange]);
+
   const restoreWorkspace = useCallback((snapshot: WorkspaceSnapshot) => {
     const current = workspaceRef.current;
     if (current) {
       Object.entries(snapshot.designSystem.tokens).forEach(([name, token]) => {
         if (current.designSystem.tokens[name]?.value === token.value) return;
-        document.documentElement.style.setProperty(tokenCssName(name), token.value);
+        page.documentElement.style.setProperty(tokenCssName(name), token.value);
         client.send({ type: 'token-update', name, value: token.value });
       });
       if (JSON.stringify(current.brief) !== JSON.stringify(snapshot.brief)) {
@@ -255,16 +409,21 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
     }
     setVersions((currentVersions) => currentVersions.map((version) => {
       const status = snapshot.versionStatuses[version.id];
-      if (status === undefined || status === version.status) return version;
+      if (status === undefined || status === (version.status ?? 'draft')) return version;
       client.send({ type: 'update-version', id: version.id, status });
       return { ...version, status };
     }));
     workspaceRef.current = cloneWorkspace(snapshot);
+    setDrafts(snapshot.drafts);
+    setSelectedSelector(snapshot.selector);
+    setOriginal(false);
+    setAuditFirst(false);
     setTab(snapshot.tab);
     setViewport(snapshot.viewport);
+    setBrowsing(snapshot.browsing);
     setPanelWidth(snapshot.panelWidth);
+    setRulers(snapshot.rulers);
     setSidebarOpen(snapshot.sidebarOpen);
-    setChatTrayOpen(snapshot.chatTrayOpen);
     setChatTrayExpanded(snapshot.chatTrayExpanded);
     setBrief(snapshot.brief);
     setDesignSystem(snapshot.designSystem);
@@ -280,7 +439,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
     setDrawColor(snapshot.drawColor);
     setDrawNote(snapshot.drawNote);
     setSelectedVersionId(snapshot.selectedVersionId);
-  }, [client]);
+  }, [client,page]);
 
   const undoWorkspace = useCallback(() => {
     const checkpoint = undoStackRef.current.pop();
@@ -313,17 +472,8 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
     const context = canvas?.getContext('2d');
     if (!canvas || !context) return;
     context.clearRect(0, 0, canvas.width, canvas.height);
-    context.lineWidth = 3;
-    context.lineCap = 'round';
-    context.lineJoin = 'round';
-    drawStrokesRef.current.forEach((stroke) => {
-      if (stroke.points.length === 0) return;
-      context.strokeStyle = stroke.color;
-      context.beginPath();
-      context.moveTo(stroke.points[0].x, stroke.points[0].y);
-      stroke.points.slice(1).forEach((point) => context.lineTo(point.x, point.y));
-      context.stroke();
-    });
+    drawStrokesRef.current.forEach(stroke => paint(context, stroke));
+    if (activeStrokeRef.current) paint(context, activeStrokeRef.current);
   }, []);
 
   const undoDrawing = useCallback(() => {
@@ -342,6 +492,21 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
     setHistoryRevision((revision) => revision + 1);
   }, [redrawAnnotations]);
 
+  React.useLayoutEffect(() => {
+    const strokes = drawStrokesRef.current;
+    composite.current = undefined;
+    if (!drawing || !strokes.length) { setMarkTarget(''); return; }
+    // Start baking the mark while the designer types. A new stroke, undo or
+    // viewport change invalidates this exact canvas revision.
+    if (canvasRef.current && prepared.current) {
+      composite.current = compositeWithAnnotations(canvasRef.current,prepared.current,page).catch(()=>null);
+    }
+    const {selector} = locate(strokes[strokes.length-1],page);
+    const el = selector ? page.querySelector(selector) : null;
+    const label = el?.getAttribute('aria-label') || el?.textContent?.trim().replace(/\s+/g,' ');
+    setMarkTarget(el ? (label && label.length <= 48 ? el.localName + ' · ' + label : selector) : '');
+  }, [drawing,historyRevision,dimensions,page]);
+
   const closeDrawing = useCallback(() => {
     setDrawing(false);
     setIsOpen(true);
@@ -352,35 +517,62 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
   const nextUndoLabel = undoStackRef.current[undoStackRef.current.length - 1]?.label;
   const nextRedoLabel = redoStackRef.current[redoStackRef.current.length - 1]?.label;
 
+  React.useLayoutEffect(() => {
+    const style = document.createElement('style');
+    style.dataset.designIde = 'css';
+    style.textContent = STUDIO_CSS;
+    document.head.appendChild(style);
+    return () => style.remove();
+  }, []);
+
+  React.useLayoutEffect(() => {
+    if (!preview || peek || (presenting ? showSaved : original) || (!isOpen && !picking && !drawing)) return;
+    const style = page.createElement('style');
+    style.dataset.designIde = 'preview';
+    style.textContent = preview;
+    page.head.appendChild(style);
+    return () => style.remove();
+  }, [page,preview,original,isOpen,picking,drawing,peek,presenting,showSaved]);
+
+  React.useLayoutEffect(() => {
+    if (!quickCSS || peek || (presenting && showSaved)) return;
+    const style = page.createElement('style');
+    style.dataset.designIde = 'pending-edit';
+    style.textContent = quickCSS;
+    page.head.append(style);
+    return () => style.remove();
+  }, [page,quickCSS,peek,presenting,showSaved]);
+
+  React.useLayoutEffect(() => {
+    const audit=()=>{
+      const target=ready ? elementFor(selectedSelector,page) : null;
+      setElementAudit(target ? evaluator.auditElement(target,selectedSelector!) : null);
+    };
+    audit();
+    view.addEventListener('design-ide:render',audit);
+    return ()=>view.removeEventListener('design-ide:render',audit);
+  }, [page,ready,view,selectedSelector, evaluator, isOpen, sidebarOpen, preview, original, tab, auditFirst]);
+
   useEffect(() => {
-    if (!document.querySelector('style[data-design-ide="css"]')) {
-      const style = document.createElement('style');
-      style.setAttribute('data-design-ide', 'css');
-      style.textContent = `${CREAM_CSS}\n${STUDIO_CSS}`;
-      document.head.appendChild(style);
-    }
+    if (!notice) return;
+    const id = setTimeout(() => setNotice(''), 3000);
+    return () => clearTimeout(id);
+  }, [notice]);
+
+  useEffect(() => {
+    const resize = () => {
+      setDimensions([innerWidth,innerHeight]);
+      setCompact(window.matchMedia('(max-width: 799px)').matches);
+    };
+    window.addEventListener('resize',resize);
+    return () => window.removeEventListener('resize',resize);
   }, []);
 
   useEffect(() => {
-    localStorage.setItem('design-ide:open', String(isOpen));
-    document.documentElement.classList.toggle('dide-docked', isOpen && !drawing && !picking);
-    return () => document.documentElement.classList.remove('dide-docked');
-  }, [isOpen, drawing, picking]);
-
-  useEffect(() => {
-    localStorage.setItem('design-ide:sidebar-open', String(sidebarOpen));
-  }, [sidebarOpen]);
-  useEffect(() => { localStorage.setItem('design-ide:chat-tray-open', String(chatTrayOpen)); }, [chatTrayOpen]);
-
-  useEffect(() => {
-    document.documentElement.style.setProperty('--dide-studio-width', `${panelWidth}px`);
-    localStorage.setItem('design-ide:width', String(panelWidth));
-  }, [panelWidth]);
-
-  useEffect(() => {
-    document.documentElement.dataset.dideViewport = viewport;
-    return () => { delete document.documentElement.dataset.dideViewport; };
-  }, [viewport]);
+    if (!picking && !drawing) localStorage.setItem('design-ide:open', String(isOpen));
+  }, [isOpen, picking, drawing]);
+  useEffect(() => { localStorage.setItem('design-ide:sidebar-open', String(sidebarOpen)); }, [sidebarOpen]);
+  useEffect(() => { localStorage.setItem('design-ide:width', String(panelWidth)); }, [panelWidth]);
 
   useEffect(() => {
     localStorage.setItem('design-ide:favorites', JSON.stringify(favorites));
@@ -390,14 +582,49 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
     const offMessage = client.onMessage((message) => {
       switch (message.type) {
         case 'hello':
+          setCanExplore(!!message.canExplore);
+          if (!message.canExplore) setExplore(false);
+          if (message.agentBusy) beginRun();
+          else endRun();
           setAgentAvailable(message.agentAvailable);
           setAgentProvider(message.agentProvider);
           setProjectName(message.projectName);
           break;
         case 'session':
           setMessages(message.messages);
+          if (message.agentBusy && !startedAt.current) beginRun();
+          if (message.agentBusy === false) endRun(message.stopped ? 'stopped' : undefined);
           break;
+        case 'agent-activity':
+          if (message.phase!=='persisted') setLiveLine('');
+          if (message.startedAt && (!startedAt.current || message.startedAt<startedAt.current)) startedAt.current = message.startedAt;
+          setRun(prev => ({phase:message.phase,detail:message.phase==='persisted' ? undefined : message.detail,start:startedAt.current || prev?.start || Date.now(),
+            target:message.target || prev?.target,targets:message.targets}));
+          break;
+        case 'agent-artifacts':
+          setWorking(message.artifacts);
+          break;
+        case 'agent-edit': {
+          const kind = message.file.endsWith('.css') ? 'Styles' : message.file.endsWith('.html') ? 'Markup' : 'Component';
+          setLiveLine(kind+' saved · '+message.file+':'+message.line);
+          break;
+        }
+        case 'agent-styles': {
+          if (!/^#[\w-]+$/.test(message.target)) break;
+          const drafts:Drafts = {};
+          for (const {property,value,hover} of message.changes) {
+            const selector = message.target + (hover ? ':hover' : '');
+            (drafts[selector] ??= {})[property] = value;
+          }
+          setQuickCSS(previewCSS(drafts,true));
+          setWorking(message.changes.length ? [{kind:'file',label:'Live changes',changes:message.changes}] : []);
+          const latest = message.changes[message.changes.length-1];
+          if (latest) setRun(prev=>prev && {...prev,phase:'editing',detail:latest.property});
+          break;
+        }
         case 'session-cleared':
+          setPins([]);
+          setLastDrawingPath(undefined);
           setMessages([]);
           break;
         case 'versions':
@@ -410,6 +637,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
           setVersions((current) => [...current, message.version]);
           setSelectedVersionId(message.version.id);
           setCapturing(false);
+          setNotice('Version saved');
           setCaptureName('');
           setCaptureNote('');
           break;
@@ -437,17 +665,46 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
           });
           break;
         case 'agent-done':
-          setStreaming(false);
-          setMessages((current) => current.map((entry) => entry.status === 'streaming' ? { ...entry, content: message.content || entry.content, status: 'complete', artifacts: [{ kind: 'response', label: 'agent response', detail: message.sessionId }] } : entry));
+          setWorking([]);
+          if (message.saved && startedAt.current) {
+            pending.current = message.saved;
+            setRun(prev => prev && {...prev,phase:'checking',detail:message.saved?.file,target:message.saved?.target});
+          } else if (message.artifacts?.some(artifact=>artifact.kind==='file')) {
+            endRun('review', 'Review changes');
+          } else endRun('success');
+          setMessages(current => {
+            const last = current[current.length-1];
+            const partial = last?.status === 'streaming';
+            return [...(partial ? current.slice(0,-1) : current), {
+              id: `response-${Date.now()}`, role:'assistant', timestamp:Date.now(),
+              content:message.content || (partial ? last.content : ''), status:'complete',
+              artifacts:message.artifacts ?? [{kind:'response',label:message.saved?.file || 'agent response',detail:message.sessionId}]
+            }];
+          });
           break;
         case 'agent-error':
-          setStreaming(false);
+          endRun('error',message.message);
+          setNotice(message.message.slice(0,160));
+          setDrawError(message.message);
           setSendingDrawing(false);
           setCapturing(false);
-          setMessages((current) => [...current, { id: `error-${Date.now()}`, role: 'system', content: message.message, timestamp: Date.now(), status: 'error', artifacts: [{ kind: 'error', label: 'agent error' }] }]);
+          setMessages((current) => [...current.filter(entry => entry.status !== 'streaming'), { id: `error-${Date.now()}`, role: 'system', content: message.message, timestamp: Date.now(), status: 'error', artifacts: [{ kind: 'error', label: 'agent error' }] }]);
           break;
         case 'drawing-saved':
+          setContextAction(false);
+          setSelectedSelector(drawingTarget.current ?? null);
+          setIncludeContext(true);
+          setExplore(false);
           setSendingDrawing(false);
+          if (!requested.current) setNotice('Drawing saved');
+          setDrawing(false);
+          setIsOpen(true);
+          setDrawNote('');
+          if (requested.current) {
+            setSidebarOpen(false);
+            setChatTrayExpanded(false);
+          }
+          requested.current = false;
           setLastDrawingPath(message.path);
           break;
         case 'brief':
@@ -458,12 +715,65 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
           break;
       }
     });
-    const offState = client.onStateChange(setConnection);
+    const offState = client.onStateChange(state => {
+      setConnection(state);
+      if (state === 'closed') {
+        endRun();
+        setCapturing(false);
+        setSendingDrawing(false);
+        setNotice('Connection lost · reconnecting');
+      }
+    });
     client.connect();
     return () => { offMessage(); offState(); };
-  }, [client]);
+  }, [client,beginRun,endRun]);
 
-  useEffect(() => { chatEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages]);
+  // Wait for the matching host sheet to be replaced before dropping live values.
+  // Always remove them before checking the rendered result, even without HMR.
+  useEffect(() => {
+    if (run?.phase!=='checking' || !quickCSS || !pending.current) return;
+    const file = pending.current.file;
+    const release = () => setQuickCSS('');
+    const changed = (node:Node) => {
+      if (node instanceof view.HTMLLinkElement) return node.rel==='stylesheet' && new URL(node.href).pathname.endsWith('/'+file);
+      if (node instanceof view.HTMLStyleElement) return node.dataset.viteDevId?.endsWith('/'+file);
+      return false;
+    };
+    const observer = new MutationObserver(records=>{
+      if (records.some(r=>changed(r.target) || [...r.removedNodes].some(changed))) release();
+    });
+    observer.observe(page.head,{childList:true,subtree:true});
+    const timer = setTimeout(release,250);
+    return ()=>{observer.disconnect();clearTimeout(timer);};
+  },[run,quickCSS,page,view]);
+
+  useEffect(() => {
+    const edit = pending.current;
+    if (run?.phase !== 'checking' || !edit || quickCSS) return;
+    const deadline = performance.now() + 1800;
+    const timer = setInterval(() => {
+      if (pending.current !== edit) return;
+      if (matchesPage(edit,page)) endRun('success',run.detail);
+      else if (performance.now() > deadline) {
+        endRun('warning','Saved · not visible');
+        setNotice('Source saved. Check the page for an overriding style or reload.');
+      }
+    },45);
+    return () => clearInterval(timer);
+  },[run,endRun,quickCSS,page]);
+
+  React.useLayoutEffect(() => {
+    const log = chatEndRef.current?.parentElement;
+    if (!log || !followChat.current) return;
+    const align = () => { log.scrollTop = log.scrollHeight; };
+    align();
+    // Keep the latest message visible as the dock changes width.
+    if (!chatTrayExpanded) return;
+    const observer = new ResizeObserver(align);
+    observer.observe(log);
+    const timeout = window.setTimeout(() => observer.disconnect(), 350);
+    return () => { observer.disconnect(); clearTimeout(timeout); };
+  }, [messages,working, chatTrayExpanded, trayVisible, isOpen]);
 
   useEffect(() => {
     const dialog = commandDialogRef.current;
@@ -473,108 +783,183 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
   }, [commandOpen]);
 
   useEffect(() => {
+    const release = () => { setPeek(false); };
+    window.addEventListener('blur',release);
+    return ()=>window.removeEventListener('blur',release);
+  }, []);
+
+  useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const modified = event.metaKey || event.ctrlKey;
       const key = event.key.toLowerCase();
-      if (modified && key === 'k') {
+      if (picking) {
+        if (event.key==='Escape') {setPicking(false);setIsOpen(true);}
+        return;
+      }
+      if (peek && event.key==='Escape') {
+        event.preventDefault();
+        setPeek(false);
+        return;
+      }
+      if (modeOpen && event.key==='Escape') {
+        event.preventDefault();
+        setModeOpen(false);
+        modeButton.current?.focus();
+        return;
+      }
+      if (presenting) {
+        if (event.key==='Escape' && !event.defaultPrevented) {
+          event.preventDefault();
+          exitPreview();
+        }
+        return;
+      }
+      if (modified && key === 'k' && !drawing) {
+        setIsOpen(true);
+        setCommandIndex(0);
+        setCommandQuery('');
         event.preventDefault();
         setCommandOpen((open) => !open);
       }
+      if ((!isOpen && !drawing) || event.defaultPrevented) return;
       if (modified && (key === 'z' || key === 'y')) {
+        const target = event.target as HTMLElement | null;
+        const emptyNote = drawing && target instanceof HTMLInputElement && !target.value && target.closest('.dide-draw-prompt');
+        if (!emptyNote && (target?.matches('input:not([type=range],[type=color],[type=checkbox]),textarea') || target?.isContentEditable)) return;
         if (drawing) {
+          if (sendingDrawing) return;
           event.preventDefault();
           if (key === 'y' || event.shiftKey) redoDrawing();
           else undoDrawing();
           return;
         }
-        const target = event.target as HTMLElement | null;
-        const editing = target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA' || target?.isContentEditable;
-        if (!editing) {
-          event.preventDefault();
-          if (key === 'y' || event.shiftKey) redoWorkspace();
-          else undoWorkspace();
-        }
+        event.preventDefault();
+        if (key === 'y' || event.shiftKey) redoWorkspace();
+        else undoWorkspace();
       }
       if (event.key === 'Escape') {
         setCommandOpen(false);
-        if (drawing) closeDrawing();
+        if (drawing) { if (!sendingDrawing) closeDrawing(); }
+        else if (commandOpen) return;
+        else if (browsing) setBrowsing(false);
+        else if (chatTrayExpanded && trayVisible) setChatTrayExpanded(false);
+        else if (sidebarOpen) setSidebarOpen(false);
       }
     };
     document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [closeDrawing, drawing, redoDrawing, redoWorkspace, undoDrawing, undoWorkspace]);
+    if (page!==document) page.addEventListener('keydown',onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      page.removeEventListener('keydown',onKey);
+    };
+  }, [browsing,page,peek,modeOpen,presenting,exitPreview,isOpen, picking, sendingDrawing, commandOpen, sidebarOpen, viewport, chatTrayExpanded, trayVisible, closeDrawing, drawing, redoDrawing, redoWorkspace, undoDrawing, undoWorkspace]);
 
   useEffect(() => {
     if (!drawing) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
-    canvas.width = window.innerWidth;
-    canvas.height = window.innerHeight;
+    setDrawError('');
     drawStrokesRef.current = [];
     drawRedoRef.current = [];
+    setMarkTarget('');
     activeStrokeRef.current = null;
-    const context = canvas.getContext('2d');
-    if (context) {
-      context.lineWidth = 3;
-      context.lineCap = 'round';
-      context.lineJoin = 'round';
-    }
-  }, [drawing]);
+    const prepare = () => {
+      const {innerWidth,innerHeight}=view;
+      composite.current=undefined;
+      if (canvas.width !== innerWidth || canvas.height !== innerHeight) {
+        canvas.width = innerWidth;
+        canvas.height = innerHeight;
+        redrawAnnotations();
+      }
+      prepared.current = capturePage(page).catch(() => null);
+    };
+    // Keep the page coordinates fixed while sketching. Capture in parallel
+    // with the first strokes rather than starting the whole job on submit.
+    const lock = (event: WheelEvent) => {
+      if (!event.ctrlKey) event.preventDefault();
+    };
+    const blockScroll = (event: KeyboardEvent) => {
+      if (!(event.target instanceof HTMLInputElement) && [' ', 'PageDown','PageUp','Home','End','ArrowDown','ArrowUp'].includes(event.key)) event.preventDefault();
+    };
+    const invalidate = () => { prepared.current=undefined; composite.current=undefined; };
+    prepare();
+    window.addEventListener('wheel',lock,{ passive:false });
+    window.addEventListener('keydown',blockScroll);
+    window.addEventListener('resize',prepare);
+    view.addEventListener('scroll',invalidate);
+    return () => {
+      window.removeEventListener('wheel',lock);
+      window.removeEventListener('keydown',blockScroll);
+      window.removeEventListener('resize',prepare);
+      view.removeEventListener('scroll',invalidate);
+      invalidate();
+    };
+  }, [drawing,redrawAnnotations,page,view]);
+
+  const inspect = useCallback((element: HTMLElement) => {
+    const selector = cssSelectorFor(element);
+    recordWorkspaceChange('Inspect ' + selector);
+    setSelectedSelector(selector);
+    setAuditFirst(false);
+    setSidebarOpen(true);
+    setTab('inspect');
+    setPicking(false);
+    setIsOpen(true);
+    setBrowsing(false);
+  }, [recordWorkspaceChange]);
 
   const startPicking = useCallback(() => {
+    setBrowsing(false);
     setPicking(true);
     setIsOpen(false);
-    picker.start(
-      ({ element, selector }) => {
-        const audit = evaluator.auditElement(element, selector);
-        setSelectedSelector(selector);
-        setSelectedTag(element.tagName.toLowerCase());
-        setElementAudit(audit);
-        setPicking(false);
-        setIsOpen(true);
-        selectTab('inspect');
-      },
-      () => { setPicking(false); setIsOpen(true); }
-    );
-  }, [picker, evaluator, selectTab]);
+  }, []);
 
   const runPageAudit = useCallback(() => {
-    const result = evaluator.evaluateViewport();
+    setAuditFirst(true);
+    if (!ready) return;
+    const result = evaluator.evaluateViewport(page);
     setPageAudit(result);
-    client.send({ type: 'audit-report', url: window.location.href, result });
+    client.send({ type: 'audit-report', url: page.URL, result });
     selectTab('inspect');
-  }, [client, evaluator, selectTab]);
+  }, [client, evaluator, selectTab, page, ready]);
 
   const sendChat = useCallback(() => {
+    if (!ready || !agentAvailable || connection !== 'open') return;
     const content = input.trim();
     if (!content || streaming) return;
     const artifacts: ConversationArtifact[] = [];
     if (brief.objective || brief.direction || brief.acceptanceCriteria.length) artifacts.push({ kind: 'brief', label: `brief · ${brief.status}`, detail: brief.objective || undefined });
     if (includeContext) {
       if (selectedSelector) artifacts.push({ kind: 'dom', label: `DOM · ${selectedTag ?? 'selected'}`, detail: selectedSelector });
-      else artifacts.push({ kind: 'page', label: 'live page', detail: window.location.href });
+      else artifacts.push({ kind: 'page', label: 'live page', detail: page.URL });
       if (pageAudit || elementAudit) artifacts.push({ kind: 'audit', label: pageAudit ? `audit · ${pageAudit.health}/100` : `element audit · ${elementAudit?.score}/100` });
       if (lastDrawingPath) artifacts.push({ kind: 'drawing', label: 'annotation', path: lastDrawingPath });
     }
     setMessages((current) => [...current, { id: `local-${Date.now()}`, role: 'user', content, timestamp: Date.now(), status: 'complete', artifacts }]);
     setInput('');
-    setStreaming(true);
+    const target = selectedElement ? selectedSelector || undefined : undefined;
+    const edit = includeContext && !explore ? prepareEdit(content, target,page) : undefined;
+    followChat.current = true;
+    setContextAction(false);
+    beginRun(edit);
     client.send({
       type: 'agent-message',
+      explore,references:pins,
       content,
-      context: includeContext ? { url: window.location.href, selectedElement: selectedSelector ?? undefined, audit: elementAudit, pageAudit, drawingPath: lastDrawingPath } : undefined
+      context: includeContext ? { url: page.URL, viewport:pageViewport(page), selectedElement:target, audit: target ? elementAudit : null, pageAudit, drawingPath: lastDrawingPath, styleHint:edit?.hint } : undefined
     });
-  }, [brief, client, elementAudit, includeContext, input, lastDrawingPath, pageAudit, selectedSelector, selectedTag, streaming]);
+  }, [connection, agentAvailable, brief, client, elementAudit, includeContext, input, lastDrawingPath, pageAudit, selectedSelector, selectedTag, streaming, beginRun,explore,pins,page,ready,selectedElement]);
 
   const captureVersion = useCallback(async () => {
+    if (!ready || capturing || connection !== 'open') return;
     setCapturing(true);
     try {
-      const screenshot = await capturePage();
+      const screenshot = await capturePage(page);
       client.send({
         type: 'capture-version',
         name: captureName.trim() || `Iteration ${versions.length + 1}`,
         note: captureNote.trim() || undefined,
-        url: window.location.href,
+        url: page.URL,
         screenshot,
         audit: pageAudit ? { health: pageAudit.health, tokenCoverage: pageAudit.tokenCoverage } : undefined,
         context: { selectedElement: selectedSelector ?? undefined, drawingPath: lastDrawingPath }
@@ -582,51 +967,113 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
       selectTab('versions');
     } catch (error) {
       setCapturing(false);
+      setNotice('Could not capture the page');
       setMessages((current) => [...current, { id: `capture-error-${Date.now()}`, role: 'system', content: `Capture failed: ${error}`, timestamp: Date.now(), status: 'error' }]);
     }
-  }, [captureName, captureNote, client, lastDrawingPath, pageAudit, selectedSelector, selectTab, versions.length]);
+  }, [capturing, connection, captureName, captureNote, client, lastDrawingPath, pageAudit, selectedSelector, selectTab, versions.length,page,ready]);
 
   const saveBrief = useCallback((status: DesignBrief['status']) => {
     recordWorkspaceChange(status === 'locked' ? 'Lock brief' : 'Save brief');
-    client.send({ type: 'brief-update', brief: { ...brief, fixtureIds: favorites, status, updatedAt: Date.now() } });
+    client.send({ type: 'brief-update', brief: { ...brief, acceptanceCriteria:brief.acceptanceCriteria.map(line=>line.trim()).filter(Boolean), fixtureIds: favorites, status, updatedAt: Date.now() } });
   }, [brief, client, favorites, recordWorkspaceChange]);
+
+  const openChat = useCallback(()=>{
+    recordWorkspaceChange('Open chat');
+    setChatTrayExpanded(true);
+    followChat.current=true;
+    if (compact) setSidebarOpen(false);
+    requestAnimationFrame(()=>promptRef.current?.focus({preventScroll:true}));
+  },[compact,recordWorkspaceChange]);
 
   const reviseVersion = useCallback((version: VersionRecord) => {
     setInput(`Revise ${version.name}: `);
-    selectTab('agent');
-  }, [selectTab]);
-
-  const adjustSelected = useCallback((property: 'spacing' | 'color' | 'motion') => {
-    if (!selectedSelector) return;
-    setInput(`Adjust the ${property} of ${selectedSelector}. Preserve the locked brief, use existing project tokens, and explain the evidence you will verify.`);
-    selectTab('agent');
-  }, [selectedSelector, selectTab]);
+    openChat();
+  }, [openChat]);
 
   const finishDrawing = useCallback(async (sendToAgent: boolean) => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!canvas || sendingDrawing || !drawStrokesRef.current.length || activeStrokeRef.current) return;
+    if (connection!=='open' || (sendToAgent && (!agentAvailable || streaming))) return;
     setSendingDrawing(true);
+    requested.current = sendToAgent;
+    setDrawError('');
     try {
-      const screenshot = await compositeWithAnnotations(canvas);
-      client.send({ type: 'drawing-snapshot', screenshot, note: drawNote || undefined, sendToAgent, url: window.location.href });
-      if (sendToAgent) {
-        setStreaming(true);
-        selectTab('agent');
-      }
+      const marks = drawStrokesRef.current.slice(-20).map(stroke=>locate(stroke,page));
+      drawingTarget.current = marks.length===1 ? marks[0].selector : undefined;
+      const edit = sendToAgent && drawingTarget.current && !pins.length ? prepareEdit(drawNote, drawingTarget.current,page) : undefined;
+      const viewport=pageViewport(page);
+      // Freeze the original before installing the temporary preview.
+      const cached = composite.current;
+      const base = cached ? null : await prepared.current || await capturePage(page);
+      const screenshot = await cached || await compositeWithAnnotations(canvas,Promise.resolve(base),page);
+      if (sendToAgent) beginRun(edit);
+      if (client.state !== 'open') throw new Error('Disconnected. Reconnect to retry.');
+      client.send({ type:'drawing-snapshot', screenshot, marks, viewport, note:drawNote.trim() || undefined,
+        sendToAgent, references:sendToAgent ? pins : undefined, url:page.URL, styleHint:edit?.hint });
     } catch (error) {
+      if (sendToAgent) endRun();
+      requested.current = false;
       setSendingDrawing(false);
-      setMessages((current) => [...current, { id: `drawing-error-${Date.now()}`, role: 'system', content: `Annotation failed: ${error}`, timestamp: Date.now(), status: 'error' }]);
+      setDrawError(error instanceof Error ? error.message : 'Capture failed. Try again.');
     }
-    closeDrawing();
-    setDrawNote('');
-  }, [client, closeDrawing, drawNote, selectTab]);
+  }, [agentAvailable,connection,sendingDrawing,client,drawNote,streaming,beginRun,endRun,pins,page]);
+
+  const startDrawing = useCallback(() => {
+    if (!ready) return;
+    setPicking(false);
+    setDrawing(true);
+    setIsOpen(false);
+  }, [ready]);
+  const selectComponent = (el:HTMLElement | null)=>{
+    const selector=el ? cssSelectorFor(el) : null;
+    if (selector!==selectedSelector) recordWorkspaceChange(selector?'Select component':'Clear selection');
+    setSelectedSelector(selector);
+    setIncludeContext(true);
+    setContextAction(!!el);
+    setLastDrawingPath(undefined);
+    setAuditFirst(false);
+  };
+  const enterPreview=useCallback((saved=true)=>{
+    setPeek(false);
+    setShowSaved(saved && !!(preview || quickCSS));
+    setPresenting(true);
+  },[preview,quickCSS]);
+  useEffect(() => {
+    const shortcuts = (event: KeyboardEvent) => {
+      if (presenting || event.defaultPrevented || event.repeat || event.isComposing || commandOpen || picking) return;
+      if (drawing && event.key==='Enter' && (event.ctrlKey || event.metaKey)) {
+        event.preventDefault();
+        void finishDrawing(true);
+      }
+      const el = event.target as HTMLElement;
+      if (el.isContentEditable || el.matches('textarea,input,select') || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (!drawing && isOpen && event.key.toLowerCase()==='p') {
+        event.preventDefault();
+        enterPreview(false);
+      }
+      if (!drawing && isOpen && ['v','h'].includes(event.key.toLowerCase())) {
+        event.preventDefault();
+        chooseMode(event.key.toLowerCase()==='h');
+      }
+      if (!drawing && isOpen && event.key.toLowerCase()==='d') {
+        event.preventDefault();
+        startDrawing();
+      }
+    };
+    document.addEventListener('keydown',shortcuts);
+    if(page!==document) page.addEventListener('keydown',shortcuts);
+    return () => {
+      document.removeEventListener('keydown',shortcuts);
+      page.removeEventListener('keydown',shortcuts);
+    };
+  }, [chooseMode,page,enterPreview,presenting,commandOpen,drawing,finishDrawing,isOpen,picking,startDrawing,viewport]);
 
   const updateToken = (name: string, value: string) => {
     const token = designSystem.tokens[name];
     if (!token) return;
     recordWorkspaceChange(`Edit ${name}`, true);
     setDesignSystem((current) => ({ ...current, tokens: { ...current.tokens, [name]: { ...token, value } } }));
-    document.documentElement.style.setProperty(tokenCssName(name), value);
+    page.documentElement.style.setProperty(tokenCssName(name), value);
     client.send({ type: 'token-update', name, value });
   };
 
@@ -635,11 +1082,90 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
     setBrief((current) => ({ ...current, ...patch, status: 'draft' }));
   };
 
-  const changeViewport = (nextViewport: Viewport) => {
+  const size=viewportSize(viewport,dimensions);
+  const occupied=sidebarOpen && !compact ? panelWidth : 0;
+  // Reserve the same footprint for drawing and selection, including the
+  // annotation target strip. Tool changes must never move the page under a pen.
+  const scale=responsive ? fitScale(size,[dimensions[0]-occupied,dimensions[1]-(compact?148:126)]) : 1;
+  const [dragAxis,setDragAxis]=useState<Axis>();
+
+  const deviceCanvas=useRef<HTMLDivElement>(null);
+  const priorBounds=useRef<DOMRect>();
+  const resizeMotion=useRef<Animation>();
+  // Presets change the layout once. Animate the frame and its rulers together
+  // from the previous painted bounds, including an interrupted transition.
+  React.useLayoutEffect(()=>{
+    const canvas=deviceCanvas.current;
+    const before=priorBounds.current;
+    priorBounds.current=undefined;
+    resizeMotion.current?.cancel();
+    if (!canvas || !before || reduced || dragAxis || typeof viewport!=='string') return;
+    const after=canvas.getBoundingClientRect();
+    resizeMotion.current=canvas.animate([
+      {scale:(before.width/after.width)+' '+(before.height/after.height),opacity:.72},
+      {scale:'1 1',opacity:1}
+    ],{duration:210,easing:'cubic-bezier(.22,1,.36,1)'});
+  },[viewport,dragAxis,reduced]);
+  useEffect(()=>{if(!responsive){setFramePage(null);setUnavailable(false);}},[responsive]);
+  const gesture=useRef<AbortController|null>(null);
+  useEffect(()=>()=>gesture.current?.abort(),[]);
+
+  // The first resize swaps the live canvas for an isolated responsive iframe.
+  // Track the gesture on the window so it survives the original ruler unmounting.
+  function resizeViewport(axis:Axis,start:number,event?:React.PointerEvent) {
+    const keyboard=!event;
+    const centered=viewport!=='desktop';
+    let last=size[axis];
+    let changed=false;
+    function apply(value:number) {
+      if (value===last) return;
+      if (!changed) {
+        recordWorkspaceChange('Resize viewport',keyboard);
+        if (!centered) requestAnimationFrame(()=>{
+          document.querySelector<HTMLElement>(axis==='width'?'.dide-device-view .dide-x':'.dide-device-view .dide-y')?.focus({preventScroll:true});
+        });
+      }
+      changed=true;
+      last=value;
+      setViewport({...size,[axis]:value});
+    }
+    apply(start);
+    if (!event) return;
+    gesture.current?.abort();
+    const controller=gesture.current=new AbortController();
+    const {signal}=controller;
+    const {clientX,clientY,pointerId}=event;
+    setDragAxis(axis);
+    const end=()=>{
+      controller.abort();
+      gesture.current=null;
+      setDragAxis(undefined);
+    };
+    window.addEventListener('pointermove',e=>{
+      if (e.pointerId!==pointerId) return;
+      const delta=axis==='width'?e.clientX-clientX:e.clientY-clientY;
+      apply(rulerValue(start,delta,scale,centered));
+    },{signal});
+    const finish=(e:PointerEvent)=>{if(e.pointerId===pointerId) end();};
+    window.addEventListener('pointerup',finish,{signal});
+    window.addEventListener('pointercancel',finish,{signal});
+    window.addEventListener('blur',end,{signal});
+    window.addEventListener('keydown',e=>{
+      if (e.key!=='Escape') return;
+      e.preventDefault();
+      end();
+      if (changed) undoWorkspace();
+    },{signal,capture:true});
+  }
+  const canvasRulers=<CanvasRulers page={page} {...size} scale={scale} onResize={resizeViewport}/>;
+
+  const changeViewport = useCallback((nextViewport: Viewport & string) => {
     if (viewport === nextViewport) return;
+    if (compact) setSidebarOpen(false);
+    priorBounds.current=deviceCanvas.current?.getBoundingClientRect();
     recordWorkspaceChange(`Preview ${nextViewport}`);
     setViewport(nextViewport);
-  };
+  }, [compact,recordWorkspaceChange,viewport]);
 
   const changeVersionStatus = (version: VersionRecord, status: NonNullable<VersionRecord['status']>) => {
     recordWorkspaceChange(`${status === 'approved' ? 'Approve' : 'Reject'} ${version.name}`);
@@ -651,61 +1177,80 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
     setSidebarOpen((open) => !open);
   }, [recordWorkspaceChange, sidebarOpen]);
 
-  const toggleChatTray = useCallback(() => {
-    recordWorkspaceChange(chatTrayOpen ? 'Hide conversation tray' : 'Show conversation tray');
-    setChatTrayOpen((open) => {
-      if (!open) setChatTrayExpanded(false);
-      return !open;
-    });
-  }, [chatTrayOpen, recordWorkspaceChange]);
-
   const toggleChatTrayExpanded = useCallback(() => {
     recordWorkspaceChange(chatTrayExpanded ? 'Collapse conversation tray' : 'Expand conversation tray');
     setChatTrayExpanded((expanded) => !expanded);
   }, [chatTrayExpanded, recordWorkspaceChange]);
 
   const commands = useMemo(() => [
+    { name:'Preview website', detail:'Hide the studio · P to enter, Esc to return', icon: Eye, action:()=>enterPreview(false) },
+    { name: 'Page styles', detail: 'Find elements by color or typography', icon: Layers, action: () => selectTab('overview') },
+    { name: 'Version history', detail: 'Compare saved screenshots', icon: History, action: () => selectTab('versions') },
+    { name: 'Mobile preview', detail: '390 × 844', icon: Smartphone, action: () => changeViewport('mobile') },
+    { name: 'Tablet preview', detail: '820 × 1024', icon: Tablet, action: () => changeViewport('tablet') },
     { name: 'Select an element', detail: 'Inspect DOM context and design-system fit', icon: MousePointer2, action: startPicking },
-    { name: 'Define the design brief', detail: 'Lock the objective, tension, references, and proof criteria', icon: Compass, action: () => selectTab('brief') },
+    { name: 'Define the design brief', detail: 'Lock the objective, tension, references, and proof criteria', icon: Brief, action: () => selectTab('brief') },
     { name: 'Audit the page', detail: 'Run token, spacing, typography, and motion checks', icon: Zap, action: runPageAudit },
     { name: 'Capture an iteration', detail: 'Save screenshot, audit scores, and source snapshot', icon: Camera, action: captureVersion },
-    { name: 'Annotate the canvas', detail: 'Draw feedback directly over the running app', icon: Pencil, action: () => { setDrawing(true); setIsOpen(false); } },
+    { name: 'Annotate the canvas', detail: 'Draw feedback directly over the running app', icon: Pencil, action: startDrawing },
     { name: 'Open the Design Board', detail: 'Browse first-class references and component sources', icon: LayoutGrid, action: () => selectTab('board') },
     { name: 'Edit design tokens', detail: 'Preview and persist project constraints', icon: Palette, action: () => selectTab('tokens') },
-    { name: 'Talk to the coding agent', detail: 'Send the current visual context to the configured agent', icon: MessageSquare, action: () => selectTab('agent') },
-    { name: chatTrayOpen ? 'Hide conversation tray' : 'Show conversation tray', detail: 'Toggle the compact conversation capsule above the tool trapezoid', icon: MessageSquare, action: toggleChatTray },
-    ...(chatTrayOpen ? [{ name: chatTrayExpanded ? 'Collapse conversation tray' : 'Expand conversation tray', detail: 'Reveal or tuck away messages and their attached artifact receipts', icon: ChevronRight, action: toggleChatTrayExpanded }] : []),
-    { name: sidebarOpen ? 'Hide context sidebar' : 'Show context sidebar', detail: 'Toggle the connected right instrument bay without collapsing the frame', icon: ChevronRight, action: toggleSidebar },
+    { name: chatTrayExpanded ? 'Collapse chat' : 'Open chat', detail:'Conversation history and artifacts', icon:MessageSquare, action:chatTrayExpanded ? toggleChatTrayExpanded : openChat },
+    { name: sidebarOpen ? 'Hide context sidebar' : 'Show context sidebar', detail: 'Show or hide the inspector without resizing the website', icon: ChevronRight, action: toggleSidebar },
     { name: 'Undo workspace action', detail: nextUndoLabel ?? 'No reversible action available', icon: Undo2, action: undoWorkspace },
     { name: 'Redo workspace action', detail: nextRedoLabel ?? 'No reversible action available', icon: Redo2, action: redoWorkspace }
-  ], [captureVersion, chatTrayExpanded, chatTrayOpen, nextRedoLabel, nextUndoLabel, redoWorkspace, runPageAudit, selectTab, sidebarOpen, startPicking, toggleChatTray, toggleChatTrayExpanded, toggleSidebar, undoWorkspace]);
+  ], [enterPreview,openChat,startDrawing,changeViewport, captureVersion, chatTrayExpanded, nextRedoLabel, nextUndoLabel, redoWorkspace, runPageAudit, selectTab, sidebarOpen, startPicking, toggleChatTrayExpanded, toggleSidebar, undoWorkspace]);
 
   const visibleCommands = commands.filter((command) => `${command.name} ${command.detail}`.toLowerCase().includes(commandQuery.toLowerCase()));
   const compareVersions = compare.map((id) => versions.find((version) => version.id === id)).filter(Boolean) as VersionRecord[];
   const latestVersion = versions[versions.length - 1];
   const selectedVersion = versions.find((version) => version.id === selectedVersionId) ?? latestVersion;
-  const conversationPeek = messages.slice(-2);
-  const trayMessages = messages.slice(-4);
-  const messageArtifacts = (message: ConversationMessage): ConversationArtifact[] => {
-    if (message.artifacts?.length) return message.artifacts;
-    if (message.role === 'user') {
-      return [
-        { kind: 'brief', label: `brief · ${brief.status}` },
-        selectedSelector ? { kind: 'dom', label: `DOM · ${selectedTag ?? 'selected'}`, detail: selectedSelector } : { kind: 'page', label: 'live page' }
-      ];
-    }
-    if (message.role === 'assistant') {
-      return [{ kind: 'response', label: `${agentProvider} response`, detail: latestVersion ? `latest visual · ${latestVersion.name}` : undefined }];
-    }
-    return [{ kind: 'error', label: message.status === 'error' ? 'error' : 'system' }];
+
+  const pin = (url:string) => {
+    if (pins.includes(url)) { setPins(pins.filter(p=>p!==url));return; }
+    if (pins.length>=4) { setNotice('Remove a reference before attaching another.'); return; }
+    setPins([...pins,url]);
   };
-  const renderConversationMessage = (message: ConversationMessage, compact = false) => {
-    const artifacts = messageArtifacts(message);
+  const cards = (artifacts:ConversationArtifact[]) => artifacts.map((artifact,i)=>{
+    const href = referenceURL(artifact.path);
+    if (artifact.kind==='source' && href) return <div className="dide-source" key={href}>
+      <a href={href} rel="noreferrer" target="_blank"><ExternalLink size={14}/><span>{artifact.label}<small>{new URL(href).hostname}</small></span></a>
+      <button aria-pressed={pins.includes(href)} onClick={()=>pin(href)}><Pin size={13}/>{pins.includes(href)?'Pinned':'Pin'}</button>
+    </div>;
+    if (artifact.kind!=='file') return null;
+    return <div className="dide-change" key={i}>
+      <div><Code size={15}/>{artifact.label}</div>
+      {artifact.changes?.map(({property,value,before,hover})=><div key={property+!!hover} title={before ? before+' → '+value : value}>
+        <small>{hover?'hover':property.replace('-color','').replace('border-radius','radius')}</small>
+        {before && <del>{before}</del>}
+        <code><Reply text={'`'+value+'`'}/></code>
+      </div>)}
+    </div>;
+  });
+  const renderWorking = working.length ? <div className="dide-working" aria-label="Live artifacts">{cards(working)}</div> : null;
+  const renderConversationMessage = (message: ConversationMessage) => {
+    const artifacts = message.artifacts ?? [];
+    const metadata = artifacts.filter(a=>!['file','source','drawing'].includes(a.kind));
+    const author = message.provider ?? agentProvider;
+    const extras = message.role==='assistant' ? artifacts.filter(a=>a.kind==='source' && a.path && !message.content.includes(a.path)) : [];
     return (
-      <article key={message.id} className="dide-thread-message" data-role={message.role} data-compact={compact}>
-        <header><span>{message.role === 'assistant' ? agentProvider : message.role}</span><time>{new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time></header>
-        <p>{message.content}</p>
-        {artifacts.length > 0 && <div className="dide-message-artifacts" aria-label="Message artifacts">{artifacts.map((artifact, index) => <span key={`${artifact.kind}-${artifact.label}-${index}`} data-kind={artifact.kind} title={artifact.detail}><ArtifactGlyph kind={artifact.kind} /><strong>{artifact.label}</strong>{artifact.detail && <small>{artifact.detail}</small>}</span>)}</div>}
+      <article key={message.id} className="dide-thread-message" data-role={message.role}>
+        <header><span>{message.role==='assistant' ? <AgentMark provider={author} size={17}/> : message.role==='user' ? <User size={14}/> : <Info size={14}/>}{message.role === 'assistant' ? agentName[author] : message.role==='user'?'You':'Studio'}</span><time>{new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time></header>
+        <p>{message.role === 'assistant' ? <Reply text={message.content}/> : message.content}</p>
+        {artifacts.map(artifact => artifact.kind==='drawing' && artifact.path?.startsWith('/files/drawings/') &&
+          <a className="dide-sketch" key={artifact.path} href={daemonBase+artifact.path} target="_blank" rel="noreferrer">
+            <img src={daemonBase+artifact.path} alt="Open annotated screenshot"/>
+          </a>)}
+        {cards(artifacts.filter(a=>!extras.includes(a) && (a.kind!=='file' || a.changes?.length || !message.content.includes(a.label))))}
+        {!!extras.length && <details className="dide-other-sources"><summary>Other search results · {extras.length}</summary>{cards(extras)}</details>}
+        {!!metadata.length && <details className="dide-other-sources">
+          <summary>Context · {metadata.length}</summary>
+          <div className="dide-message-artifacts" aria-label="Message artifacts">{metadata.map((artifact, index) => <span key={index} data-kind={artifact.kind} title={artifact.detail}><ArtifactGlyph kind={artifact.kind} /><strong>{artifact.label}</strong>{artifact.kind!=='response' && artifact.detail && <small>{artifact.detail}</small>}</span>)}</div>
+        </details>}
+        {message.role==='system' && message.status==='error' && !streaming && <button onClick={()=>{
+          const previous=messages.slice(0,messages.indexOf(message)).reverse().find(m=>m.role==='user');
+          if (previous) { setInput(previous.content);promptRef.current?.focus(); }
+        }}>Edit request</button>}
       </article>
     );
   };
@@ -735,94 +1280,165 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
     </div>
   );
 
-  if (drawing) {
-    return (
-      <div data-design-ide="draw">
-        <canvas
-          ref={canvasRef}
-          data-design-ide="canvas"
-          style={{ display: 'none' }}
-        />
-        <svg
-          data-design-ide="drawing-surface"
-          aria-label="Annotation drawing surface"
-          style={{ position: 'fixed', inset: 0, width: '100vw', height: '100vh', zIndex: 2147483643, cursor: 'crosshair', touchAction: 'none' }}
-          onPointerDown={(event) => {
-            const context = canvasRef.current?.getContext('2d');
-            if (!context) return;
+  function openCommands() {
+    setCommandIndex(0);
+    setCommandQuery('');
+    setCommandOpen(true);
+  }
+  function toggleCompare(id: string) {
+    recordWorkspaceChange('Compare versions');
+    setCompare(current => current.includes(id) ? current.filter(key => key !== id) : [...current.slice(-1), id]);
+    setSidebarOpen(true);
+    setTab('versions');
+  }
+
+  const devices = <div className="dide-segments dide-devices" role="group" aria-label="Viewport preview">
+    {([['desktop', Monitor], ['tablet', Tablet], ['mobile', Smartphone]] as const).map(([value, Icon]) =>
+      <button key={value} aria-label={value+' preview'} aria-pressed={viewport === value} onClick={() => changeViewport(value)} title={value+' preview'}>
+        {viewport===value && <motion.i layoutId="dide-device" transition={reduced?FRAME_REDUCED:FRAME_SPRING}/>}
+        <Icon size={16}/>
+      </button>)}
+  </div>;
+
+  const stopRun = () => {
+    if (run?.phase === 'checking') return;
+    client.send({type:'abort-agent'});
+  };
+  const showContext=(!trayVisible || chatTrayExpanded) && !!(includeContext && (selectedElement || lastDrawingPath) || pins.length || chatTrayExpanded);
+  const activity = run && <StreamLabel run={run} preview={!!quickCSS}/>;
+  const latest = messages[messages.length - 1];
+  const showReply = latest?.role === 'assistant' && (latest.status === 'streaming' || run?.phase === 'success' || run?.phase === 'review');
+  const liveReply = liveLine && !chatTrayExpanded ? liveLine : showReply && !chatTrayExpanded
+    ? latest.content.trim().split('\n\n').pop()?.replace(/\[([^\]]+)\]\([^)]+\)/g,'$1').replace(/[`*]/g,'') : '';
+  const pageFindings = pageAudit && <section className="dide-section">
+    <h3><Zap size={16}/>Page audit</h3>
+    <div className="dide-grid-2">
+      <div className="dide-metric"><strong data-tone={scoreTone(pageAudit.health)}>{pageAudit.health}</strong>Health</div>
+      <div className="dide-metric"><strong>{pageAudit.tokenCoverage}%</strong>Token coverage</div>
+    </div>
+    {renderViolations(pageAudit.violations.slice(0,12))}
+  </section>;
+
+  const ink=<canvas ref={canvasRef} aria-label="Annotation drawing surface" className="dide-ink"
+          onPointerDown={event => {
+            if (event.button!==0 || !event.isPrimary || sendingDrawing) return;
+            composite.current=undefined;
             event.currentTarget.setPointerCapture(event.pointerId);
-            strokingRef.current = true;
-            const stroke: DrawStroke = { color: drawColor, points: [{ x: event.clientX, y: event.clientY }] };
-            activeStrokeRef.current = stroke;
-            drawRedoRef.current = [];
-            context.strokeStyle = drawColor;
-            context.beginPath();
-            context.moveTo(event.clientX, event.clientY);
-            setDrawRenderRevision((revision) => revision + 1);
+            activeStrokeRef.current = {tool,color:drawColor,points:[inkPoint(event.currentTarget,event.clientX,event.clientY)]};
+            redrawAnnotations();
           }}
-          onPointerMove={(event) => {
-            if (!strokingRef.current) return;
-            const context = canvasRef.current?.getContext('2d');
-            if (!context) return;
-            activeStrokeRef.current?.points.push({ x: event.clientX, y: event.clientY });
-            context.lineTo(event.clientX, event.clientY);
-            context.stroke();
-            setDrawRenderRevision((revision) => revision + 1);
+          onPointerMove={event => {
+            const stroke = activeStrokeRef.current;
+            if (!stroke || !event.isPrimary) return;
+            if (stroke.tool!=='pen') stroke.points.length=1;
+            stroke.points.push(inkPoint(event.currentTarget,event.clientX,event.clientY));
+            redrawAnnotations();
           }}
-          onPointerUp={(event) => {
-            strokingRef.current = false;
-            if (activeStrokeRef.current) drawStrokesRef.current.push(activeStrokeRef.current);
-            activeStrokeRef.current = null;
-            event.currentTarget.releasePointerCapture(event.pointerId);
-            setHistoryRevision((revision) => revision + 1);
+          onLostPointerCapture={event => {
+            const stroke = activeStrokeRef.current;
+            if (!stroke || !event.isPrimary) return;
+            drawRedoRef.current=[];
+            drawStrokesRef.current.push(stroke);
+            activeStrokeRef.current=null;
+            setHistoryRevision(revision => revision+1);
+            if (event.pointerType === 'mouse') document.querySelector<HTMLInputElement>('.dide-draw-prompt input')?.focus({preventScroll:true});
           }}
-          onPointerCancel={() => {
-            strokingRef.current = false;
-            if (activeStrokeRef.current) drawStrokesRef.current.push(activeStrokeRef.current);
-            activeStrokeRef.current = null;
-            setHistoryRevision((revision) => revision + 1);
-          }}
-        >
-          {[...drawStrokesRef.current, ...(activeStrokeRef.current ? [activeStrokeRef.current] : [])].map((stroke, index) => (
-            <polyline
-              key={`${index}-${stroke.points.length}`}
-              points={stroke.points.map((point) => `${point.x},${point.y}`).join(' ')}
-              fill="none"
-              stroke={stroke.color}
-              strokeWidth="3"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          ))}
-        </svg>
+        />;
+
+  const {width,height}=size;
+  const showRulers=rulers && isOpen && !peek && !presenting && !drawing && !picking;
+  // Keep the same browsing context mounted while the surrounding tools change.
+  const stage=responsive && <div className="dide-device-view" data-design-ide="device" data-drag={dragAxis}
+    data-drawing={drawing} style={{'--occupied':occupied+'px'} as React.CSSProperties}>
+    <div ref={deviceCanvas} className="dide-device-canvas" data-ready={ready || unavailable} style={{width:width*scale,height:height*scale}}>
+      {showRulers && canvasRulers}
+      <iframe title="Responsive canvas" data-design-ide="responsive" src={window.location.href}
+        onLoad={event=>{
+          const next=event.currentTarget.contentDocument;
+          setFramePage(next);
+          setUnavailable(!next);
+          if(!next) setNotice('This page is outside the project. Return to the project to edit.');
+        }}
+        style={{width,height,transform:'scale('+scale+')',transformOrigin:'top left'}}/>
+      {drawing && ink}
+    </div>
+  </div>;
+
+  function editor() {
+  if (drawing) {
+    const empty = drawStrokesRef.current.length===0;
+    const disabled = sendingDrawing || connection!=='open' || empty;
+    const status = drawError || (connection!=='open' ? 'Reconnecting…' : !agentAvailable ? 'Agent offline · save your sketch locally' : streaming && !sendingDrawing ? 'Agent busy' : '');
+    return (
+      <div data-design-ide="draw" data-sending={sendingDrawing}>
+        {!responsive && ink}
         <div className="dide-draw-toolbar" data-design-ide="draw-toolbar">
-          <button className="dide-btn-ghost" disabled={drawStrokesRef.current.length === 0} onClick={undoDrawing} aria-label="Undo drawing stroke" title="Undo stroke (⌘Z)"><Undo2 size={13} /></button>
-          <button className="dide-btn-ghost" disabled={drawRedoRef.current.length === 0} onClick={redoDrawing} aria-label="Redo drawing stroke" title="Redo stroke (⌘⇧Z / Ctrl+Y)"><Redo2 size={13} /></button>
-          {DRAW_COLORS.map((color) => <button key={color} className="dide-swatch" data-selected={drawColor === color} style={{ background: color }} onClick={() => setDrawColor(color)} aria-label={`Draw with ${color}`} />)}
-          <input aria-label="Annotation note" className="dide-input" value={drawNote} onChange={(event) => setDrawNote(event.target.value)} placeholder="Describe the intended change" />
-          <button className="dide-btn" disabled={sendingDrawing} onClick={() => finishDrawing(true)}>{sendingDrawing ? <Loader2 size={13} /> : <Send size={13} />} Send</button>
-          <button className="dide-btn-ghost" onClick={() => finishDrawing(false)}>Save</button>
-          <button className="dide-btn-ghost" onClick={closeDrawing} aria-label="Cancel annotation"><X size={13} /></button>
+          {markTarget && !empty && !sendingDrawing && <div className="dide-target" role="status" key={markTarget}>
+            <MousePointer2 size={12}/><span>{markTarget}</span>
+            {drawStrokesRef.current.length > 1 && <small>Last of {drawStrokesRef.current.length}</small>}
+          </div>}
+          {status && <div role="status" className="dide-draw-status">{status}</div>}
+          {!!pins.length && <button onClick={()=>setPins([])}>{pins.length} pinned · remove references <X size={12}/></button>}
+          <div className="dide-pen-tools">
+            <div className="dide-segments">
+              {([['pen',Pencil],['box',Square],['arrow',ArrowUpRight]] as const).map(([mode,Icon]) =>
+                <button key={mode} aria-label={'Draw '+mode} title={mode} aria-pressed={tool===mode} onClick={() => setTool(mode)}>
+                  {tool===mode && <motion.i layoutId="dide-tool" transition={reduced?FRAME_REDUCED:FRAME_SPRING}/>}<Icon size={16}/>
+                </button>)}
+            </div>
+            {DRAW_COLORS.map(color => <button key={color} className="dide-swatch" data-selected={drawColor===color} style={{background:color}} onClick={() => setDrawColor(color)} aria-label={'Draw with '+color}/>)}
+            <button disabled={sendingDrawing || empty} onClick={undoDrawing} aria-label="Undo drawing stroke"><Undo2 size={16}/></button>
+            <button disabled={sendingDrawing || !drawRedoRef.current.length} onClick={redoDrawing} aria-label="Redo drawing stroke"><Redo2 size={16}/></button>
+            <button disabled={disabled} onClick={() => finishDrawing(false)} aria-label="Save drawing" title="Save drawing only"><Save size={15}/></button>
+            <button disabled={sendingDrawing} onClick={closeDrawing} aria-label="Cancel annotation"><X size={16}/></button>
+          </div>
+          <div className="dide-draw-prompt">
+            <input aria-label="Annotation note" className="dide-input" readOnly={sendingDrawing} value={drawNote} onChange={event=>setDrawNote(event.target.value)} placeholder="What should change?"/>
+            <Dictation disabled={sendingDrawing} value={drawNote} update={setDrawNote} notice={setDrawError}/>
+            <button className="dide-btn" disabled={disabled || !agentAvailable || streaming}
+              title="Implement drawing in source (⌘/Ctrl + Enter)" onClick={() => finishDrawing(true)}>
+              {sendingDrawing?<Loader2 className="dide-loading" size={16}/>:<Sparkles size={15}/>} {sendingDrawing?'Sending…':'Implement'} <kbd>⌘↵</kbd>
+            </button>
+          </div>
         </div>
       </div>
     );
   }
 
-  if (picking) return null;
+  if (presenting) return <div className="dide-preview-strip" role="group" aria-label="Website preview">
+    {(preview || quickCSS) && <div className="dide-segments">
+      <button aria-pressed={showSaved} onClick={()=>setShowSaved(true)}><Eye size={15}/>Original</button>
+      <button aria-pressed={!showSaved} onClick={()=>setShowSaved(false)}><Pencil size={15}/>Edits</button>
+    </div>}
+    <button autoFocus className="dide-back" onClick={exitPreview}><IdeMark size={17}/>Back to editor <kbd>Esc</kbd></button>
+  </div>;
+
+  if (picking) return <>
+    <CanvasTools page={page} selected={null} highlight={false} onSelect={el=>{
+      if (el) inspect(el); else {setPicking(false);setIsOpen(true);}
+    }} onAsk={inspect} onInspect={inspect} onDraw={startDrawing} onPreview={()=>setPicking(false)} notice={setNotice}/>
+    <div className="dide-picking" data-design-ide="picking"><MousePointer2 size={15}/>Pick an element <button onClick={()=>{setPicking(false);setIsOpen(true);}}>Cancel</button></div>
+  </>;
 
   if (!isOpen) {
-    return <button data-design-ide="handle" className="dide-handle" onClick={() => setIsOpen(true)} title="Open Design IDE">DESIGN / IDE</button>;
+    return <button data-design-ide="handle" className="dide-handle" onClick={() => setIsOpen(true)} title="Open Design IDE" aria-label="Open Design IDE"><IdeMark size={21}/></button>;
   }
 
   return (
     <>
-      <aside data-design-ide="root" className="dide-rail" data-sidebar-open={sidebarOpen} data-chat-open={chatTrayOpen} aria-label="Design IDE">
-        <FrameChassis
-          sidebarOpen={sidebarOpen}
-          sidebarWidth={panelWidth}
-          chatOpen={chatTrayOpen}
-          chatExpanded={chatTrayExpanded}
-        />
+      <aside data-design-ide="root" className="dide-rail" data-drag={dragAxis} data-peek={peek} data-sidebar-open={sidebarOpen} data-responsive={responsive} style={{'--panel':panelWidth+'px'} as React.CSSProperties} aria-label="Design IDE">
+        {ready && !browsing && !peek && !commandOpen && !streaming && <CanvasTools page={page} selected={selectedSelector}
+          highlight={contextAction || (tab==='inspect' && sidebarOpen && !auditFirst)}
+          onSelect={selectComponent} onInspect={inspect} onPreview={enterPreview} notice={setNotice}
+          onAsk={el=>{
+            selectComponent(el);
+            setExplore(false);
+            if (compact) setSidebarOpen(false);
+            requestAnimationFrame(()=>promptRef.current?.focus({preventScroll:true}));
+          }}
+          onDraw={el=>{selectComponent(el); startDrawing();}}/>}
+        {!responsive && showRulers && canvasRulers}
+        {run && <StreamTarget page={page} key={run.start} run={run}/>}
         {sidebarOpen && <div
           className="dide-resize"
           role="separator"
@@ -842,137 +1458,112 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
             const startX = event.clientX;
             const startWidth = panelWidth;
             const onMove = (moveEvent: PointerEvent) => setPanelWidth(Math.min(380, Math.max(300, startWidth + startX - moveEvent.clientX)));
-            const onUp = () => { window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); };
+            const onUp = () => {
+              window.removeEventListener('pointermove', onMove);
+              window.removeEventListener('pointerup', onUp);
+              window.removeEventListener('pointercancel', onUp);
+            };
+            window.addEventListener('pointercancel', onUp);
             window.addEventListener('pointermove', onMove);
             window.addEventListener('pointerup', onUp);
           }}
         />}
         <header className="dide-header">
           <div className="dide-brand">
-            <div className="dide-mark">D/</div>
-            <div className="dide-brand-copy">
-              <div className="dide-wordmark">Design IDE</div>
-              <div className="dide-project">{projectName} · {designSystem.name}</div>
-            </div>
+            <button className="dide-logo" title="Minimize Design IDE" aria-label="Minimize Design IDE" onClick={() => setIsOpen(false)}>
+              <IdeMark/>
+            </button>
+            <span className="dide-project" title={projectName}>{projectName}</span>
+            <VersionRail
+              onCapture={captureVersion} onHistory={()=>selectTab('versions')} disabled={capturing || connection!=='open'}
+              versions={versions}
+              selectedId={selectedVersion?.id}
+              daemonBase={daemonBase}
+              onSelect={(version) => {
+                if (version.id === selectedVersionId) return;
+                recordWorkspaceChange(`Select ${version.name}`);
+                setSelectedVersionId(version.id);
+              }}
+              onOpenEvidence={(version) => {
+                if (version.id !== selectedVersionId) {
+                  recordWorkspaceChange(`Open evidence for ${version.name}`);
+                  setSelectedVersionId(version.id);
+                }
+                selectTab('versions');
+              }}
+              onCompare={version=>{toggleCompare(version.id);selectTab('versions');}}
+              onRevise={reviseVersion}
+            />
+            <span className="dide-status-pill" title={connection === 'open'?'Connected':'Connecting to the studio'}><Dot ok={connection === 'open'}/>{connection==='open'?'Live':'Offline'}</span>
           </div>
-          <div className="dide-frame-title"><span>Website</span><strong>live frame</strong></div>
-            <div className="dide-status-cluster">
-              <div className="dide-status-pill" title={`Daemon ${connection}`}><Dot ok={connection === 'open'} />{connection === 'open' ? 'live' : connection}</div>
-            <button className="dide-feedback" onClick={() => selectTab('agent')}><MessageSquare size={12} />Feedback</button>
-            <button className="dide-iconbtn" disabled={!canUndo} onClick={undoWorkspace} aria-label={`Undo${nextUndoLabel ? ` ${nextUndoLabel}` : ''}`} title={nextUndoLabel ? `Undo ${nextUndoLabel} (⌘Z)` : 'Nothing to undo'}><Undo2 size={14} /></button>
-            <button className="dide-iconbtn" disabled={!canRedo} onClick={redoWorkspace} aria-label={`Redo${nextRedoLabel ? ` ${nextRedoLabel}` : ''}`} title={nextRedoLabel ? `Redo ${nextRedoLabel} (⌘⇧Z / Ctrl+Y)` : 'Nothing to redo'}><Redo2 size={14} /></button>
-            <button className="dide-iconbtn" onClick={() => setCommandOpen(true)} aria-label="Open commands" title="Commands (⌘K)"><Command size={14} /></button>
-            <button className="dide-iconbtn dide-sidebar-toggle" data-open={sidebarOpen} onClick={toggleSidebar} aria-label={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'} aria-pressed={sidebarOpen} title={sidebarOpen ? 'Hide connected sidebar' : 'Show connected sidebar'}><ChevronRight size={15} /></button>
+          <div className="dide-frame-title">{!compact && devices}<span>{width} × {height}</span></div>
+          <div className="dide-status-cluster">
+            {responsive && <button className="dide-reset-size" aria-label="Reset canvas size" onClick={()=>changeViewport('desktop')} title="Reset canvas size"><RotateCcw size={14}/><output aria-label="Viewport size">{width} × {height}</output></button>}
+            <button className="dide-ruler-button" aria-label="Canvas rulers" title="Canvas rulers" aria-pressed={rulers} onClick={()=>{recordWorkspaceChange("Toggle rulers");setRulers(v=>!v);}}>
+              <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" aria-hidden="true">
+                <path d="M2 2h14v5H7v9H2zM6 2v2m3-2v3m3-3v2M2 9h3m-3 3h2"/>
+              </svg>
+            </button>
+            <div className="dide-history">
+              <button disabled={!canUndo} onClick={undoWorkspace} aria-label="Undo" title={nextUndoLabel ? 'Undo '+ nextUndoLabel : 'Nothing to undo'}><Undo2 size={16}/></button>
+              <button disabled={!canRedo} onClick={redoWorkspace} aria-label="Redo" title={nextRedoLabel ? 'Redo '+ nextRedoLabel : 'Nothing to redo'}><Redo2 size={16}/></button>
+            </div>
+            <button className="dide-command-key" onClick={openCommands} aria-label="Open commands" title="Commands (⌘K)"><Command size={15}/><span>K</span></button>
+            <button className="dide-settings" aria-pressed={sidebarOpen && tab==='overview'} aria-label="Design settings" title="Colors, typography and settings"
+              onClick={()=>sidebarOpen && tab==='overview' ? toggleSidebar() : selectTab('overview')}><SlidersHorizontal size={17}/><span>Settings</span></button>
+            <button className="dide-sidebar-toggle" onClick={toggleSidebar} aria-label={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'} aria-pressed={sidebarOpen} title={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}><PanelRight size={19}/></button>
           </div>
         </header>
 
-        <VersionRail
-          versions={versions}
-          selectedId={selectedVersion?.id}
-          daemonBase={daemonBase}
-          onSelect={(version) => {
-            if (version.id === selectedVersionId) return;
-            recordWorkspaceChange(`Select ${version.name}`);
-            setSelectedVersionId(version.id);
-          }}
-          onOpenEvidence={(version) => {
-            if (version.id !== selectedVersionId) {
-              recordWorkspaceChange(`Open evidence for ${version.name}`);
-              setSelectedVersionId(version.id);
-            }
-            selectTab('versions');
-          }}
-          onCompare={(version) => {
-            recordWorkspaceChange(`Compare ${version.name}`);
-            setCompare((current) => current.includes(version.id)
-              ? current.filter((id) => id !== version.id)
-              : [...current.slice(-1), version.id]);
-          }}
-          onRevise={reviseVersion}
-        />
-
-        {sidebarOpen && <section className="dide-context-panel" aria-label="Design context rail">
-          <div className="dide-context-head">
-            <div><span>Context rail</span><strong>{TAB_ITEMS.find(([value]) => value === tab)?.[1]}</strong></div>
-            <nav className="dide-view-switcher" aria-label="Context views">
-              {([['overview', 'Frame'], ['brief', 'Brief'], ['versions', 'Evidence'], ['board', 'Sources']] as Array<[Tab, string]>).map(([value, label]) => (
-                <button key={value} aria-pressed={tab === value} data-active={tab === value} onClick={() => selectTab(value)}>{label}</button>
-              ))}
-            </nav>
-          </div>
-
-          <main className="dide-body" aria-label={`${TAB_ITEMS.find(([value]) => value === tab)?.[1]} workspace`}>
-          <div key={tab} className="dide-view" data-view={tab}>
-          {tab === 'overview' && (
-            <>
-              <section className="dide-section dide-frame-overview">
-                <div className="dide-kicker">Current website</div>
-                <h2 className="dide-title">{projectName}</h2>
-                <p className="dide-copy">The page stays primary. Design context, feedback, and proof live at its edge.</p>
-                <div className="dide-viewport-switch" aria-label="Preview width">
-                  {([['desktop', Monitor], ['tablet', Tablet], ['mobile', Smartphone]] as const).map(([value, Icon]) => <button key={value} aria-label={`${value} preview`} aria-pressed={viewport === value} data-active={viewport === value} onClick={() => changeViewport(value)} title={`${value} preview`}><Icon size={13} /><span>{value}</span></button>)}
-                </div>
-              </section>
-
-              <section className="dide-section dide-thread-peek">
-                <div className="dide-section-head"><div className="dide-label">Last conversation</div><button className="dide-text-link" onClick={() => selectTab('agent')}>Full thread</button></div>
-                <div className="dide-peek-log">
-                  {conversationPeek.length === 0 && <div className="dide-empty">No feedback yet. Start from the dock.</div>}
-                  {conversationPeek.map((message) => <div key={message.id} className="dide-peek-message" data-role={message.role}><span>{message.role === 'assistant' ? agentProvider : message.role}</span><p>{message.content}</p></div>)}
-                </div>
-              </section>
-
-              <section className="dide-section dide-context-ledger">
-                <div className="dide-section-head"><div className="dide-label">Context before impact</div><button className="dide-text-link" onClick={runPageAudit}>Run audit</button></div>
-                <div className="dide-ledger-row"><span>Brief</span><strong>{brief.status}</strong></div>
-                <div className="dide-ledger-row"><span>Selected DOM</span><strong>{selectedSelector ? selectedTag : 'page'}</strong></div>
-                <div className="dide-ledger-row"><span>Page health</span><strong>{pageAudit?.health ?? 'not audited'}</strong></div>
-                <div className="dide-ledger-row"><span>Agent</span><strong>{agentAvailable ? `${agentProvider} ready` : 'not configured'}</strong></div>
-              </section>
-
-              <section className="dide-section dide-capture-peek">
-                <div className="dide-section-head"><div className="dide-label">Selection picture</div><button className="dide-text-link" onClick={() => selectTab('versions')}>{versions.length} versions</button></div>
-                {selectedVersion ? (
-                  <button className="dide-latest-capture" onClick={() => selectTab('versions')}>
-                    <img src={`${daemonBase}${selectedVersion.screenshotPath}`} alt={`Open ${selectedVersion.name}`} />
-                    <span><strong>{selectedVersion.name}</strong><small>{selectedVersion.status ?? 'draft'} · {selectedVersion.audit ? `${selectedVersion.audit.health}/100` : 'visual proof'}</small></span>
-                  </button>
-                ) : (
-                  <button className="dide-empty-capture" onClick={captureVersion}><Camera size={18} /><span>Capture the first visual receipt</span></button>
-                )}
-              </section>
-
-              <section className="dide-section">
-                <div className="dide-frame-note">
-                  <strong>{connection === 'open' ? 'Frame connected' : 'Connecting frame'}</strong>
-                  <span>⌘K opens every capability without crowding the canvas.</span>
-                </div>
-              </section>
-            </>
-          )}
+        <section className="dide-context-panel" aria-label="Design context rail" aria-hidden={!sidebarOpen}>
+          <AnimatePresence initial={false}>
+          {sidebarOpen && <motion.div className="dide-panel-content" initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}}
+            transition={reduced ? FRAME_REDUCED : FRAME_FADE}>
+          <nav className="dide-view-switcher dide-segments" aria-label="Context views">
+            {TAB_ITEMS.slice(0,4).map(([value,label,Icon]) => <button key={value} aria-label={label} title={label} aria-pressed={tab===value}
+              onClick={() => { if (value==='inspect') setAuditFirst(false); selectTab(value); }}>
+              {tab===value && <motion.i layoutId="dide-view" transition={reduced?FRAME_REDUCED:FRAME_SPRING}/>}<Icon size={18}/><span>{label}</span>
+            </button>)}
+          </nav>
+          <div className="dide-workspace">
+          <AnimatePresence initial={false}>
+          <motion.main key={tab} initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} transition={fade} className="dide-body" aria-label={TAB_ITEMS.find(([value]) => value === tab)?.[1]+' workspace'}>
+          <div className="dide-view" data-view={tab}>
+          {(tab==='brief' || tab==='tokens') && <div className="dide-view-title"><h2>{TAB_ITEMS.find(([value]) => value === tab)?.[1]}</h2>
+            {tab==='brief' && <span className="dide-badge">{brief.status}</span>}
+            {tab==='tokens' && <span className="dide-meta">{designSystem.name}</span>}
+          </div>}
+          {tab === 'overview' && <>
+            <section className="dide-section">
+              <div className="dide-section-head"><h2 className="dide-title">Design settings</h2><button onClick={runPageAudit}><Zap size={14}/>Audit</button></div>
+              {compact && <div className="dide-section-head"><span>Screen size</span>{devices}</div>}
+              <div className="dide-btn-row">
+                <button onClick={()=>selectTab('tokens')}><Palette size={15}/>Tokens</button>
+                <button onClick={()=>selectTab('brief')}><Brief size={15}/>Brief</button>
+              </div>
+              {editCount>0 && <button onClick={() => {setSelectedSelector(Object.keys(drafts)[0]); setAuditFirst(false); selectTab('inspect');}}>{editCount} edited · Inspect changes</button>}
+            </section>
+            <PageStyles page={page} onPick={inspect} />
+          </>}
 
           {tab === 'brief' && (
             <>
-              <section className="dide-section dide-brief-hero">
-                <div className="dide-kicker">Vision constructor · {brief.status}</div>
-                <h2 className="dide-title">Name the taste before the agent writes code.</h2>
-                <p className="dide-copy">The locked brief travels with every agent request and version receipt.</p>
-              </section>
+
               <section className="dide-section dide-form-stack">
                 <label className="dide-field"><span>Objective</span><textarea className="dide-textarea" value={brief.objective} onChange={(event) => updateBriefDraft({ objective: event.target.value })} placeholder="What must this interface enable?" /></label>
                 <label className="dide-field"><span>Audience</span><input className="dide-input" value={brief.audience} onChange={(event) => updateBriefDraft({ audience: event.target.value })} placeholder="Who is making which decision?" /></label>
                 <label className="dide-field"><span>Art direction</span><textarea className="dide-textarea" value={brief.direction} onChange={(event) => updateBriefDraft({ direction: event.target.value })} placeholder="Describe the visual system, not a mood-board adjective." /></label>
                 <label className="dide-field"><span>Product tension</span><input className="dide-input" value={brief.tension} onChange={(event) => updateBriefDraft({ tension: event.target.value })} placeholder="Dense yet calm; technical yet warm…" /></label>
                 <label className="dide-field"><span>Forbidden clichés</span><textarea className="dide-textarea" value={brief.forbidden} onChange={(event) => updateBriefDraft({ forbidden: event.target.value })} placeholder="Generic gradients, floating cards, decorative copy…" /></label>
-                <label className="dide-field"><span>Acceptance criteria · one per line</span><textarea className="dide-textarea" value={brief.acceptanceCriteria.join('\n')} onChange={(event) => updateBriefDraft({ acceptanceCriteria: event.target.value.split('\n').map((line) => line.trim()).filter(Boolean) })} placeholder={'Keyboard-complete workflow\nNo horizontal overflow at 390px\nEvidence attached to every iteration'} /></label>
+                <label className="dide-field"><span>Acceptance criteria · one per line</span><textarea className="dide-textarea" value={brief.acceptanceCriteria.join('\n')} onChange={(event) => updateBriefDraft({ acceptanceCriteria: event.target.value.split('\n') })} placeholder={'Keyboard-complete workflow\nNo horizontal overflow at 390px\nEvidence attached to every iteration'} /></label>
               </section>
               <section className="dide-section">
-                <div className="dide-section-head"><div className="dide-label">Reference fixtures</div><button className="dide-btn-ghost" onClick={() => selectTab('board')}>Choose in board</button></div>
+                <div className="dide-section-head"><div className="dide-label"><Pin size={14}/>References</div><button className="dide-btn-ghost" onClick={() => selectTab('board')}><LayoutGrid size={13}/>Choose in board</button></div>
                 <div className="dide-evidence-strip"><span>{favorites.length}</span><p>favorited fixtures will be attached when this brief is saved</p></div>
               </section>
               <section className="dide-section dide-btn-row">
-                <button className="dide-btn-secondary" onClick={() => saveBrief('draft')}>Save draft</button>
-                <button className="dide-btn" onClick={() => saveBrief('locked')} disabled={!brief.objective.trim() || brief.acceptanceCriteria.length === 0}><Check size={12} />Lock brief</button>
+                <button className="dide-btn-secondary" onClick={() => saveBrief('draft')}><Save size={13}/>Save draft</button>
+                <button className="dide-btn" onClick={() => saveBrief('locked')} disabled={!brief.objective.trim() || !brief.acceptanceCriteria.some(line => line.trim())}><Check size={12} />Lock brief</button>
               </section>
             </>
           )}
@@ -982,58 +1573,42 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
               <section className="dide-section">
                 <div className="dide-btn-row"><button className="dide-btn" onClick={startPicking}><MousePointer2 size={12} />Select element</button><button className="dide-btn-secondary" onClick={runPageAudit}><Zap size={12} />Audit page</button></div>
               </section>
-              {elementAudit && (
+              {auditFirst && pageFindings}
+              {selectedSelector && elementAudit && <>
+                <StyleEditor page={page} selector={selectedSelector} drafts={drafts} original={original} onCompare={setOriginal} onPick={inspect}
+                  onChange={(key,value) => {
+                    recordWorkspaceChange(key && value ? 'Edit ' + key : 'Reset style',Boolean(value));
+                    setOriginal(false);
+                    setDrafts(current => updateDraft(current,selectedSelector,key,value));
+                  }}
+                  onHandoff={css => {
+                    openChat();
+                    setExplore(false);
+                    setInput('Apply these preview styles to the corresponding components using project tokens. Verify the responsive layout.\n\n'+css);
+                  }}/>
                 <section className="dide-section">
-                  <div className="dide-section-head"><div className="dide-label">Selected DOM</div><span className="dide-badge">{selectedTag}</span></div>
-                  <div className="dide-selector">{selectedSelector}</div>
-                  <div className="dide-property-strip" aria-label="Adjust selected element">
-                    {(['spacing', 'color', 'motion'] as const).map((property) => <button key={property} className="dide-filter" onClick={() => adjustSelected(property)}>{property}</button>)}
-                  </div>
-                  <div className="dide-grid-2"><div className="dide-metric"><div className="dide-metric-value" data-tone={scoreTone(elementAudit.score)}>{elementAudit.score}</div><div className="dide-metric-label">element score</div></div><div className="dide-metric"><div className="dide-metric-value">{elementAudit.violations.length}</div><div className="dide-metric-label">findings</div></div></div>
-                  <div>{renderViolations(elementAudit.violations)}</div>
+                  <div className="dide-section-head"><h3><Scan size={16}/>Element audit</h3><strong data-tone={scoreTone(elementAudit.score)}>{elementAudit.score}/100</strong></div>
+                  {renderViolations(elementAudit.violations)}
                 </section>
-              )}
+              </>}
+              {!auditFirst && pageFindings}
               {recommendedLibraries.length > 0 && (
-                <section className="dide-section"><div className="dide-section-head"><div className="dide-label">Routed sources</div><button className="dide-iconbtn" onClick={() => selectTab('board')}><ExternalLink size={12} /></button></div>{recommendedLibraries.slice(0, 3).map((library) => <div className="dide-library-card" key={library.name}><div className="dide-library-head"><span className="dide-library-name">{library.name}</span><span className="dide-library-tier">tier {library.tier}</span></div><p>{library.description}</p></div>)}</section>
-              )}
-              {pageAudit && (
-                <section className="dide-section">
-                  <div className="dide-label">Page system</div>
-                  <div className="dide-grid-2"><div className="dide-metric"><div className="dide-metric-value" data-tone={scoreTone(pageAudit.health)}>{pageAudit.health}</div><div className="dide-metric-label">health</div></div><div className="dide-metric"><div className="dide-metric-value">{pageAudit.tokenCoverage}%</div><div className="dide-metric-label">token coverage</div></div></div>
-                  {renderViolations(pageAudit.violations.slice(0, 12))}
-                </section>
+                <section className="dide-section"><div className="dide-section-head"><div className="dide-label">Routed sources</div><button className="dide-iconbtn" onClick={() => selectTab('board')}><ExternalLink size={12} /></button></div>{recommendedLibraries.slice(0, 3).map((library) => <div className="dide-library-card" key={library.name}><div className="dide-library-head"><span className="dide-library-name"><Code size={14}/>{library.name}</span><span className="dide-library-tier">tier {library.tier}</span></div><p>{library.description}</p></div>)}</section>
               )}
               {!elementAudit && !pageAudit && <div className="dide-empty">Select an element or audit the page.<br />Findings stay attached to the exact visual context.</div>}
             </>
           )}
 
-          {tab === 'agent' && (
-            <section className="dide-chat">
-              <div className="dide-section-head"><div className="dide-label">Persistent thread · {agentProvider}</div>{messages.length > 0 && <button className="dide-iconbtn" aria-label="Clear conversation" onClick={() => { if (window.confirm('Clear this Design IDE conversation?')) client.send({ type: 'clear-session' }); }} title="Clear conversation"><Trash2 size={12} /></button>}</div>
-              <div className="dide-chat-log" aria-live="polite" aria-busy={streaming}>
-                {messages.length === 0 && <div className="dide-empty">{agentAvailable ? 'Describe the outcome. The current DOM and audit can travel with your prompt.' : `Start the daemon with --agent codex or --agent claude.`}</div>}
-                {messages.map((message) => renderConversationMessage(message))}
-                {streaming && <div className="dide-thinking">{agentProvider} is working</div>}
-                <div ref={chatEndRef} />
-              </div>
-              <div className="dide-composer">
-                <div className="dide-context-line"><label><input type="checkbox" checked={includeContext} onChange={(event) => { recordWorkspaceChange('Toggle visual context'); setIncludeContext(event.target.checked); }} /> include live visual context</label><span>{selectedSelector ? 'DOM selected' : pageAudit ? 'page audit attached' : 'page only'}</span></div>
-                <div className="dide-composer-row"><textarea aria-label="Message coding agent" className="dide-textarea" value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) sendChat(); }} placeholder={agentAvailable ? 'Describe the intended visual outcome…' : 'Agent unavailable'} disabled={!agentAvailable} />{streaming ? <button aria-label="Stop agent" className="dide-btn-ghost" onClick={() => { client.send({ type: 'abort-agent' }); setStreaming(false); }}><X size={14} /></button> : <button aria-label="Send to agent" className="dide-btn" onClick={sendChat} disabled={!agentAvailable || !input.trim()}><Send size={14} /></button>}</div>
-                <div className="dide-meta">⌘↵ send · every response persists under .design-ide</div>
-              </div>
-            </section>
-          )}
-
           {tab === 'versions' && (
             <>
               <section className="dide-section">
-                <div className="dide-label">Capture iteration</div>
+                <div className="dide-label"><Camera size={15}/>New version</div>
                 <div className="dide-grid-2"><input aria-label="Iteration name" className="dide-input" value={captureName} onChange={(event) => { recordWorkspaceChange('Edit capture details', true); setCaptureName(event.target.value); }} placeholder={`Iteration ${versions.length + 1}`} /><input aria-label="Iteration note" className="dide-input" value={captureNote} onChange={(event) => { recordWorkspaceChange('Edit capture details', true); setCaptureNote(event.target.value); }} placeholder="What changed?" /></div>
-                <button className="dide-btn" onClick={captureVersion} disabled={capturing}>{capturing ? <Loader2 size={12} /> : <Camera size={12} />}{capturing ? 'Capturing…' : 'Capture screenshot + source'}</button>
+                <button className="dide-btn" onClick={captureVersion} disabled={capturing || connection!=='open'}>{capturing ? <Loader2 className="dide-loading" size={12} /> : <Camera size={12} />}{capturing ? 'Capturing…' : 'Capture screenshot + source'}</button>
               </section>
-              {compareVersions.length === 2 && <section className="dide-section"><div className="dide-section-head"><div className="dide-label">Comparison</div><button className="dide-iconbtn" onClick={() => { recordWorkspaceChange('Clear comparison'); setCompare([]); }}><X size={12} /></button></div><div className="dide-compare">{compareVersions.map((version) => <div key={version.id}><img src={`${daemonBase}${version.screenshotPath}`} alt={version.name} /><div className="dide-meta">{version.name}</div></div>)}</div></section>}
+              {compareVersions.length === 2 && <section className="dide-section"><div className="dide-section-head"><div className="dide-label"><GitCompareArrows size={15}/>Comparison</div><button className="dide-iconbtn" aria-label="Clear comparison" onClick={() => { recordWorkspaceChange('Clear comparison'); setCompare([]); }}><X size={12} /></button></div><Compare versions={compareVersions} base={daemonBase}/></section>}
               <section className="dide-section">
-                <div className="dide-section-head"><div className="dide-label">Timeline</div><span className="dide-meta">choose two to compare</span></div>
+                <div className="dide-section-head"><div className="dide-label"><History size={15}/>Timeline</div><span className="dide-meta">choose two to compare</span></div>
                 {versions.length === 0 && <div className="dide-empty">No iterations yet. Capture before a meaningful design change.</div>}
                 {[...versions].reverse().map((version) => (
                   <article key={version.id} className="dide-version" data-selected={compare.includes(version.id)}>
@@ -1043,16 +1618,21 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
                         <div className="dide-card-row"><span className="dide-version-title">{version.name}</span><span className="dide-badge" data-status={version.status}>{version.status ?? 'draft'}</span></div>
                         <div className="dide-meta">{new Date(version.timestamp).toLocaleString()} {version.audit ? `· ${version.audit.health}/100` : ''}</div>
                         {version.note && <div className="dide-copy">{version.note}</div>}
-                        {version.evidence && <div className="dide-receipt"><span>{version.evidence.briefId ? 'brief' : 'no brief'}</span><span>{version.evidence.selectedElement ? 'DOM' : 'page'}</span><span>{version.evidence.drawingPath ? 'drawing' : 'visual'}</span><span>{version.evidence.messageCount} msgs</span></div>}
+                        {version.evidence && <div className="dide-receipt"><span><Brief size={12}/>{version.evidence.briefId ? 'brief' : 'no brief'}</span><span><MousePointer2 size={12}/>{version.evidence.selectedElement ? 'DOM' : 'page'}</span><span><Pencil size={12}/>{version.evidence.drawingPath ? 'drawing' : 'visual'}</span><span><MessageSquare size={12}/>{version.evidence.messageCount} msgs</span></div>}
                       </div>
                       <div className="dide-version-actions">
-                        <button className="dide-btn-ghost" aria-pressed={compare.includes(version.id)} onClick={() => { recordWorkspaceChange(`Compare ${version.name}`); setCompare((current) => current.includes(version.id) ? current.filter((id) => id !== version.id) : [...current.slice(-1), version.id]); }}>Compare</button>
-                        <button className="dide-btn-ghost" onClick={() => reviseVersion(version)}>Revise</button>
+                        <button className="dide-btn-ghost" aria-pressed={compare.includes(version.id)} onClick={() => toggleCompare(version.id)}><GitCompareArrows size={13}/>Compare</button>
+                        <button className="dide-btn-ghost" onClick={() => reviseVersion(version)}><Pencil size={13}/>Revise</button>
+                        <details className="dide-version-more">
+                          <summary aria-label={'More actions for '+version.name}><Ellipsis size={17}/></summary>
+                          <div>
                         <button className="dide-btn-ghost" onClick={() => changeVersionStatus(version, 'approved')}><Check size={10} />Approve</button>
-                        <button className="dide-btn-ghost" onClick={() => client.send({ type: 'promote-version', id: version.id })}>Promote</button>
+                        <button className="dide-btn-ghost" onClick={() => client.send({ type: 'promote-version', id: version.id })}><ArrowUp size={13}/>Promote</button>
                         <button className="dide-btn-ghost" onClick={() => changeVersionStatus(version, 'rejected')}><Ban size={10} />Reject</button>
                         {version.workspaceCaptured && <button className="dide-btn-ghost" onClick={() => { if (window.confirm(`Restore captured files from ${version.name}? A rescue snapshot will be created first.`)) client.send({ type: 'restore-version', id: version.id, confirm: true }); }}><RotateCcw size={10} />Restore</button>}
-                        <button className="dide-btn-ghost" aria-label={`Delete ${version.name}`} onClick={() => { if (window.confirm(`Delete ${version.name}?`)) client.send({ type: 'delete-version', id: version.id }); }}><Trash2 size={10} /></button>
+                        <button className="dide-btn-ghost" aria-label={`Delete ${version.name}`} onClick={() => { if (window.confirm(`Delete ${version.name}?`)) client.send({ type: 'delete-version', id: version.id }); }}><Trash2 size={13}/>Delete</button>
+                          </div>
+                        </details>
                       </div>
                     </div>
                   </article>
@@ -1063,59 +1643,155 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
 
           {tab === 'board' && (
             <>
-              <section className="dide-section">
-                <div className="dide-kicker">First-class references</div><h2 className="dide-title">Design Board</h2><p className="dide-copy">These references define behavior or quality. They are not a passive bookmark shelf.</p>
-              </section>
-              <div className="dide-search"><Search size={13} /><input aria-label="Search fixtures and libraries" className="dide-input" value={boardQuery} onChange={(event) => { recordWorkspaceChange('Search sources', true); setBoardQuery(event.target.value); }} placeholder="Search fixtures and libraries" /></div>
-              <div className="dide-filter-row">{(['all', 'favorites', 'workflow', 'interface', 'motion', 'typography', 'system'] as FixtureFilter[]).map((filter) => <button key={filter} className="dide-filter" aria-pressed={fixtureFilter === filter} data-active={fixtureFilter === filter} onClick={() => { recordWorkspaceChange(`Filter ${filter}`); setFixtureFilter(filter); }}>{filter}</button>)}</div>
-              <section className="dide-section"><div className="dide-board">{visibleFixtures.map((fixture) => <article className="dide-fixture" data-kind={fixture.kind} key={fixture.id}><button className="dide-star" data-active={favorites.includes(fixture.id)} aria-pressed={favorites.includes(fixture.id)} onClick={() => { recordWorkspaceChange(`Toggle ${fixture.title}`); setFavorites((current) => current.includes(fixture.id) ? current.filter((id) => id !== fixture.id) : [...current, fixture.id]); }} aria-label={`Use ${fixture.title} in the brief`}><Star size={13} fill={favorites.includes(fixture.id) ? 'currentColor' : 'none'} /></button><div className="dide-kicker">{fixture.kind}</div><h3 className="dide-fixture-title">{fixture.title}</h3><p className="dide-fixture-use">{fixture.use}</p><div className="dide-fixture-foot"><div className="dide-tags">{fixture.tags.slice(0, 2).map((tag) => <span className="dide-tag" key={tag}>{tag}</span>)}</div><a aria-label={`Open ${fixture.title}`} href={fixture.url} target="_blank" rel="noreferrer"><ExternalLink size={11} /></a></div></article>)}</div></section>
-              <section className="dide-section"><div className="dide-section-head"><div className="dide-label">Component routes</div><span className="dide-meta">one source per family</span></div>{visibleLibraries.map((library) => <article className="dide-library-card" key={library.name}><div className="dide-library-head"><span className="dide-library-name">{library.name}</span><span className="dide-library-tier">tier {library.tier}</span></div><p>{library.description}</p><div className="dide-card-row"><div className="dide-tags">{library.bestFor.slice(0, 2).map((use) => <span className="dide-tag" key={use}>{use}</span>)}</div><a href={library.url} target="_blank" rel="noreferrer"><ExternalLink size={11} /></a></div></article>)}</section>
+
+              <div className="dide-search"><Search size={13} /><input aria-label="Search fixtures and libraries" className="dide-input" value={boardQuery} onChange={(event) => { recordWorkspaceChange('Search sources', true); setBoardQuery(event.target.value); }} placeholder="Search references and libraries" /></div>
+              <div className="dide-filter-row">{(['all', 'favorites', 'workflow', 'interface', 'motion', 'typography', 'system'] as FixtureFilter[]).map((filter) => <button key={filter} className="dide-filter" aria-pressed={fixtureFilter === filter} data-active={fixtureFilter === filter} onClick={() => { recordWorkspaceChange(`Filter ${filter}`); setFixtureFilter(filter); }}><CategoryIcon name={filter}/>{filter}</button>)}</div>
+              <section className="dide-section"><div className="dide-board">{!visibleFixtures.length && <div className="dide-empty">No references match these filters.</div>}{visibleFixtures.map((fixture) => <article className="dide-fixture" data-kind={fixture.kind} key={fixture.id}><button className="dide-star" data-active={favorites.includes(fixture.id)} aria-pressed={favorites.includes(fixture.id)} onClick={() => { recordWorkspaceChange(`Toggle ${fixture.title}`); setFavorites((current) => current.includes(fixture.id) ? current.filter((id) => id !== fixture.id) : [...current, fixture.id]); }} aria-label={`Use ${fixture.title} in the brief`}><Star size={13} fill={favorites.includes(fixture.id) ? 'currentColor' : 'none'} /></button><div className="dide-kicker"><CategoryIcon name={fixture.kind}/>{fixture.kind}</div><h3 className="dide-fixture-title">{fixture.title}</h3><p className="dide-fixture-use">{fixture.use}</p><div className="dide-fixture-foot"><button aria-pressed={pins.includes(fixture.url)} onClick={()=>pin(fixture.url)}><Pin size={13}/>{pins.includes(fixture.url)?'Pinned':'Pin to chat'}</button><div className="dide-tags">{fixture.tags.slice(0, 2).map((tag) => <span className="dide-tag" key={tag}>{tag}</span>)}</div><a aria-label={`Open ${fixture.title}`} href={fixture.url} target="_blank" rel="noreferrer"><ExternalLink size={11} /></a></div></article>)}</div></section>
+              {fixtureFilter==='all' && <section className="dide-section"><div className="dide-section-head"><div className="dide-label"><Code size={14}/>Libraries</div></div>{visibleLibraries.map((library) => <article className="dide-library-card" key={library.name}><div className="dide-library-head"><span className="dide-library-name"><Code size={14}/>{library.name}</span><span className="dide-library-tier">tier {library.tier}</span></div><p>{library.description}</p><div className="dide-card-row"><div className="dide-tags">{library.bestFor.slice(0, 2).map((use) => <span className="dide-tag" key={use}>{use}</span>)}</div>{referenceURL(library.url) && <button aria-pressed={pins.includes(library.url)} onClick={()=>pin(library.url)}><Pin size={13}/>{pins.includes(library.url)?'Pinned':'Pin'}</button>}<a href={library.url} target="_blank" rel="noreferrer"><ExternalLink size={11} /></a></div></article>)}</section>}
             </>
           )}
 
           {tab === 'tokens' && (
             <>
-              <section className="dide-section"><div className="dide-kicker">Constraints over context</div><h2 className="dide-title">Live tokens</h2><p className="dide-copy">Changes preview as CSS variables and persist to design-ide.config.json for agent-readable writeback.</p></section>
-              <div className="dide-filter-row">{tokenCategories.map((category) => <button key={category} className="dide-filter" aria-pressed={tokenCategory === category} data-active={tokenCategory === category} onClick={() => { recordWorkspaceChange(`Filter ${category} tokens`); setTokenCategory(category); }}>{category}</button>)}</div>
-              <section className="dide-section">{visibleTokens.map((token) => <label className="dide-token" key={token.name}><span className="dide-token-name">{token.name}</span><span className="dide-token-control">{token.category === 'color' && /^#[0-9a-f]{6}$/i.test(token.value) && <input aria-label={`${token.name} color`} type="color" value={token.value} onChange={(event) => updateToken(token.name, event.target.value)} />}<input aria-label={`${token.name} value`} className="dide-input" value={token.value} onChange={(event) => updateToken(token.name, event.target.value)} /></span></label>)}</section>
-              <section className="dide-section"><div className="dide-card" data-tone="signal"><strong>Writeback contract</strong><p className="dide-copy">The daemon owns persistence. Your coding agent should promote stable values into the project’s real DESIGN.md or token compiler after approval.</p></div></section>
+
+              <div className="dide-filter-row">{tokenCategories.map((category) => <button key={category} className="dide-filter" aria-pressed={tokenCategory === category} data-active={tokenCategory === category} onClick={() => { recordWorkspaceChange(`Filter ${category} tokens`); setTokenCategory(category); }}><CategoryIcon name={category}/>{category}</button>)}</div>
+              <section className="dide-section">{visibleTokens.map((token) => <label className="dide-token" key={token.name}><span className="dide-token-name"><CategoryIcon name={token.category}/>{token.name}</span><span className="dide-token-control">{token.category === 'color' && /^#[0-9a-f]{6}$/i.test(token.value) && <input aria-label={`${token.name} color`} type="color" value={token.value} onChange={(event) => updateToken(token.name, event.target.value)} />}<input aria-label={`${token.name} value`} className="dide-input" value={token.value} onChange={(event) => updateToken(token.name, event.target.value)} /></span></label>)}</section>
+              <p className="dide-meta">Edits save to design-ide.config.json and update matching CSS variables.</p>
             </>
           )}
           </div>
-          </main>
-        </section>}
-
-        {chatTrayOpen && <section className="dide-chat-tray" data-expanded={chatTrayExpanded} aria-label="Conversation and artifacts">
-          <div className="dide-chat-tray-head">
-            <button className="dide-chat-tray-trigger" onClick={toggleChatTrayExpanded} aria-expanded={chatTrayExpanded}>
-              <MessageSquare size={11} /><span>Thread · {messages.length}</span><ChevronRight size={11} />
-            </button>
-            <div>{chatTrayExpanded && <button onClick={() => selectTab('agent')}>Full thread</button>}<button onClick={toggleChatTray} aria-label="Hide conversation tray"><X size={11} /></button></div>
+          </motion.main>
+          </AnimatePresence>
           </div>
-          {chatTrayExpanded && <div className="dide-chat-tray-log" aria-live="polite">
-              {trayMessages.length === 0 && <div className="dide-empty">No messages yet. Open Chat to start the thread.</div>}
-              {trayMessages.map((message) => renderConversationMessage(message, true))}
-              {streaming && <div className="dide-thinking">{agentProvider} is working</div>}
+          </motion.div>}
+          </AnimatePresence>
+        </section>
+        <AnimatePresence>
+          {notice && <motion.div key={notice} role="status" className="dide-notice"
+            initial={reduced ? false : { opacity:0, y:-5 }} animate={{ opacity:1, y:0 }} exit={{ opacity:0, y:-4 }}
+            transition={reduced ? FRAME_REDUCED : FRAME_FADE}>{notice}</motion.div>}
+        </AnimatePresence>
+        <div className="dide-bottom" data-chat={trayVisible} data-expanded={trayVisible && chatTrayExpanded} data-busy={streaming} data-phase={run?.phase}>
+          <AnimatePresence initial={false}>
+          {(trayVisible || showContext) && <motion.div key={chatTrayExpanded?'chat':trayVisible?'activity':'context'} className="dide-dock-stack"
+            initial={{opacity:0,y:7,clipPath:'inset(32% -24px 0 round 16px)'}}
+            animate={{opacity:1,y:0,clipPath:'inset(-32px -24px 0 round 16px)'}}
+            exit={{opacity:0,y:5,clipPath:'inset(18% -24px 0 round 16px)'}} transition={fade}>
+          {trayVisible && <section className="dide-chat-tray" aria-label="Conversation and artifacts">
+            <div className="dide-chat-tray-head">
+              <button className="dide-chat-tray-trigger" onClick={toggleChatTrayExpanded} aria-expanded={chatTrayExpanded}>
+                {run ? activity : <><MessageSquare size={16}/><span>Conversation</span><small>{messages.length}</small></>}
+                <ChevronUp size={14}/>
+              </button>
+              {!streaming && run && <button aria-label="Dismiss result" onClick={()=>setRun(undefined)}><X size={14}/></button>}
+              {!streaming && !run && !!messages.length && <button aria-label="Clear chat history" title="Clear chat history" onClick={()=>{
+                if (window.confirm('Permanently clear chat history for this project?')) client.send({type:'clear-session'});
+              }}><Trash2 size={14}/></button>}
+            </div>
+            {liveReply && <div className="dide-live-reply" data-code={!!liveLine} data-running={streaming} title={liveReply}>{liveReply.length>90?'…'+liveReply.slice(-87):liveReply}</div>}
+            {chatTrayExpanded && <div className="dide-tray-content">
+              <div className="dide-chat-tray-log" onScroll={onLogScroll} aria-live="polite">
+                {!messages.length && <div className="dide-empty">{agentAvailable ? "Pick an element or draw to add visual context." : "No agent connected. Start with --agent codex or --agent claude."}</div>}
+                {messages.map(renderConversationMessage)}
+                {renderWorking}
+                <div ref={chatEndRef}/>
+              </div>
+            </div>}
+          </section>}
+          {showContext && <div className="dide-dock-context">
+            {selectedElement && includeContext && <button className="dide-component-chip" title={selectedSelector!} onClick={()=>selectComponent(null)} aria-label="Clear component selection">
+              <MousePointer2 size={14}/><span>{componentName(selectedElement)}</span><X size={12}/>
+            </button>}
+            {includeContext && lastDrawingPath && <button onClick={()=>setLastDrawingPath(undefined)} aria-label="Remove drawing"><Pencil size={13}/>Drawing<X size={12}/></button>}
+            {pins.map(url=><button key={url} onClick={()=>pin(url)} title={url} aria-label={'Remove '+url}><Pin size={13}/><span>{DESIGN_FIXTURES.find(f=>f.url===url)?.title || new URL(url).hostname}</span><X size={12}/></button>)}
+            {chatTrayExpanded && <label><input type="checkbox" checked={includeContext} onChange={event=>setIncludeContext(event.target.checked)}/>Page context</label>}
           </div>}
-        </section>}
+          </motion.div>}
+          </AnimatePresence>
+          <div className="dide-dock-row">
+            <div className="dide-tools" role="group" aria-label="Canvas mode">
+              <button aria-label="Select components" data-tip="Select a component · V" aria-pressed={!browsing} aria-keyshortcuts="V" onClick={()=>chooseMode(false)}>
+                <MousePointer2 size={18}/><span>Select</span>
+              </button>
+              <button className="dide-draw" onClick={startDrawing} disabled={!ready} data-tip="Annotate the page · D" aria-keyshortcuts="D" aria-label="Draw on website"><Pencil size={18}/><span>Draw</span></button>
+              <button aria-label="Browse website" data-tip="Use links and controls · H" aria-pressed={browsing} aria-keyshortcuts="H" onClick={()=>chooseMode(true)}>
+                <Hand size={18}/><span>Browse</span>
+              </button>
+            </div>
+            <form className="dide-quick-command" onSubmit={event=>{
+              event.preventDefault();
+              if (streaming || !input.trim()) return;
+              if (explore) setChatTrayExpanded(true);
+              sendChat();
+            }}>
+              <div className="dide-mode" onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget)) setModeOpen(false);}}>
+                <button type="button" ref={modeButton} aria-label={'Agent mode: '+(explore?'Explore':agentName[agentProvider])}
+                  aria-expanded={modeOpen} disabled={!canExplore || streaming} onClick={()=>setModeOpen(v=>!v)}>
+                  {explore?<Compass size={17}/>:<AgentMark provider={agentProvider} size={19}/>}<span>{explore?'Explore':agentName[agentProvider]}</span>
+                  {canExplore && <ChevronDown size={12}/>}
+                </button>
+                {canExplore && modeOpen && <div role="group" aria-label="Choose agent mode" className="dide-mode-picker">
+                  {[false,true].map(readOnly=><button key={String(readOnly)} type="button" aria-pressed={explore===readOnly} onClick={()=>{
+                    setExplore(readOnly);
+                    setModeOpen(false);
+                    promptRef.current?.focus();
+                  }}>
+                    {readOnly?<Compass size={18}/>:<AgentMark provider={agentProvider} size={18}/>}
+                    <span>{readOnly?'Explore':'Edit with '+agentName[agentProvider]}<small>{readOnly?'Research only':'Change project files'}</small></span>
+                    {explore===readOnly && <Check size={15}/>}
+                  </button>)}
+                </div>}
+              </div>
 
-        <div className="dide-bottom-rail" aria-hidden="true" />
-        <nav className="dide-tool-dock" aria-label="Website frame tools">
-          <button data-active={tab === 'tokens'} onClick={() => selectTab('tokens')} aria-label="Colors and tokens" title="Colors and tokens"><Palette size={16} /><span>Colors</span></button>
-          <button data-active={chatTrayOpen || tab === 'agent'} aria-pressed={chatTrayOpen} onClick={toggleChatTray} aria-label={chatTrayOpen ? 'Hide chat tray' : 'Show chat tray'} title={chatTrayOpen ? 'Hide chat and artifacts' : 'Show chat and artifacts'}><MessageSquare size={16} /><span>Chat</span></button>
-          <button onClick={startPicking} aria-label="Select DOM element" title="Select DOM element"><MousePointer2 size={16} /><span>DOM</span></button>
-          <button onClick={captureVersion} aria-label="Capture new screenshot" title="Capture screenshot"><Camera size={16} /><span>Capture</span></button>
-          <button onClick={() => { setDrawing(true); setIsOpen(false); }} aria-label="Draw on website" title="Draw on website"><Pencil size={16} /><span>Draw</span></button>
-          <button data-active={tab === 'inspect'} onClick={runPageAudit} aria-label="Audit page context" title="Audit page context"><Zap size={16} /><span>Audit</span></button>
-          <button onClick={() => setCommandOpen(true)} aria-label="More Design IDE tools" title="More tools"><Command size={16} /><span>More</span></button>
-        </nav>
+              <textarea ref={promptRef} value={input} rows={1} onChange={event=>setInput(event.target.value)}
+                onKeyDown={event=>{
+                  if (event.key==='Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    if (!streaming) event.currentTarget.form?.requestSubmit();
+                  }
+                }}
+                aria-label="Quick prompt" placeholder={streaming?'Draft a follow-up…':explore?'Find a reference…':'Describe a change…'}/>
+              <Dictation disabled={streaming} value={input} update={setInput} notice={setNotice}/>
+              {streaming ?
+                <button type="button" className="dide-stop" disabled={run?.phase==='checking'} aria-label="Stop implementation" title="Stop implementation" onClick={stopRun}><Square fill="currentColor" size={12}/></button> :
+                <button type="submit" className="dide-btn" aria-label="Submit quick prompt" disabled={!ready||connection!=='open'||!agentAvailable||!input.trim()}><ArrowUp size={17}/></button>}
+            </form>
+            <button className="dide-chat-toggle" aria-label={chatTrayExpanded?'Collapse chat':'Open chat'} title="Chat history" aria-expanded={chatTrayExpanded}
+              onClick={chatTrayExpanded?toggleChatTrayExpanded:openChat}><MessageSquare size={18}/><span>Chat</span></button>
+            <button className="dide-peek" ref={previewButton} aria-label="Preview website" aria-keyshortcuts="P" aria-describedby="dide-preview-tip"
+              onPointerEnter={event=>{if(event.pointerType!=='touch' && !event.buttons && !suppressPeek.current) setPeek(true);}}
+              onPointerMove={event=>{if(event.pointerType!=='touch' && !event.buttons && !peek && (event.movementX || event.movementY)) setPeek(true);}}
+              onPointerLeave={()=>{suppressPeek.current=false; setPeek(false);}}
+              onClick={()=>enterPreview()}>
+              <Eye size={18}/><span>Preview</span>
+              <span id="dide-preview-tip" role="tooltip">Click to keep preview <kbd>P</kbd></span>
+            </button>
+          </div>
+        </div>
       </aside>
 
       {commandOpen && (
         <dialog ref={commandDialogRef} className="dide-command-backdrop" data-design-ide="commands" aria-label="Design IDE commands" onCancel={() => setCommandOpen(false)} onMouseDown={(event) => { if (event.target === event.currentTarget) setCommandOpen(false); }}>
-          <div className="dide-command"><div className="dide-search"><Search size={14} /><input aria-label="Search commands" autoFocus className="dide-input" value={commandQuery} onChange={(event) => setCommandQuery(event.target.value)} placeholder="Run a Design IDE command…" /></div><div className="dide-command-list">{visibleCommands.map((command) => <button className="dide-command-item" key={command.name} onClick={() => { command.action(); setCommandOpen(false); setCommandQuery(''); }}><command.icon size={15} /><span><strong>{command.name}</strong><span>{command.detail}</span></span></button>)}</div></div>
+          <div className="dide-command"><div className="dide-search"><Search size={14} /><input aria-label="Search commands" autoFocus className="dide-input" value={commandQuery} onChange={event => { setCommandIndex(0);setCommandQuery(event.target.value); }}
+            onKeyDown={event => {
+              if (!visibleCommands.length) return;
+              if (event.key==='Enter') {
+                event.preventDefault();
+                visibleCommands[commandIndex]?.action();
+                setCommandOpen(false);
+              }
+              if (event.key==='ArrowDown' || event.key==='ArrowUp') {
+                event.preventDefault();
+                const index = (commandIndex+(event.key==='ArrowDown'?1:-1)+visibleCommands.length)%visibleCommands.length;
+                setCommandIndex(index);
+                commandDialogRef.current?.querySelectorAll('.dide-command-item')[index]?.scrollIntoView({block:'nearest'});
+              }
+            }} placeholder="Run a Design IDE command…" /></div><div className="dide-command-list">{!visibleCommands.length && <div className="dide-empty">No matching tools</div>}{visibleCommands.map((command,index) => <button data-active={commandIndex===index} className="dide-command-item" key={command.name} onClick={() => { command.action(); setCommandOpen(false); setCommandQuery(''); }}><command.icon size={15} /><span><strong>{command.name}</strong><span>{command.detail}</span></span></button>)}</div></div>
         </dialog>
       )}
     </>
   );
+  }
+
+  return <>{stage}{editor()}</>;
 }

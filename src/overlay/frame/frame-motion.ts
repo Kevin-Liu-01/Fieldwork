@@ -2,9 +2,9 @@ import type { Transition } from 'motion/react';
 
 export const FRAME_SPRING: Transition = {
   type: 'spring',
-  stiffness: 360,
-  damping: 38,
-  mass: 0.86
+  stiffness: 630,
+  damping: 36,
+  mass: 0.65
 };
 
 export const FRAME_FADE: Transition = {

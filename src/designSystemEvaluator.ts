@@ -19,7 +19,7 @@ export class DesignSystemEvaluator {
    * Audit a single DOM element against design system
    */
   auditElement(element: HTMLElement, selector: string): UIElementAudit {
-    const computedStyles = window.getComputedStyle(element);
+    const computedStyles = element.ownerDocument.defaultView!.getComputedStyle(element);
     const violations: AuditViolation[] = [];
     const appliedTokens: string[] = [];
 
@@ -246,14 +246,15 @@ export class DesignSystemEvaluator {
   /**
    * Evaluate entire page/viewport
    */
-  evaluateViewport(): DesignSystemEvaluationResult {
+  evaluateViewport(document:Document=window.document): DesignSystemEvaluationResult {
+    const view=document.defaultView!;
     const elements = Array.from(document.querySelectorAll('[class], button, input, select, textarea, form'))
       .filter((element) => {
-        if (!(element instanceof HTMLElement)) return false;
+        if (!(element instanceof view.HTMLElement)) return false;
         if (element === document.documentElement || element === document.body) return false;
         if (element.closest('[data-design-ide]')) return false;
         const rect = element.getBoundingClientRect();
-        return rect.width > 0 && rect.height > 0 && rect.bottom >= 0 && rect.top <= window.innerHeight;
+        return rect.width > 0 && rect.height > 0 && rect.bottom >= 0 && rect.top <= view.innerHeight;
       })
       .slice(0, 300);
     const audits: UIElementAudit[] = [];
@@ -261,7 +262,7 @@ export class DesignSystemEvaluator {
     let totalScore = 0;
 
     elements.forEach((el, idx) => {
-      if (el instanceof HTMLElement) {
+      if (el instanceof view.HTMLElement) {
         const audit = this.auditElement(el, `element-${idx}`);
         audits.push(audit);
         allViolations.push(...audit.violations);
@@ -276,7 +277,7 @@ export class DesignSystemEvaluator {
     const insights = this.generateInsights(allViolations, audits);
 
     // Palette analysis
-    const palette = this.analyzeColorPalette();
+    const palette = this.analyzeColorPalette(document);
 
     return {
       health,
@@ -288,14 +289,15 @@ export class DesignSystemEvaluator {
     };
   }
 
-  private analyzeColorPalette() {
+  private analyzeColorPalette(document:Document) {
+    const view=document.defaultView!;
     const colors: string[] = [];
     const elements = document.querySelectorAll('*');
 
     elements.forEach(el => {
-      if (el instanceof HTMLElement && el !== document.documentElement && el !== document.body && !el.closest('[data-design-ide]')) {
-        const color = window.getComputedStyle(el).color;
-        const bg = window.getComputedStyle(el).backgroundColor;
+      if (el instanceof view.HTMLElement && el !== document.documentElement && el !== document.body && !el.closest('[data-design-ide]')) {
+        const color = view.getComputedStyle(el).color;
+        const bg = view.getComputedStyle(el).backgroundColor;
         if (color && color !== 'rgb(0, 0, 0)') colors.push(color);
         if (bg && bg !== 'transparent') colors.push(bg);
       }
