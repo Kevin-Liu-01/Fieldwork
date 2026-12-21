@@ -12,9 +12,11 @@ A visual editor for running websites. Select an element, drag a style control, a
 2. In **Styles**, expand the stylesheet name and drag **Radius**. The preview and CSS change together.
 3. Switch to **Code** and edit `border-radius`. Go back to **Styles** to see the new value. Use **Original** to compare and **Save** to keep the change.
 4. Choose **Browse** to follow links and use the trail search. **Select** returns to editing.
-5. Open **Versions** beside the logo. In **Version history**, compare **Trail grid** and **Seceda Ridge**. Drag the divider to see how the mobile layout changed. Each of the three built-in snapshots links to its real Git commit.
+5. Open **Versions** beside the logo. Click [V1 · Trail grid](https://fieldwork.kevinliu.studio/?version=78816b4), [V2 · Compact rows](https://fieldwork.kevinliu.studio/?version=258f260) or [V3 · Seceda Ridge](https://fieldwork.kevinliu.studio/?version=e2f6230) to edit that version. Fieldwork focuses the mobile trail list. Use **View process** to see the original prompts, drawings, Codex changes and linked commits. **Compare** still shows the captured screenshots.
 
-**Altura is the sample trail guide, not a separate editor.** The hosted playground only edits `guide.css`. [fieldwork.kevinliu.app](https://fieldwork.kevinliu.app/) and [fieldwork.kevinliu.design](https://fieldwork.kevinliu.design/) redirect to the canonical playground. Each origin stores its own CSS in your browser. The reset arrow clears that copy. Screenshots last for the session; sketches download as PNGs. No account, project access or AI connection is needed. Trail data is illustrative.
+**Altura is the sample trail guide.** The hosted playground edits `guide.css` without an account, filesystem access or a live agent. Save and reset apply only to the current revision in this browser. Switching preserves drafts in memory. **Save version** makes an editable session copy; copies and inactive drafts disappear on reload. Sketches download as PNGs. Trail data is illustrative.
+
+[fieldwork.kevinliu.app](https://fieldwork.kevinliu.app/) and [fieldwork.kevinliu.design](https://fieldwork.kevinliu.design/) redirect to the canonical playground.
 
 ## Run locally
 

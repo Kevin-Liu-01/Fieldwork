@@ -12,7 +12,7 @@
 
 ## Two environments
 
-- Hosted: no signup, project filesystem, agent credentials or agent execution. Only guide.css is editable. Save persists CSS in the current browser origin. The initial Versions timeline contains screenshots of three real Altura revisions, not restorable workspaces. Trail data is illustrative.
+- Hosted: no signup, project filesystem, agent credentials or agent execution. Only guide.css is editable. Versions loads real Altura revisions into the canvas; View process shows the original prompts, drawings, Codex changes and Git links. Save persists CSS per built-in revision in the current browser origin. New editable captures and inactive drafts last until reload. Trail data is illustrative.
 - Local: build the checkout and add the Fieldwork Vite plugin to a trusted development app. The development daemon serves the editor on loopback. It can write enabled frontend files and optionally invoke Codex or Claude Code using the user's local CLI setup. Review diffs and keep source history in Git.
 - Names: Fieldwork is the product. Altura is its sample website. Design IDE is the older name, still used by the configuration filename and local state directory.
 
