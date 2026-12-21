@@ -112,11 +112,16 @@ The local dock accepts a typed or dictated prompt. Review the included page cont
 
 Open **Versions** beside the project name to capture a screenshot and workspace snapshot. **Version history** compares captures, filters by element and exposes approval, revision and restore actions. Restore asks for confirmation and takes a rescue snapshot. Files created after the original capture are left intact. Keep using Git for source history.
 
+**Local recordings.** Draw and submit a change or send a chat prompt. When the agent finishes, choose **Versions → Save version → Versions → Replay**. New versions preserve the actual timed pointer samples (pen, box and arrow), undo/redo, submitted notes and prompts, visible agent responses, file drafts and editor deltas. Fast Codex patches also expose **Raw stream**. Scrub, pause or change playback speed. Playback uses captured page frames, never executes old code, and does not call the agent. Frames are sampled around changes, not continuous video; short-lived transitions and content the browser cannot capture may be missing. A version without recorded activity shows its final screenshot.
+
+The project daemon collects events in memory between saves. Saved recordings survive restarts. Clearing chat, restoring a version or stopping the daemon discards pending events; deleting a version deletes its recording. Canceled sketches and unsent prompt drafts are not logged. The journal is capped at 100,000 events or 48 MiB per version (32 MiB for page frames); over-limit recordings are marked partial. Keep the project and its recordings private. The hosted Altura examples remain reconstructions.
+
 | Local path | Purpose |
 | --- | --- |
 | [design-ide.config.json](examples/vite-app/design-ide.config.json) | Project tokens, presets and audit rules. Token edits persist separately from stylesheet saves. |
 | `.design-ide/session.json` and `brief.json` | Conversation and design brief |
 | `.design-ide/versions.json`, `versions/`, `drawings/`, `workspaces/` | Receipts, screenshots, annotations and captured source |
+| `.design-ide/recordings/<version>.json` | Local event stream, source text and rendered frames |
 | `DESIGN.md` | Promoting an approved version updates its managed design section. |
 
 The configuration filename and state directory retain their original Design IDE names. Keep `.design-ide/` out of source control. It can contain private screenshots, source and prompts.
@@ -134,6 +139,7 @@ The configuration filename and state directory retain their original Design IDE 
 | --- | --- |
 | `npm run check` | Type-check, run unit/integration tests and rebuild the tracked distribution |
 | `npm run test:sync` | Run Chrome against a temporary Vite fixture. Checks both editing directions, sibling isolation, save, reload and conflicts. Run after building; uses ports 15893 and 19076. |
+| `npm run test:recording` | Opt-in test with **two real Codex requests** (uses your CLI login and quota). After building, run against an isolated Vite fixture with Chrome on ports 15894 and 19078. |
 | `npm run build:demo` | Build the browser-only playground in `demo-dist/`. Serve this directory over HTTP. |
 | `node scripts/test-playground.mjs [base-url]` | Check metadata, guides, social cards and the version comparison in Chrome. Defaults to production. |
 | `node scripts/capture-altura.mjs` | Recreate the three public history images from a full Git checkout with Chrome. |

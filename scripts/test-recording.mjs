@@ -1,0 +1,134 @@
+// Explicit integration test: two real Codex requests in a temporary Vite project.
+import {chromium} from 'playwright';
+import {createServer} from 'vite';
+import {mkdtemp,readFile,realpath,rm,writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import assert from 'node:assert/strict';
+import {designIDE} from '../dist/vite-plugin.js';
+
+const root=await realpath(await mkdtemp(join(tmpdir(),'fieldwork-record-')));
+const daemon='http://127.0.0.1:19078';
+const url='http://127.0.0.1:15894';
+const prompt='Update only #reserve in ui.css. Change its background to #6439db, make the text white, set border-radius to 18px and padding to 14px 30px. Keep the rest unchanged.';
+let server,browser;
+try {
+  await writeFile(join(root,'index.html'),'<!doctype html><html><head><link href="/ui.css" rel="stylesheet"></head><body><main><h1>Laguna surf club</h1><button id="reserve">Reserve a lesson</button></main></body></html>');
+  await writeFile(join(root,'ui.css'),'main { margin:150px; font:20px system-ui; }\n#reserve { background:#ffe599; color:black; border-radius:5px; padding:10px 20px; font:17px system-ui; border:0; }\n');
+  server=await createServer({root,configFile:false,plugins:[designIDE({
+    port:19078,agentProvider:'codex',liveSources:['ui.css','index.html'],liveStylesheets:['ui.css'],
+    codexModel:process.env.DESIGN_IDE_MODEL || 'gpt-6-luna'
+  })],server:{host:'127.0.0.1',port:15894,strictPort:true}});
+  await server.listen();
+  browser=await chromium.launch({channel:process.env.CHROME_CHANNEL||'chrome'});
+  const page=await browser.newPage({viewport:{width:1240,height:820}});
+  const button=name=>page.getByRole('button',{name,exact:true});
+  const errors=[];
+  page.on('pageerror',e=>{errors.push(e.message);console.log(e.stack?.slice(0,460));});
+  const wire=[];
+  page.on('websocket',ws=>{
+    if(ws.url().endsWith(':19078/ws'))ws.on('framereceived',({payload})=>wire.push(JSON.parse(payload)));
+  });
+  await page.goto(url);
+  await button('Draw on website').click();
+  await button('Draw arrow').click();
+  const bounds=await page.locator('#reserve').boundingBox();
+  const x=bounds.x+bounds.width/2,y=bounds.y+bounds.height/2;
+  await page.mouse.move(x+170,y+180);
+  await page.mouse.down();
+  await page.mouse.move(x+148,y+120,{steps:7});
+  await page.mouse.move(x,y,{steps:16});
+  await page.mouse.up();
+  await page.getByLabel('Annotation note').fill(prompt);
+  const start=performance.now();
+  await page.getByRole('button',{name:/^Implement/}).click();
+  while(!wire.some(m=>['agent-done','agent-error'].includes(m.type)) && performance.now()-start<90000)await page.waitForTimeout(100);
+  const error=wire.find(m=>m.type==='agent-error');
+  if(error)throw Error(error.message.slice(0,340));
+  assert.ok(wire.some(m=>m.type==='agent-done'),'Codex did not finish');
+  console.log('Codex completed in',Math.round(performance.now()-start),'ms');
+  await page.waitForFunction(()=>getComputedStyle(document.querySelector('#reserve')).backgroundColor==='rgb(100, 57, 219)');
+  const css=await readFile(join(root,'ui.css'),'utf8');
+  assert.match(css,/6439db/i);
+  const followup='Without changing any files, reply with only a short sentence describing the current color and corners of the Reserve button.';
+  await page.getByRole('textbox',{name:'Quick prompt'}).fill(followup);
+  await button('Submit quick prompt').click();
+  const sent=performance.now();
+  while(wire.filter(m=>m.type==='agent-done').length<2 && !wire.some(m=>m.type==='agent-error') && performance.now()-sent<60000)await page.waitForTimeout(100);
+  assert.equal(wire.filter(m=>m.type==='agent-done').length,2);
+  await button('Versions').click({timeout:5000});
+  await button('Save version').click();
+  await page.getByText('Version saved',{exact:true}).waitFor({timeout:6000});
+  const version=wire.find(m=>m.type==='version-saved').version;
+  const path=join(root,'.design-ide/recordings',version.id+'.json');
+  const data=JSON.parse(await readFile(path,'utf8'));
+  const events=type=>data.events.filter(e=>e.type===type);
+  const counts=Object.fromEntries([...new Set(data.events.map(e=>e.type))].map(t=>[t,events(t).length]));
+  console.log('Recorded events',counts);
+  assert.equal(events('prompt')[0].content,prompt);
+  assert.equal(events('prompt')[1].content,followup);
+  assert.ok(events('agent-chunk').length>0);
+  assert.equal(events('prompt')[0].provider,'codex');
+  assert.equal(events('down')[0].tool,'arrow');
+  assert.equal(events('move').length,23);
+  assert.ok(events('frame').length>=2);
+  assert.equal(data.incomplete,false);
+  assert.ok(events('delta').length+events('agent-chunk').length>0);
+  for(const type of ['agent-append','agent-chunk','agent-edit','agent-writing']){
+    assert.deepEqual(events(type).map(({at,...m})=>m),wire.filter(m=>m.type===type));
+  }
+  assert.equal(events('agent-edit').at(-1).text,css);
+  assert.ok(events('agent-writing').some(e=>e.draft),'expected streamed source');
+  assert.equal(wire.filter(e=>e.type==='hello').length,1,'saving triggered a page reload');
+  assert.equal((await page.request.get(daemon+'/api/recordings/'+version.id)).status(),403);
+  assert.ok(!(await page.request.get(url+'/.design-ide/recordings/'+version.id+'.json')).ok());
+  await page.reload();
+  await button('Versions').click();
+  await button('Replay').click({timeout:5000});
+  const dialog=page.getByRole('dialog',{name:'Version replay'});
+  const timeline=dialog.getByLabel('Replay position');
+  await button('Pause replay').click({timeout:5000});
+  const seek=async ms=>{
+    await timeline.fill(String(ms));
+    await page.waitForTimeout(90);
+  };
+  await seek(events('move')[10].at);
+  const ink=dialog.locator('canvas');
+  const painted=()=>ink.evaluate(el=>el.getContext('2d').getImageData(0,0,el.width,el.height).data.some(n=>n));
+  assert.equal(await painted(),true);
+  await seek(events('prompt')[0].at+1);
+  assert.equal(await painted(),false);
+  assert.ok((await dialog.locator('.rp-chat').innerText()).includes(prompt));
+  const appends=events('agent-append');
+  assert.ok(appends.length);
+  await seek(appends[Math.floor(appends.length/2)].at+.001);
+  if(process.env.FIELDWORK_REPLAY_SCREENSHOT)await dialog.screenshot({path:process.env.FIELDWORK_REPLAY_SCREENSHOT});
+  const mid=await dialog.locator('.cm-content').innerText();
+  await button('Raw stream').click();
+  await seek(events('agent-done')[0].at+.01);
+  const raw=events('delta').map(e=>e.content).join('');
+  assert.equal((await dialog.locator('.cm-content').innerText()).trim(),raw.trim());
+  await button('Editor').click();
+  await seek(data.duration);
+  assert.equal(await dialog.locator('.rp-request').count(),2);
+  assert.equal(await dialog.locator('.rp-response p').last().textContent(),events('agent-done')[1].content);
+  assert.notEqual(await dialog.locator('.cm-content').innerText(),mid);
+  assert.equal((await dialog.locator('.cm-content').innerText()).trim(),css.trim());
+  assert.equal(await dialog.getByAltText('Recorded page').getAttribute('src'),daemon+version.screenshotPath);
+  await seek(events('down')[0].at);
+  assert.equal(await dialog.locator('.rp-request').count(),0);
+  await button('Close replay').click();
+  console.log('Passed replay after reload: pointer, prompt, partial code, raw output, final file, screenshot, rewind.');
+  await button('Versions').click();
+  await button('Save version').click();
+  await page.getByText('Version saved',{exact:true}).waitFor();
+  const second=wire.filter(e=>e.type==='version-saved').at(-1).version;
+  assert.notEqual(version.id,second.id);
+  assert.equal(second.recording.events,1,'old events leaked into a new version');
+  console.log('Passed multi-turn chat and clean next version.');
+  assert.deepEqual(errors,[]);
+} finally {
+  await browser?.close();
+  await server?.close();
+  await rm(root,{recursive:true,force:true});
+}
