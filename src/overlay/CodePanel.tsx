@@ -11,7 +11,8 @@ import {css} from '@codemirror/lang-css';
 import {html} from '@codemirror/lang-html';
 import {javascript} from '@codemirror/lang-javascript';
 import {tags as t} from '@lezer/highlight';
-import {localSelector,sourceLocation,type EditorSource} from './sourceEditor.js';
+import type {EditorSource} from './sourceEditor.js';
+import {localSelector,sourceLocation} from './sourceLocation.js';
 import {Check, ChevronDown, Code, Copy, Eye, Pencil, RotateCcw, Save, Search, SlidersHorizontal} from './StudioIcons.js';
 
 const colors=HighlightStyle.define([
@@ -117,15 +118,18 @@ function Editor({source,view,pos,jump,slice}:{source:EditorSource;view:React.Mut
     onWheel={()=>{if(source.running)source.pause();}}/>;
 }
 
-type Props={source:EditorSource;el:HTMLElement|null;selector:string;original:boolean;compare:(active:boolean)=>void;draft:string; insert:()=>void};
-export function CodePanel({source,el,selector,original,compare,draft,insert}:Props){
+type Props={source:EditorSource;el:HTMLElement|null;selector:string;original:boolean;compare:(active:boolean)=>void};
+export function CodePanel({source,el,selector,original,compare}:Props){
   const {files,buffer,busy,dirty,saved,error,css,open,save}=source;
   const view=useRef<EditorView|null>(null);
   const [match,setMatch]=useState(0);
   const [copied,setCopied]=useState(false);
   const [confirm,setConfirm]=useState<string>();
   const width=el?.ownerDocument.defaultView?.innerWidth;
-  const hits=useMemo(()=>buffer && el ? sourceLocation(el,buffer.file,buffer.before):[],[selector,el,buffer?.before,buffer?.file,width]);
+  // Freeze coordinates while typing. When returning from Styles, derive the
+  // slice from the live document (including any newly inserted rule).
+  const initial=useMemo(()=>buffer?.text,[selector,el,source.generation,buffer?.file,width]);
+  const hits=useMemo(()=>buffer && el && initial ? sourceLocation(el,buffer.file,initial):[],[selector,el,initial,buffer?.file,width]);
   useLayoutEffect(()=>{setMatch(0);setConfirm(undefined);},[selector,source.generation]);
   const location=hits[match] ?? hits[0];
   const [full,setFull]=useState(false);
@@ -137,7 +141,7 @@ export function CodePanel({source,el,selector,original,compare,draft,insert}:Pro
   const slice=canFocus && !full && fragment?.id===id ? fragment : undefined;
   useLayoutEffect(()=>{setFull(false);setFormatError('');setFragment(undefined);},[id]);
   useEffect(()=>{
-    if(!canFocus || full || !buffer || !location?.end || dirty || busy || slice)return;
+    if(!canFocus || full || !buffer || !location?.end || buffer.issue || busy || slice || initial!==buffer.text)return;
     let cancelled=false;
     const target=el && location.selector && localSelector(el,selector,location.selector);
     const local=!!target && target!==location.selector;
@@ -151,7 +155,7 @@ export function CodePanel({source,el,selector,original,compare,draft,insert}:Pro
     };
     void source.format(buffer.file,raw).then(apply,()=>apply(raw));
     return ()=>{cancelled=true;};
-  },[canFocus,full,buffer,dirty,busy,id,slice,source.format,location]);
+  },[canFocus,full,buffer,initial,busy,id,slice,source.format,location]);
   const formatFile=async()=>{
     const editor=view.current;
     if(!editor || !buffer)return;
@@ -191,14 +195,13 @@ export function CodePanel({source,el,selector,original,compare,draft,insert}:Pro
     const match=location?.selector;
     // Don't widen a one-element edit to every instance of a shared class.
     const target=localSelector(el,selector,match);
-    const rule=draft ? target+draft.slice(selector.length) : [target+' {','  ','}'].join('\n');
+    const rule=[target+' {','  ','}'].join('\n');
     const prefix=from ? editor.state.doc.lineAt(from).text ? '\n\n' : '\n' : '';
     const media=location?.media;
     const text=prefix+(media?'@media '+media+' {\n  '+rule.replace(/\n/g,'\n  ')+'\n}':rule);
     const cursor=text.indexOf(media?'\n  }':'\n}');
     editor.dispatch({changes:{from,insert:text},selection:{anchor:from+cursor},scrollIntoView:true});
     editor.focus();
-    if(draft)insert();
   };
   if(!buffer)return <div role="status" className="dide-code-message">{error || 'Opening source…'}{error&&<button onClick={()=>open()}>Retry</button>}</div>;
   const issue=error || buffer.issue || formatError;
@@ -215,7 +218,7 @@ export function CodePanel({source,el,selector,original,compare,draft,insert}:Pro
     </div>}
     {!source.incoming && <div className="dide-code-scope">
       {canFocus && <div className="dide-btn-row">
-        <button aria-pressed={!!slice} disabled={dirty && !slice} onClick={()=>setFull(false)}>Selection</button>
+        <button aria-pressed={!!slice} disabled={dirty && !slice && initial!==buffer.text} onClick={()=>setFull(false)}>Selection</button>
         <button aria-pressed={!slice} onClick={()=>{setFull(true);setFragment(undefined);}}>Full file</button>
       </div>}
       <button disabled={busy || formatting || (!css && source.auto) || source.running || !!buffer.issue}
@@ -267,7 +270,7 @@ export function CodePanel({source,el,selector,original,compare,draft,insert}:Pro
           setFull(true);
           setFragment(undefined);
           pendingRule.current=true;
-        }}><Pencil size={13}/>{draft?'Insert edits':'Add rule'}</button>}
+        }}><Pencil size={13}/>Add rule</button>}
       </div>
     </div>
     {issue && <p className="dide-code-message" role="alert">{issue}</p>}
@@ -280,7 +283,6 @@ export function CodePanel({source,el,selector,original,compare,draft,insert}:Pro
       {files.length>0&&<button className="dide-btn" disabled={busy || !dirty || !!buffer.issue} title="Save file (⌘/Ctrl S)" onClick={save}><Save size={15}/>Save</button>}
     </div>}
     {!files.length && <small>Preview only. Enable liveSources in the Vite plugin to edit project files.</small>}
-    {css && draft && <small>Visual edits override this file. Insert them to edit as CSS.</small>}
     {!css && <label className="dide-auto-save"><input type="checkbox" checked={source.auto}
       onChange={e=>source.setAuto(e.target.checked)}/> Auto-save to project after typing</label>}
   </section>;

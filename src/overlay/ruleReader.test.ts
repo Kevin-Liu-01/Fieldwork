@@ -1,6 +1,6 @@
 import {describe,expect,it} from 'vitest';
 import {declarations,hexColor} from './ruleReader.js';
-import {localSelector,sourceLocation} from './sourceEditor.js';
+import {localSelector,sourceLocation} from './sourceLocation.js';
 import {previewCSS,updateDraft} from './liveStyles.js';
 
 describe('selection inspector',()=>{

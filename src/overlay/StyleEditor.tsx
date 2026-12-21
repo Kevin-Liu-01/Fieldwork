@@ -3,6 +3,8 @@ import { ArrowUp, Check, Copy, Eye, MousePointer2, RotateCcw, Scan, X, Palette, 
 import {AnimatePresence,motion,useReducedMotion} from 'motion/react';
 import {FRAME_FADE,FRAME_REDUCED} from './frame/frame-motion.js';
 import {Paint} from './Paint.js';
+import type {EditorSource} from './sourceEditor.js';
+import {Save} from './StudioIcons.js';
 import {StyleRules} from './StyleRules.js';
 import {ElementAudit,checksFor} from './ElementAudit.js';
 import type {UIElementAudit} from '../types.js';
@@ -83,13 +85,13 @@ export function PageStyles({ onPick, page }: { page:Document; onPick(el: HTMLEle
 }
 
 interface EditorProps {
+  source:EditorSource;
   page:Document;
   selector: string;
   onCode():void;
   audit:UIElementAudit;
   onFix(edits:Drafts[string]):void;
   refresh():void;
-  drafts: Drafts;
   original: boolean;
   onCompare(value: boolean): void;
   onChange(key?: string, value?: string): void;
@@ -97,7 +99,20 @@ interface EditorProps {
   onPick(el: HTMLElement): void;
 }
 
-export function StyleEditor({ onCode,audit,onFix,refresh:recheck,page:document, selector, drafts, original, onCompare, onChange, onHandoff, onPick }: EditorProps) {
+export function StyleEditor({ source,onCode,audit,onFix,refresh:recheck,page:document, selector, original, onCompare, onChange, onHandoff, onPick }: EditorProps) {
+  const [showCode,setShowCode]=useState(false);
+  const {buffer,selection,busy,dirty,save}=source;
+  const writable=!!selection && !!buffer && source.files.includes(buffer.file);
+  useEffect(()=>{
+    const key=(event:KeyboardEvent)=>{
+      if((event.metaKey||event.ctrlKey) && event.key.toLowerCase()==='s' && writable){
+        event.preventDefault();
+        if(dirty)void save();
+      }
+    };
+    window.addEventListener('keydown',key);
+    return ()=>window.removeEventListener('keydown',key);
+  },[writable,dirty,save]);
   const [expanded,setExpanded]=useState(false);
   const reduced=useReducedMotion();
   const [copy, setCopy] = useState('');
@@ -118,7 +133,7 @@ export function StyleEditor({ onCode,audit,onFix,refresh:recheck,page:document, 
   if (!el || el.closest('[data-design-ide]')) return <p>Selection lost. Pick another element.</p>;
   const rect = el.getBoundingClientRect();
   const computed = getComputedStyle(el);
-  const edits = drafts[selector] ?? {};
+  const edits = selection?.edits ?? {};
   const css = previewCSS({[selector]:edits});
   const text=el.matches('button,input,select,textarea,a,label') || [...el.childNodes].some(node=>node.nodeType===3 && node.textContent?.trim());
   const media=el.matches('img,picture,video,iframe,canvas');
@@ -131,6 +146,18 @@ export function StyleEditor({ onCode,audit,onFix,refresh:recheck,page:document, 
       {el.parentElement && el.parentElement !== document.body && <button onClick={() => onPick(el.parentElement!)}><ArrowUp size={14}/>Parent</button>}
     </div>
     <code className="dide-selector" title={selector}>{selector}</code>
+    <div className="dide-css-link">
+      <button disabled={!selection} aria-label="Live CSS" aria-expanded={showCode} onClick={()=>setShowCode(!showCode)}>
+        <Code size={15}/><span>{selection?buffer!.file:source.finding||busy?'Finding CSS…':'Preview only'}</span><ChevronDown size={13}/>
+      </button>
+      <button className={writable && dirty?'dide-btn':''} disabled={!writable || busy || !dirty} onClick={()=>void save()}
+        title={'Save '+(buffer?.file??'CSS')+' (⌘/Ctrl S)'} aria-label="Save styles">
+        <Save size={14}/>{busy && dirty?'Saving…':source.saved && !dirty?'Saved':'Save'}
+      </button>
+    </div>
+    {(source.error || buffer?.issue) && <p role="alert">{source.error || buffer?.issue} <button onClick={onCode}>Review code</button></p>}
+    {!selection && dirty && !source.css && <p>Save or discard {buffer?.file} in <button onClick={onCode}>Code</button> before editing CSS.</p>}
+    <fieldset className="dide-style-fields" disabled={!selection}>
     <div className="dide-diagnostics">
       <button className="dide-audit-jump" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>
         <Scan size={15}/>Element checks<span data-review={!!count}>{count ? count+' to review' : 'No flags'}</span><ChevronDown size={14}/>
@@ -160,7 +187,12 @@ export function StyleEditor({ onCode,audit,onFix,refresh:recheck,page:document, 
       </div>;
     })}
     </div>
+    {showCode && selection && <button className="dide-live-rule" aria-label="Edit live CSS in Code" onClick={onCode}>
+      <code>{selection.target} {'{'}
+      {[...selection.fields].map(([name,{value}])=><span data-changed={name in edits} key={name}><b>{name}</b>: {value};</span>)}
+      {'}'}</code></button>}
     <StyleRules el={el} edits={edits} change={onChange}/>
+    </fieldset>
     {css && <div className="dide-preview-actions">
       <div className="dide-btn-row">
         <button aria-pressed={original} onClick={() => onCompare(!original)}>{original?<Pencil size={14}/>:<Eye size={14}/>}{original?'Show edits':'Original'}</button>

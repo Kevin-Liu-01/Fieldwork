@@ -1,7 +1,7 @@
-import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
+import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
+import {selectionDraft} from './cssDraft.js';
 import {cssLanguage} from '@codemirror/lang-css';
-import {htmlLanguage} from '@codemirror/lang-html';
-import {javascriptLanguage,tsxLanguage,typescriptLanguage,jsxLanguage} from '@codemirror/lang-javascript';
+import {sourceLocation} from './sourceLocation.js';
 import type {AgentEdit,Writing} from '../protocol.js';
 
 type Buffer = {file:string; before:string; text:string; preview:string; issue?:string};
@@ -19,57 +19,6 @@ export function checkCSS(text:string) {
     if (!issue && node.type.isError) issue='Check CSS on line '+text.slice(0,node.from).split('\n').length;
   }});
   return issue;
-}
-
-export function localSelector(el:HTMLElement, target:string, rule?:string) {
-  if (!rule || rule==='*') return target;
-  const matches=el.ownerDocument.querySelectorAll(rule);
-  if (!rule.includes(',') && matches.length===1 && matches[0]===el) return rule;
-  // Keep the author's state selectors and specificity on a shared rule.
-  return target+':is('+rule+')';
-}
-
-export function sourceLocation(el:HTMLElement, file:string, text:string) {
-  const view=el.ownerDocument.defaultView!;
-  const hits:{label:string;pos:number;block?:number;end?:number;rank:number;selector?:string;media?:string}[]=[];
-  if (file.endsWith('.css')) {
-    cssLanguage.parser.parse(text).iterate({enter(node){
-      if (node.name!=='RuleSet') return;
-      const block=node.node.getChild('Block');
-      if (!block) return;
-      const selector=text.slice(node.from,block.from).trim();
-      try {
-        const base=selector.replace(/:(hover|active|focus-visible|focus-within|focus)\b/g,'');
-        if (!el.matches(selector) && (base===selector || !el.matches(base))) return;
-        let media='';
-        for(let n=node.node.parent;n;n=n.parent){
-          if (n.name==='MediaStatement'){
-            media=text.slice(n.from,n.getChild('Block')!.from).replace(/^@media\s*/,'').trim();
-            if (!view.matchMedia(media).matches) return;
-          }
-        }
-        const rank=el.id && selector.includes('#'+CSS.escape(el.id)) ? 3 :
-          [...el.classList].some(c=>selector.includes('.'+CSS.escape(c))) ? 2 : selector==='*'?0:1;
-        hits.push({label:selector+(media?' · '+media:''),rank:rank-(base!==selector ? .5 : 0),pos:node.from,block:block.from,end:node.to,selector,media});
-      } catch { /* Ignore invalid or unsupported selectors. */ }
-    }});
-    hits.sort((a,b)=>b.rank-a.rank || Number(!!b.media)-Number(!!a.media) || b.pos-a.pos);
-  } else {
-    const needles=[...(el.id ? ['id="'+el.id+'"',"id='"+el.id+"'", "'"+el.id+"'",'"'+el.id+'"'] : []),
-      ...[...el.classList].filter(c=>c.length>2),...(el.childElementCount===0 && el.innerText?.trim().length>4 ? [el.innerText.trim()] : [])];
-    const needle=needles.find(part=>text.includes(part));
-    if (needle) {
-      const pos=text.indexOf(needle);
-      const language=file.endsWith('.html')?htmlLanguage:file.endsWith('.tsx')?tsxLanguage:
-        file.endsWith('.ts')?typescriptLanguage:file.endsWith('.jsx')?jsxLanguage:javascriptLanguage;
-      let node=language.parser.parse(text).resolveInner(pos,1);
-      while(node.parent && !['Element','JSXElement','VariableDeclaration','ExpressionStatement','FunctionDeclaration'].includes(node.name))
-        node=node.parent;
-      const block=node.parent && node.to>=pos+needle.length;
-      hits.push({label:needle,pos:block?node.from:pos,end:block?node.to:undefined,rank:needle.startsWith('id=')?4:2});
-    }
-  }
-  return hits;
 }
 
 function linkFor(page:Document,file:string) {
@@ -135,7 +84,7 @@ export function recoverEditor(base:string):Recovery|undefined {
   } catch { /* Storage may be blocked. */ }
 }
 
-export function useSourceEditor(base:string,page:Document,enabled:boolean,compare:boolean,selected:HTMLElement|null,running:boolean,recovery?:Recovery) {
+export function useSourceEditor(base:string,page:Document,enabled:boolean,compare:boolean,selected:HTMLElement|null,running:boolean,recovery?:Recovery,styles=false,selector='',compareSelection=false) {
   const [files,setFiles]=useState<string[]>(recovery?.files ?? []);
   const [buffer,setBuffer]=useState<Buffer|undefined>(recovery?.draft);
   const [busy,setBusy]=useState(false);
@@ -168,6 +117,10 @@ export function useSourceEditor(base:string,page:Document,enabled:boolean,compar
   const dirty=!!buffer && buffer.before!==buffer.text;
   const format=useCallback(async(file:string,text:string)=>(await request(base,{action:'format',file,text})).text,[base]);
   const css=buffer?.file.endsWith('.css');
+  const width=page.defaultView?.innerWidth;
+  const selection=useMemo(()=>selected && selector && css && buffer && styles && !buffer.issue
+    ? selectionDraft(selected,selector,buffer.text,buffer.before) : undefined,[selected,selector,buffer,styles,width,css]);
+  const compareRule=compareSelection ? selection?.reset : undefined;
   const pause=()=>{
     hold.current=true;
     setPaused(true);
@@ -276,7 +229,7 @@ export function useSourceEditor(base:string,page:Document,enabled:boolean,compar
   // occurrence of the tag. A manual draft always owns the current buffer.
   useEffect(()=>{
     setResult(undefined);
-    if(!enabled || !selected || (running && !paused))return;
+    if(!(enabled || styles) || !selected || (running && !paused))return;
     const controller=new AbortController();
     const {signal}=controller;
     void (async()=>{
@@ -293,9 +246,18 @@ export function useSourceEditor(base:string,page:Document,enabled:boolean,compar
       setResult({element:selected,files:found.map(m=>m.file)});
     })().catch(()=>{if(!signal.aborted)setResult({element:selected,files:[]});});
     return ()=>controller.abort();
-  },[enabled,selected,base,running,paused]);
+  },[enabled || styles,selected,base,running,paused]);
 
   const restore=useRef(recovery);
+  useEffect(()=>{
+    if(!styles || !selected || running || dirty || busy || finding || error)return;
+    const file=matches.find(f=>f.endsWith('.css')) ?? files.find(f=>f.endsWith('.css'));
+    if(!buffer || file && file!==buffer.file) void open(file);
+    else if(!file && !css){
+      setBuffer({file:'Local.css',before:'',text:'',preview:''});
+      setGeneration(v=>v+1);
+    }
+  },[styles,selected,running,dirty,busy,finding,error,buffer,matches,files,open]);
   useLayoutEffect(()=>{
     if (!buffer || (!dirty && !enabled)) return;
     const persist=()=>{
@@ -307,7 +269,7 @@ export function useSourceEditor(base:string,page:Document,enabled:boolean,compar
     return ()=>window.removeEventListener('pagehide',persist);
   },[enabled,base,files,dirty,buffer,highlight]);
   useEffect(()=>{
-    if (!enabled || dirty || busy || (running && (latest || stream.current)) || highlight) return;
+    if (!enabled || dirty || busy || (running && (latest || stream.current)) || highlight || buffer && css && selected) return;
     const previous=restore.current;
     restore.current=undefined;
     void open(files.length ? buffer?.file ?? previous?.file : undefined,previous?.edit);
@@ -332,7 +294,7 @@ export function useSourceEditor(base:string,page:Document,enabled:boolean,compar
     });
   };
   const save=async()=>{
-    if (!buffer || !dirty || busy || writing.current || buffer.issue || !files.length) return;
+    if (!buffer || !dirty || busy || writing.current || buffer.issue || !files.includes(buffer.file)) return;
     writing.current=true;
     setBusy(true); setError('');
     try {
@@ -341,6 +303,7 @@ export function useSourceEditor(base:string,page:Document,enabled:boolean,compar
       if(updated) await updated();
       setBuffer(prev=>prev && {...prev,before:text});
       setSaved(true);
+      return text;
     } catch(e) { setError((e as Error).message); }
     finally { writing.current=false;setBusy(false); }
   };
@@ -372,12 +335,12 @@ export function useSourceEditor(base:string,page:Document,enabled:boolean,compar
     return ()=>{node.remove();preview.current=undefined;};
   },[page,live,buffer?.file]);
   useLayoutEffect(()=>{
-    if (preview.current) preview.current.textContent=buffer?.preview ?? '';
+    if (preview.current) preview.current.textContent=compareRule ?? buffer?.preview ?? '';
     const frame=requestAnimationFrame(()=>setRevision(r=>r+1));
     return ()=>cancelAnimationFrame(frame);
-  },[page,live,buffer?.preview]);
+  },[page,live,buffer?.preview,compareRule]);
   useLayoutEffect(()=>{typing.current=dirty;},[dirty]);
-  return {files,buffer,open,busy,error,dirty,change,save,format,revision,generation,saved,css,live,auto,setAuto,
+  return {files,buffer,selection,open,busy,error,dirty,change,save,format,revision,generation,saved,css,live,auto,setAuto,
     follow,begin,resume,pause,paused,highlight,latest,running,touched,write,append,clearStream,pending,matches,finding,
     incoming:!paused && !dirty && pending?.file===buffer?.file ? pending : undefined};
 }

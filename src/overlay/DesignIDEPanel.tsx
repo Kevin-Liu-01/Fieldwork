@@ -49,7 +49,7 @@ import {recoverEditor,useSourceEditor} from './sourceEditor.js';
 import {CodePanel} from './CodePanel.js';
 import {elementVariables} from './elementTokens.js';
 import { PageStyles, StyleEditor } from './StyleEditor.js';
-import { previewCSS, updateDraft, type Drafts } from './liveStyles.js';
+import { previewCSS, type Drafts } from './liveStyles.js';
 import { prepareEdit, matchesPage } from './quickPreview.js';
 import { StreamLabel, StreamTarget, type RunState } from './StreamStatus.js';
 import { cssSelectorFor, elementFor, componentName } from './elementPicker.js';
@@ -143,7 +143,7 @@ function ArtifactGlyph({ kind }: { kind: ConversationArtifact['kind'] }) {
 }
 
 interface WorkspaceSnapshot {
-  drafts: Drafts;
+  cssDraft?: {file:string;text:string;before:string};
   selector: string | null;
   tab: Tab;
   viewport: Viewport;
@@ -207,7 +207,6 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
   const [picking, setPicking] = useState(false);
   const [elementOnly,setElementOnly]=useState(true);
   const [selectedSelector, setSelectedSelector] = useState<string | null>(null);
-  const [drafts, setDrafts] = useState<Drafts>({});
   const [original, setOriginal] = useState(false);
   const [peek, setPeek] = useState(false);
   const suppressPeek = useRef(false);
@@ -243,8 +242,6 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
   const selectedTag = selectedElement?.localName;
   const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 799px)').matches);
   const [contextAction,setContextAction] = useState(false);
-  const preview = previewCSS(drafts,true,original && tab==='overview' && !presenting ? selectedSelector : null);
-  const editCount = Object.keys(drafts).length;
   const [elementAudit, setElementAudit] = useState<UIElementAudit | null>(null);
   const [pageAudit, setPageAudit] = useState<DesignSystemEvaluationResult | null>(null);
 
@@ -374,7 +371,16 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
   const [checkRevision,recheck]=useState(0);
   const codeOpen=sidebarOpen && tab==='code';
   const source=useSourceEditor(daemonBase,page,codeOpen,
-    peek || (presenting?showSaved:original && tab==='code') || (!isOpen && !picking && !drawing),selectedElement,streaming,recovery);
+    peek || (presenting?showSaved:original && tab==='code') || (!isOpen && !picking && !drawing),selectedElement,streaming,recovery,
+    !!(sidebarOpen && tab==='overview' && selectedElement),selectedSelector??'',original && !presenting);
+  const synced=source.selection;
+  const changeStyle=(key?:string,value?:string)=>{
+    if(!selectedSelector)return;
+    recordWorkspaceChange(key && value ? 'Edit '+key : 'Reset style',Boolean(value));
+    setOriginal(false);
+    if(synced) source.change(synced.change(key,value));
+
+  };
   const agentEditor=useRef(source);
   agentEditor.current=source;
   const openCode=()=>{
@@ -396,7 +402,8 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
   },[selectedSelector]);
 
   const workspaceSnapshot = useMemo<WorkspaceSnapshot>(() => ({
-    drafts, selector: selectedSelector,
+    selector: selectedSelector,
+    cssDraft:source.css ? source.buffer : undefined,
     tab,
     viewport, zoom, browsing,
     panelWidth,
@@ -419,7 +426,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
     drawNote,
     selectedVersionId,
     versionStatuses: Object.fromEntries(versions.map((version) => [version.id, version.status ?? 'draft']))
-  }), [drafts, selectedSelector, boardQuery, brief, captureName, captureNote, chatTrayExpanded, compare, designSystem, drawColor, drawNote, favorites, fixtureFilter, includeContext, input, panelWidth, selectedVersionId, rulers, sidebarOpen, tab, tokenCategory, versions, viewport, zoom, browsing]);
+  }), [source.buffer, selectedSelector, boardQuery, brief, captureName, captureNote, chatTrayExpanded, compare, designSystem, drawColor, drawNote, favorites, fixtureFilter, includeContext, input, panelWidth, selectedVersionId, rulers, sidebarOpen, tab, tokenCategory, versions, viewport, zoom, browsing]);
   workspaceRef.current = workspaceSnapshot;
 
   const recordWorkspaceChange = useCallback((label: string, coalesce = false) => {
@@ -462,7 +469,10 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
       return { ...version, status };
     }));
     workspaceRef.current = cloneWorkspace(snapshot);
-    setDrafts(snapshot.drafts);
+    const saved=snapshot.cssDraft,editor=agentEditor.current;
+    if(saved && editor.buffer?.file===saved.file && editor.buffer.before===saved.before && editor.buffer.text!==saved.text){
+      editor.change(saved.text);
+    }
     setSelectedSelector(snapshot.selector);
     setElementOnly(true);
     setContextAction(!!snapshot.selector);
@@ -577,14 +587,6 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
     return () => style.remove();
   }, []);
 
-  React.useLayoutEffect(() => {
-    if (!preview || peek || (presenting && showSaved) || (!isOpen && !picking && !drawing)) return;
-    const style = page.createElement('style');
-    style.dataset.designIde = 'preview';
-    style.textContent = preview;
-    page.head.appendChild(style);
-    return () => style.remove();
-  }, [page,preview,original,isOpen,picking,drawing,peek,presenting,showSaved]);
 
   React.useLayoutEffect(() => {
     if (!quickCSS || peek || (presenting && showSaved)) return;
@@ -617,7 +619,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
       page.removeEventListener('transitionend',onEnd,true);
       page.removeEventListener('load',onLoad,true);
     };
-  }, [page,ready,view,selectedSelector, evaluator, isOpen, sidebarOpen, preview, original, checkRevision, source.revision]);
+  }, [page,ready,view,selectedSelector, evaluator, isOpen, sidebarOpen, original, checkRevision, source.revision]);
 
   useEffect(() => {
     if (!notice) return;
@@ -1109,9 +1111,9 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
   };
   const enterPreview=useCallback((saved=true)=>{
     setPeek(false);
-    setShowSaved(saved && !!(preview || quickCSS || source.dirty));
+    setShowSaved(saved && !!(quickCSS || source.dirty));
     setPresenting(true);
-  },[preview,quickCSS,source.dirty]);
+  },[quickCSS,source.dirty]);
   useEffect(() => {
     const shortcuts = (event: KeyboardEvent) => {
       if (presenting || event.defaultPrevented || event.repeat || event.isComposing || commandOpen || picking) return;
@@ -1478,14 +1480,10 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
       refresh={()=>recheck(v=>v+1)} onFix={edits=>{
         recordWorkspaceChange('Preview audit fix');
         setOriginal(false);
-        setDrafts(current=>({...current,[selectedSelector]:{...current[selectedSelector],...edits}}));
+        if(synced)return source.change(synced.write(edits));
       }}
-      page={page} selector={selectedSelector} drafts={drafts} original={original} onCompare={setOriginal} onPick={selectComponent}
-      onChange={(key,value) => {
-        recordWorkspaceChange(key && value ? 'Edit ' + key : 'Reset style',Boolean(value));
-        setOriginal(false);
-        setDrafts(current => updateDraft(current,selectedSelector,key,value));
-      }}
+      page={page} selector={selectedSelector} source={source} original={original} onCompare={setOriginal} onPick={selectComponent}
+      onChange={changeStyle}
       onHandoff={css => {
         openChat();
         setExplore(false);
@@ -1595,7 +1593,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
   }
 
   if (presenting) return <div className="dide-preview-strip" role="group" aria-label="Website preview">
-    {(preview || quickCSS || (source.dirty&&source.css)) && <div className="dide-segments">
+    {(quickCSS || (source.dirty&&source.css)) && <div className="dide-segments">
       <button aria-pressed={showSaved} onClick={()=>setShowSaved(true)}><Eye size={15}/>Original</button>
       <button aria-pressed={!showSaved} onClick={()=>setShowSaved(false)}><Pencil size={15}/>Edits</button>
     </div>}
@@ -1738,10 +1736,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
             {tab==='tokens' && <span className="dide-meta">{designSystem.name}</span>}
           </div>}
           {tab==='overview' && <>
-            {editCount>0 && !selectedElement && <button onClick={()=>{
-              const el=elementFor(Object.keys(drafts)[0],page);
-              if(el)selectComponent(el);else setNotice('Edited element is not on this page.');
-            }}>{editCount} edited · Review changes</button>}
+
             {selectedElement ? elementEditor : ready && <PageStyles page={page} onPick={selectComponent}/>}
           </>}
           {tab==='settings' && <>
@@ -1781,9 +1776,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
           )}
 
           {tab==='code' && <CodePanel source={source} el={selectedElement} selector={selectedSelector ?? ''}
-            original={original} compare={setOriginal}
-            draft={selectedSelector && drafts[selectedSelector] ? previewCSS({[selectedSelector]:drafts[selectedSelector]}) : ''}
-            insert={()=>{if(selectedSelector)setDrafts(current=>updateDraft(current,selectedSelector));}}/>}
+            original={original} compare={setOriginal}/>}
           {selectedElement && tab==='board' && <button className="dide-idea-pick" disabled={!canExplore} onClick={()=>{setIncludeContext(true);setExplore(true);
             setInput('Find design references for '+componentName(selectedElement)+' and explain which details could improve this '+selectedElement.localName+'.');
             openChat();}}><Sparkles size={15}/><span>Find ideas for {componentName(selectedElement)}</span></button>}
