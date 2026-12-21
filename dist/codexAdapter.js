@@ -141,6 +141,9 @@ export class CodexAdapter {
                         return;
                     try {
                         source.push(output, (...args) => handlers.onEdit?.(...args));
+                        const draft = source.preview(output);
+                        if (draft)
+                            handlers.onWriting?.(draft);
                     }
                     catch (e) {
                         conflict = e;
@@ -148,6 +151,7 @@ export class CodexAdapter {
                 });
                 if (session !== this.session)
                     return;
+                handlers.onWriting?.();
                 if (conflict) {
                     this.running = false;
                     handlers.onError(conflict.message);
@@ -170,6 +174,11 @@ export class CodexAdapter {
                 handlers.onActivity?.('matching', patch.file);
                 let count = 0;
                 const { text, threadId } = await session.run(patch.prompt, 'style', handlers, undefined, output => {
+                    if (session !== this.session)
+                        return;
+                    const draft = patch.writing?.(output);
+                    if (draft)
+                        handlers.onWriting?.(draft);
                     const changes = patch.preview?.(output);
                     if (!changes || changes.length <= count || session !== this.session)
                         return;
@@ -196,6 +205,7 @@ export class CodexAdapter {
                     return;
                 }
                 handlers.onStyles?.([]);
+                handlers.onWriting?.();
                 handlers.onActivity?.('reading', 'Full edit');
             }
             const result = await session.run(prompt, explore ? 'explore' : 'edit', handlers, image);

@@ -30,4 +30,32 @@ export function pageViewport(page) {
     const { innerWidth: width, innerHeight: height, scrollX, scrollY } = page.defaultView;
     return { width, height, scrollX, scrollY };
 }
+// The ink surface, not the page, receives wheel events while drawing.
+// Honor scrollable descendants and their overscroll boundaries before
+// passing unused movement on to the page itself.
+export function scrollCanvas(page, x, y, dx, dy) {
+    const view = page.defaultView;
+    let node = page.elementsFromPoint(x, y).find(el => !el.closest('[data-design-ide]'));
+    while (node && node !== page.scrollingElement && (dx || dy)) {
+        const horizontal = dx && node.scrollWidth > node.clientWidth;
+        const vertical = dy && node.scrollHeight > node.clientHeight;
+        if (horizontal || vertical) {
+            const style = view.getComputedStyle(node);
+            const canScroll = /^(auto|scroll|overlay)$/;
+            if (horizontal && canScroll.test(style.overflowX)) {
+                const before = node.scrollLeft;
+                node.scrollBy({ left: dx, behavior: 'instant' });
+                dx = style.overscrollBehaviorX === 'auto' ? dx - (node.scrollLeft - before) : 0;
+            }
+            if (vertical && canScroll.test(style.overflowY)) {
+                const before = node.scrollTop;
+                node.scrollBy({ top: dy, behavior: 'instant' });
+                dy = style.overscrollBehaviorY === 'auto' ? dy - (node.scrollTop - before) : 0;
+            }
+        }
+        node = node.parentElement ?? undefined;
+    }
+    if (dx || dy)
+        view.scrollBy({ left: dx, top: dy, behavior: 'instant' });
+}
 //# sourceMappingURL=canvasSpace.js.map

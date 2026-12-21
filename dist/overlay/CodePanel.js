@@ -1,0 +1,269 @@
+import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Decoration, EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection } from '@codemirror/view';
+import { Compartment, EditorState, StateEffect, StateField, Transaction } from '@codemirror/state';
+import { AgentMark } from './AgentMark.js';
+import { defaultKeymap, history, historyKeymap, indentWithTab, undo, redo } from '@codemirror/commands';
+import { bracketMatching, syntaxHighlighting, HighlightStyle } from '@codemirror/language';
+import { search, searchKeymap, openSearchPanel } from '@codemirror/search';
+import { autocompletion, completionKeymap, closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
+import { css } from '@codemirror/lang-css';
+import { html } from '@codemirror/lang-html';
+import { javascript } from '@codemirror/lang-javascript';
+import { tags as t } from '@lezer/highlight';
+import { localSelector, sourceLocation } from './sourceEditor.js';
+import { Check, ChevronDown, Code, Copy, Eye, Pencil, RotateCcw, Save, Search, SlidersHorizontal } from './StudioIcons.js';
+const colors = HighlightStyle.define([
+    { tag: [t.keyword, t.modifier, t.tagName, t.bool], color: '#d3a4ff' },
+    { tag: [t.propertyName, t.attributeName, t.definition(t.variableName)], color: '#93caff' },
+    { tag: [t.string, t.className, t.attributeValue, t.special(t.name)], color: '#a4e7c1' },
+    { tag: [t.number, t.unit, t.color, t.literal], color: '#ffcb93' },
+    { tag: [t.comment, t.punctuation, t.bracket], color: '#929baa' },
+    { tag: t.invalid, color: '#ff918f', textDecoration: 'underline' }
+]);
+const markEdit = StateEffect.define();
+const access = new Compartment();
+const edits = StateField.define({
+    create: () => Decoration.none,
+    update(previous, tr) {
+        const mark = tr.effects.find(e => e.is(markEdit));
+        if (!mark)
+            return tr.docChanged ? Decoration.none : previous;
+        const lines = new Map();
+        for (const { from, to, removed } of mark.value) {
+            for (let n = from; n <= Math.min(to, tr.newDoc.lines); n++)
+                lines.set(n, !!removed);
+        }
+        return Decoration.set([...lines].map(([n, removed]) => Decoration.line({
+            class: removed ? 'dide-line-removed' : 'dide-line-edit',
+            attributes: { 'data-edit-line': String(n) }
+        }).range(tr.newDoc.line(n).from)), true);
+    },
+    provide: field => EditorView.decorations.from(field)
+});
+function go(view, pos) {
+    const at = Math.min(pos, view.state.doc.length);
+    view.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: 'start', yMargin: 42 }) });
+}
+function Editor({ source, view, pos, jump, slice }) {
+    const host = useRef(null);
+    const current = useRef(source);
+    current.current = source;
+    const buffer = source.buffer;
+    const writing = source.incoming;
+    const wasWriting = useRef(false);
+    useLayoutEffect(() => {
+        const file = buffer.file;
+        wasWriting.current = false;
+        const editor = new EditorView({
+            parent: host.current,
+            doc: slice?.pretty ?? buffer.text,
+            extensions: [
+                access.of([]),
+                file.endsWith('.css') ? css() : file.endsWith('.html') ? html() : javascript({ typescript: /\.tsx?$/.test(file), jsx: file.endsWith('x') }),
+                EditorView.contentAttributes.of({ 'aria-label': 'Edit ' + file, spellcheck: 'false', autocapitalize: 'off' }),
+                EditorView.theme({}, { dark: true }), syntaxHighlighting(colors), EditorView.lineWrapping,
+                lineNumbers(), highlightActiveLineGutter(), highlightActiveLine(), bracketMatching(), drawSelection(), edits,
+                history(), closeBrackets(), autocompletion({ activateOnTypingDelay: 180 }), search({ top: true }),
+                keymap.of([{ key: 'Mod-s', preventDefault: true, run: () => { void current.current.save(); return true; } },
+                    { key: 'Ctrl-s', preventDefault: true, run: () => { void current.current.save(); return true; } },
+                    { key: 'Ctrl-z', run: undo, shift: redo }, { key: 'Ctrl-y', run: redo },
+                    ...completionKeymap, ...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
+                EditorView.updateListener.of(update => {
+                    if (update.docChanged && !update.transactions.some(t => t.effects.some(e => e.is(markEdit)))) {
+                        const value = update.state.doc.toString();
+                        current.current.change(!slice ? value : value === slice.pretty ? slice.before : slice.prefix + value + slice.suffix);
+                    }
+                }),
+            ]
+        });
+        view.current = editor;
+        return () => { editor.destroy(); view.current = null; };
+    }, [source.generation, buffer.file, slice?.id]);
+    // Saving (especially auto-save) must not move the caret back to the match.
+    useLayoutEffect(() => { if (view.current && !source.highlight && !writing && (!source.dirty || slice))
+        go(view.current, slice ? 0 : pos); }, [source.generation, jump, slice?.id]);
+    useLayoutEffect(() => {
+        const editor = view.current;
+        const edit = slice ? undefined : source.highlight;
+        if (!editor)
+            return;
+        if (!edit && !writing && !wasWriting.current) {
+            editor.dispatch({ effects: markEdit.of([]) });
+            return;
+        }
+        const state = editor.state;
+        const text = writing?.text ?? edit?.text ?? buffer.text;
+        const doc = state.toText(text);
+        const at = writing ? text.slice(0, writing.cursor).replace(/\r\n?/g, '\n').length : doc.line(Math.min(edit?.line ?? 1, doc.lines)).from;
+        const line = doc.lineAt(at).number;
+        // Preserve the syntax tree and scroll position between token deltas.
+        const before = state.doc.toString(), after = doc.toString();
+        let start = 0, end = 0;
+        while (start < Math.min(before.length, after.length) && before[start] === after[start])
+            start++;
+        while (end < Math.min(before.length, after.length) - start && before.at(-end - 1) === after.at(-end - 1))
+            end++;
+        const effects = [markEdit.of(writing ? [{ from: line, to: line }] : edit?.ranges ?? [])];
+        if (!!writing !== wasWriting.current)
+            effects.push(access.reconfigure(writing ?
+                [EditorState.readOnly.of(true), EditorView.editable.of(false)] : []));
+        if (writing || edit)
+            effects.push(EditorView.scrollIntoView(at, { y: wasWriting.current ? 'nearest' : 'center', yMargin: 75 }));
+        wasWriting.current = !!writing;
+        editor.dispatch({
+            changes: before === after ? undefined : { from: start, to: before.length - end, insert: after.slice(start, after.length - end) },
+            selection: { anchor: at },
+            effects,
+            annotations: Transaction.addToHistory.of(false)
+        });
+    }, [source.highlight, source.generation, writing, slice?.id]);
+    return _jsx("div", { ref: host, className: "dide-code-host", "data-writing": !!writing, onKeyDown: e => e.stopPropagation(), onPointerDown: () => { if (source.running)
+            source.pause(); }, onWheel: () => { if (source.running)
+            source.pause(); } });
+}
+export function CodePanel({ source, el, selector, original, compare, draft, insert }) {
+    const { files, buffer, busy, dirty, saved, error, css, open, save } = source;
+    const view = useRef(null);
+    const [match, setMatch] = useState(0);
+    const [copied, setCopied] = useState(false);
+    const [confirm, setConfirm] = useState();
+    const width = el?.ownerDocument.defaultView?.innerWidth;
+    const hits = useMemo(() => buffer && el ? sourceLocation(el, buffer.file, buffer.before) : [], [selector, el, buffer?.before, buffer?.file, width]);
+    useLayoutEffect(() => { setMatch(0); setConfirm(undefined); }, [selector, source.generation]);
+    const location = hits[match] ?? hits[0];
+    const [full, setFull] = useState(false);
+    const [fragment, setFragment] = useState();
+    const [formatError, setFormatError] = useState('');
+    const [formatting, setFormatting] = useState(false);
+    const id = JSON.stringify([selector, buffer?.file, source.generation, match]);
+    const canFocus = !!location?.end && !source.incoming && !source.highlight && (!source.running || source.paused || dirty) && (css || !source.auto);
+    const slice = canFocus && !full && fragment?.id === id ? fragment : undefined;
+    useLayoutEffect(() => { setFull(false); setFormatError(''); setFragment(undefined); }, [id]);
+    useEffect(() => {
+        if (!canFocus || full || !buffer || !location?.end || dirty || busy || slice)
+            return;
+        let cancelled = false;
+        const target = el && location.selector && localSelector(el, selector, location.selector);
+        const local = !!target && target !== location.selector;
+        // Keep the original shared rule intact. Insert the override inside the
+        // same @media/@layer, only after the first actual edit.
+        const prefix = local ? buffer.text.slice(0, location.end) + '\n' : buffer.text.slice(0, location.pos);
+        const suffix = buffer.text.slice(location.end);
+        const raw = local ? target + ' ' + buffer.text.slice(location.block, location.end) : buffer.text.slice(location.pos, location.end);
+        const apply = (text) => {
+            if (!cancelled)
+                setFragment({ id, prefix, suffix, before: buffer.text, local, pretty: text.trim().replace(/\r\n?/g, '\n') });
+        };
+        void source.format(buffer.file, raw).then(apply, () => apply(raw));
+        return () => { cancelled = true; };
+    }, [canFocus, full, buffer, dirty, busy, id, slice, source.format, location]);
+    const formatFile = async () => {
+        const editor = view.current;
+        if (!editor || !buffer)
+            return;
+        const doc = editor.state.doc;
+        setFormatting(true);
+        setFormatError('');
+        try {
+            const formatted = await source.format(buffer.file, doc.toString());
+            const next = slice ? formatted.trimEnd() : formatted;
+            if (view.current !== editor || editor.state.doc !== doc)
+                return;
+            if (next !== doc.toString())
+                editor.dispatch({ changes: { from: 0, to: doc.length, insert: next },
+                    selection: { anchor: Math.min(editor.state.selection.main.head, next.length) } });
+        }
+        catch (e) {
+            setFormatError(e.message);
+        }
+        finally {
+            setFormatting(false);
+        }
+    };
+    const located = useRef();
+    useLayoutEffect(() => {
+        if (!el || !source.matches.length || source.finding || busy || source.incoming ||
+            (!source.paused && (source.running || source.latest || source.pending)) || located.current === el)
+            return;
+        located.current = el;
+        if (dirty)
+            return;
+        const file = source.matches.find(f => f.endsWith('.css')) ?? source.matches[0];
+        if (!source.matches.includes(buffer?.file ?? '') || source.highlight)
+            void open(file);
+        else if (view.current && location)
+            go(view.current, location.pos);
+    }, [el, source.matches, source.finding, busy, source.running, source.paused]);
+    const reset = (file) => {
+        source.pause();
+        void open(files.length ? file : undefined, source.touched.find(edit => edit.file === file));
+    };
+    const pendingRule = useRef(false);
+    useLayoutEffect(() => {
+        if (pendingRule.current && !slice) {
+            pendingRule.current = false;
+            addRule();
+        }
+    }, [slice]);
+    const addRule = () => {
+        const editor = view.current;
+        if (!editor || !el || slice)
+            return;
+        const from = editor.state.doc.length;
+        const match = location?.selector;
+        // Don't widen a one-element edit to every instance of a shared class.
+        const target = localSelector(el, selector, match);
+        const rule = draft ? target + draft.slice(selector.length) : [target + ' {', '  ', '}'].join('\n');
+        const prefix = from ? editor.state.doc.lineAt(from).text ? '\n\n' : '\n' : '';
+        const media = location?.media;
+        const text = prefix + (media ? '@media ' + media + ' {\n  ' + rule.replace(/\n/g, '\n  ') + '\n}' : rule);
+        const cursor = text.indexOf(media ? '\n  }' : '\n}');
+        editor.dispatch({ changes: { from, insert: text }, selection: { anchor: from + cursor }, scrollIntoView: true });
+        editor.focus();
+        if (draft)
+            insert();
+    };
+    if (!buffer)
+        return _jsxs("div", { role: "status", className: "dide-code-message", children: [error || 'Opening source…', error && _jsx("button", { onClick: () => open(), children: "Retry" })] });
+    const issue = error || buffer.issue || formatError;
+    const label = source.incoming ? 'Not yet saved' : busy ? 'Working…' : dirty ? (css ? original ? 'Original' : 'Live preview' : 'Unsaved') : saved ? 'Saved' : 'In sync';
+    const active = source.pending ?? source.latest;
+    const line = source.pending ? source.pending.text.slice(0, source.pending.cursor).split('\n').length : source.latest?.line;
+    return _jsxs("section", { className: "dide-code-panel", "aria-label": "Source editor", children: [el && (!source.running || source.paused) && _jsxs("div", { className: "dide-match-files", children: [source.matches.map(file => _jsxs("button", { title: file, disabled: busy, "aria-pressed": file === buffer.file, onClick: () => {
+                            source.pause();
+                            if (file === buffer.file && view.current && location)
+                                go(view.current, slice ? 0 : location.pos);
+                            else if (dirty)
+                                setConfirm(file);
+                            else
+                                void open(file);
+                        }, children: [file.endsWith('.css') ? 'CSS' : file.endsWith('.html') ? 'Markup' : 'Code', " \u00B7 ", file.split('/').at(-1)] }, file)), !source.matches.length && _jsx("small", { children: source.finding ? 'Finding source…' : 'No direct source match. Browse files below.' })] }), !source.incoming && _jsxs("div", { className: "dide-code-scope", children: [canFocus && _jsxs("div", { className: "dide-btn-row", children: [_jsx("button", { "aria-pressed": !!slice, disabled: dirty && !slice, onClick: () => setFull(false), children: "Selection" }), _jsx("button", { "aria-pressed": !slice, onClick: () => { setFull(true); setFragment(undefined); }, children: "Full file" })] }), _jsxs("button", { disabled: busy || formatting || (!css && source.auto) || source.running || !!buffer.issue, onClick: formatFile, title: "Format the visible code in the editor", children: [_jsx(SlidersHorizontal, { size: 14 }), formatting ? 'Formatting…' : 'Format'] })] }), _jsxs("div", { className: "dide-code-box", children: [_jsxs("div", { className: "dide-file-bar", children: [_jsx(Code, { size: 16 }), files.length ? _jsxs("label", { children: [_jsxs("select", { "aria-label": "Project file", disabled: busy, value: buffer.file, onChange: e => dirty ? setConfirm(e.target.value) : reset(e.target.value), children: [source.touched.length > 0 && _jsx("optgroup", { label: "Edited by Codex", children: source.touched.map(({ file, line }) => _jsxs("option", { value: file, children: [file, " \u00B7 ", line] }, file)) }), files.filter(file => !source.touched.some(edit => edit.file === file)).map(file => _jsx("option", { children: file }, file))] }), _jsx(ChevronDown, { size: 13 })] }) : _jsx("b", { children: "Local CSS" }), dirty && _jsx("i", { title: "Unsaved changes" }), _jsx("button", { "aria-label": "Search code", title: "Search code", onClick: () => { source.pause(); if (view.current)
+                                    openSearchPanel(view.current); }, children: _jsx(Search, { size: 15 }) }), _jsx("button", { "aria-label": "Copy source", title: "Copy source", onClick: async () => {
+                                    try {
+                                        await navigator.clipboard.writeText(view.current?.state.doc.toString() ?? buffer.text);
+                                        setCopied(true);
+                                        setTimeout(() => setCopied(false), 1500);
+                                    }
+                                    catch {
+                                        view.current?.dispatch({ selection: { anchor: 0, head: view.current.state.doc.length } });
+                                        view.current?.focus();
+                                    }
+                                }, children: copied ? _jsx(Check, { size: 15 }) : _jsx(Copy, { size: 15 }) })] }), active && _jsxs("div", { className: "dide-follow", "data-active": source.running && !source.paused, children: [_jsx(AgentMark, { provider: "codex", size: 15 }), _jsx("span", { children: source.paused ? 'Paused' : source.incoming ? 'Writing' : source.running ? 'Following' : 'Last edit' }), _jsxs("code", { title: active.file, children: [source.paused ? active.file + ':' : '', "L", line] }), source.paused ?
+                                _jsx("button", { disabled: dirty || busy, title: dirty ? 'Save or discard your draft to follow' : active.file, onClick: source.resume, children: source.running ? 'Resume' : 'Jump to edit' }) :
+                                source.running ? _jsx("button", { onClick: source.pause, children: "Pause" }) :
+                                    _jsxs("small", { children: [source.touched.length, " file", source.touched.length === 1 ? '' : 's'] })] }), slice?.local && _jsx("small", { className: "dide-local-note", children: "Edits add a rule for this element only." }), _jsx(Editor, { source: source, view: view, pos: location?.pos ?? 0, jump: selector + ':' + match, slice: slice }), _jsxs("div", { className: "dide-code-nav", children: [hits.length > 0 ? _jsxs("label", { children: [_jsx("select", { "aria-label": "Jump to matching rule", value: match, onChange: event => {
+                                            source.pause();
+                                            const index = +event.target.value;
+                                            setMatch(index);
+                                            if (view.current && !slice)
+                                                go(view.current, hits[index].pos);
+                                        }, children: hits.map((hit, index) => _jsx("option", { value: index, children: hit.label }, index)) }), _jsx(ChevronDown, { size: 13 })] }) : _jsx("small", { children: css ? 'No matching rule' : 'File start' }), css && el && _jsxs("button", { disabled: !!issue || busy || !!source.incoming, onClick: () => {
+                                    if (!slice)
+                                        return addRule();
+                                    setFull(true);
+                                    setFragment(undefined);
+                                    pendingRule.current = true;
+                                }, children: [_jsx(Pencil, { size: 13 }), draft ? 'Insert edits' : 'Add rule'] })] })] }), issue && _jsx("p", { className: "dide-code-message", role: "alert", children: issue }), confirm !== undefined ? _jsxs("div", { className: "dide-code-confirm", children: [_jsx("span", { children: "Discard changes?" }), _jsx("button", { onClick: () => setConfirm(undefined), children: "Keep" }), _jsx("button", { onClick: () => reset(confirm), children: "Discard" })] }) : _jsxs("div", { className: "dide-code-tools", children: [_jsx("span", { role: "status", "data-live": dirty && css && !original && !issue, children: label }), css && dirty && _jsx("button", { title: "Compare with original", "aria-label": "Compare with original", "aria-pressed": original, onClick: () => compare(!original), children: _jsx(Eye, { size: 16 }) }), _jsx("button", { disabled: busy, "aria-label": "Reload file", title: "Reload file", onClick: () => dirty ? setConfirm(buffer.file) : reset(buffer.file), children: _jsx(RotateCcw, { size: 15 }) }), files.length > 0 && _jsxs("button", { className: "dide-btn", disabled: busy || !dirty || !!buffer.issue, title: "Save file (\u2318/Ctrl S)", onClick: save, children: [_jsx(Save, { size: 15 }), "Save"] })] }), !files.length && _jsx("small", { children: "Preview only. Enable liveSources in the Vite plugin to edit project files." }), css && draft && _jsx("small", { children: "Visual edits override this file. Insert them to edit as CSS." }), !css && _jsxs("label", { className: "dide-auto-save", children: [_jsx("input", { type: "checkbox", checked: source.auto, onChange: e => source.setAuto(e.target.checked) }), " Auto-save to project after typing"] })] });
+}
+//# sourceMappingURL=CodePanel.js.map

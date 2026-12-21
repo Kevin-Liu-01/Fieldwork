@@ -16,4 +16,5 @@ export declare function pageViewport(page: Document): {
     scrollX: number;
     scrollY: number;
 };
+export declare function scrollCanvas(page: Document, x: number, y: number, dx: number, dy: number): void;
 //# sourceMappingURL=canvasSpace.d.ts.map

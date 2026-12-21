@@ -238,12 +238,34 @@ export interface BriefOut {
     type: 'brief';
     brief: DesignBrief;
 }
-export type ServerMessage = {
+export interface EditRange {
+    from: number;
+    to: number;
+    removed?: number;
+}
+export interface Writing {
+    file: string;
+    text: string;
+    cursor: number;
+    before: string;
+    files: string[];
+}
+export interface AgentEdit {
     type: 'agent-edit';
     file: string;
     line: number;
     code: string;
+    text: string;
+    ranges: EditRange[];
+    files: string[];
+}
+export type ServerMessage = {
+    type: 'agent-writing';
+    draft?: Writing;
 } | {
+    type: 'agent-append';
+    added: string;
+} | AgentEdit | {
     type: 'agent-styles';
     target: string;
     changes: StyleChange[];

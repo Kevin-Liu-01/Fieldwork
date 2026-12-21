@@ -46,6 +46,7 @@ export declare const ArrowUpRight: ({ size, fill, className }: Props) => React.J
 export declare const ExternalLink: ({ size, fill, className }: Props) => React.JSX.Element;
 export declare const Check: ({ size, fill, className }: Props) => React.JSX.Element;
 export declare const X: ({ size, fill, className }: Props) => React.JSX.Element;
+export declare const Plus: ({ size, fill, className }: Props) => React.JSX.Element;
 export declare const Square: ({ size, fill, className }: Props) => React.JSX.Element;
 export declare const Scan: ({ size, fill, className }: Props) => React.JSX.Element;
 export declare const Copy: ({ size, fill, className }: Props) => React.JSX.Element;

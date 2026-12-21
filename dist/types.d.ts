@@ -28,6 +28,10 @@ export interface UIElementAudit {
     suggestions: ComponentSuggestion[];
 }
 export interface AuditViolation {
+    property?: string;
+    actual?: string;
+    replacement?: string;
+    token?: string;
     type: 'color' | 'spacing' | 'radius' | 'typography' | 'motion' | 'shadow';
     severity: 'error' | 'warning' | 'info';
     message: string;

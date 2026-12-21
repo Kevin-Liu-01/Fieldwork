@@ -1,4 +1,5 @@
 import React from 'react';
+import type { UIElementAudit } from '../types.js';
 import { type Drafts } from './liveStyles.js';
 export declare function PageStyles({ onPick, page }: {
     page: Document;
@@ -7,6 +8,10 @@ export declare function PageStyles({ onPick, page }: {
 interface EditorProps {
     page: Document;
     selector: string;
+    onCode(): void;
+    audit: UIElementAudit;
+    onFix(edits: Drafts[string]): void;
+    refresh(): void;
     drafts: Drafts;
     original: boolean;
     onCompare(value: boolean): void;
@@ -14,6 +19,6 @@ interface EditorProps {
     onHandoff(css: string): void;
     onPick(el: HTMLElement): void;
 }
-export declare function StyleEditor({ page: document, selector, drafts, original, onCompare, onChange, onHandoff, onPick }: EditorProps): React.JSX.Element;
+export declare function StyleEditor({ onCode, audit, onFix, refresh: recheck, page: document, selector, drafts, original, onCompare, onChange, onHandoff, onPick }: EditorProps): React.JSX.Element;
 export {};
 //# sourceMappingURL=StyleEditor.d.ts.map

@@ -121,10 +121,15 @@ export function designIDE(options = {}) {
             });
         },
         handleHotUpdate(ctx) {
-            if (!documents.has(ctx.file))
+            if (!enabled || !daemonReady || !ctx.file.endsWith('.html'))
                 return;
             const raw = ctx.modules.filter(m => m.url.endsWith('?raw'));
-            if (raw.length)
+            // An application can provide its own HTML hot boundary. Sending the
+            // orphan html-proxy CSS module too makes Vite reload the entire tab.
+            const accepted = raw.some(m => [...m.importers].some(parent => parent.acceptedHmrDeps.has(m)));
+            const file = relative(ctx.server.config.root, ctx.file).split('\\').join('/');
+            const listed = options.liveSources === 'auto' ? file === 'index.html' : options.liveSources?.includes(file);
+            if (raw.length && (documents.has(ctx.file) || (listed && accepted)))
                 return raw;
         },
         transformIndexHtml: { order: 'pre', async handler(html, ctx) {

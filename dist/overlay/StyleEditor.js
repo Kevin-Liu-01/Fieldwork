@@ -1,12 +1,18 @@
 import { jsxs as _jsxs, jsx as _jsx } from "react/jsx-runtime";
 import { useEffect, useState } from 'react';
-import { ArrowUp, Check, Copy, Eye, MousePointer2, RotateCcw, Scan, X, Palette, Type, Pencil, Code, FontSize, Tracking, Leading, Corner, InsetX, InsetY } from './StudioIcons.js';
+import { ArrowUp, Check, Copy, Eye, MousePointer2, RotateCcw, Scan, X, Palette, Type, Pencil, Code, ChevronDown, FontSize, Tracking, Leading, Corner, InsetX, InsetY } from './StudioIcons.js';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { FRAME_FADE, FRAME_REDUCED } from './frame/frame-motion.js';
+import { Paint } from './Paint.js';
+import { StyleRules } from './StyleRules.js';
+import { ElementAudit, checksFor } from './ElementAudit.js';
 import { cssSelectorFor } from './elementPicker.js';
 import { previewCSS, rgbHex } from './liveStyles.js';
 const controls = [
     ['font-size', 'Size', 1, 180, 1],
     ['letter-spacing', 'Tracking', -12, 24, 0.1],
     ['line-height', 'Line height', 1, 200, 1],
+    ['gap', 'Gap', 0, 160, 1],
     ['border-radius', 'Radius', 0, 100, 1],
     ['padding-inline', 'Inset X', 0, 120, 1],
     ['padding-block', 'Inset Y', 0, 120, 1],
@@ -57,7 +63,9 @@ export function PageStyles({ onPick, page }) {
                     return _jsxs("button", { "aria-pressed": key === name, onClick: () => choose(name), title: name, children: [_jsx("strong", { style: { fontFamily: family, fontWeight: weight }, children: "Aa" }), _jsx("span", { children: family }), _jsx("small", { children: weight }), _jsx("b", { children: size })] }, name);
                 }) })] });
 }
-export function StyleEditor({ page: document, selector, drafts, original, onCompare, onChange, onHandoff, onPick }) {
+export function StyleEditor({ onCode, audit, onFix, refresh: recheck, page: document, selector, drafts, original, onCompare, onChange, onHandoff, onPick }) {
+    const [expanded, setExpanded] = useState(false);
+    const reduced = useReducedMotion();
     const [copy, setCopy] = useState('');
     const [, refresh] = useState(0);
     useEffect(() => {
@@ -78,16 +86,18 @@ export function StyleEditor({ page: document, selector, drafts, original, onComp
     const rect = el.getBoundingClientRect();
     const computed = getComputedStyle(el);
     const edits = drafts[selector] ?? {};
-    const css = previewCSS(drafts);
-    return _jsxs("section", { className: "dide-section dide-editor", children: [_jsxs("div", { className: "dide-section-head", children: [_jsxs("h3", { children: [_jsx(Code, { size: 17 }), el.tagName.toLowerCase(), " ", _jsxs("small", { children: [Math.round(rect.width), " \u00D7 ", Math.round(rect.height)] })] }), el.parentElement && el.parentElement !== document.body && _jsxs("button", { onClick: () => onPick(el.parentElement), children: [_jsx(ArrowUp, { size: 14 }), "Parent"] })] }), _jsx("code", { className: "dide-selector", children: selector }), _jsx("div", { className: "dide-grid-2", children: ['color', 'background-color'].map((key, i) => {
-                    const color = edits[key] ?? rgbHex(computed.getPropertyValue(key));
-                    return _jsxs("label", { className: "dide-paint", children: [_jsx("input", { type: "color", "aria-label": i ? 'Fill color' : 'Text color', value: color || '#ffffff', onChange: e => onChange(key, e.target.value) }), _jsxs("span", { children: [i ? 'Fill' : 'Text', _jsx("b", { children: color || 'None' })] })] }, key);
-                }) }), controls.map(([key, label, min, max, step]) => {
-                const Icon = { 'font-size': FontSize, 'letter-spacing': Tracking, 'line-height': Leading, 'border-radius': Corner, 'padding-inline': InsetX, 'padding-block': InsetY }[key];
-                const parsed = parseFloat(edits[key] ?? computed.getPropertyValue(key));
-                const value = Number.isFinite(parsed) ? +parsed.toFixed(1) : key === 'line-height' ? Math.round(parseFloat(computed.fontSize) * 1.2) : 0;
-                return _jsxs("div", { className: "dide-scrub", "data-edited": !!edits[key], children: [_jsxs("span", { children: [_jsx(Icon, { size: 15 }), label] }), _jsx("input", { type: "range", "aria-label": label, min: min, max: Math.max(max, value), step: step, value: value, style: { '--fill': (value - min) / (Math.max(max, value) - min) * 100 + '%' }, onChange: e => onChange(key, e.target.value + 'px') }), _jsx("button", { title: 'Reset ' + label, disabled: !edits[key], onClick: () => onChange(key), children: value })] }, key);
-            }), _jsxs("div", { className: "dide-btn-row", children: [_jsxs("button", { "aria-pressed": original, disabled: !css, onClick: () => onCompare(!original), children: [original ? _jsx(Pencil, { size: 14 }) : _jsx(Eye, { size: 14 }), original ? 'Show edits' : 'Original'] }), _jsxs("button", { disabled: !drafts[selector], onClick: () => onChange(), children: [_jsx(RotateCcw, { size: 14 }), "Reset"] })] }), css && _jsxs("div", { className: "dide-preview-actions", children: [_jsxs("span", { className: "dide-meta", children: ["Preview only \u00B7 ", Object.keys(drafts).length, " edited"] }), _jsxs("div", { className: "dide-btn-row", children: [_jsxs("button", { onClick: async () => {
+    const css = previewCSS({ [selector]: edits });
+    const text = el.matches('button,input,select,textarea,a,label') || [...el.childNodes].some(node => node.nodeType === 3 && node.textContent?.trim());
+    const media = el.matches('img,picture,video,iframe,canvas');
+    const layout = /flex|grid/.test(computed.display);
+    const checks = checksFor(el, audit);
+    const count = checks.filter(c => c.status === 'review').length;
+    return _jsxs("section", { className: "dide-section dide-editor", children: [_jsxs("div", { className: "dide-section-head", children: [_jsxs("h3", { children: [_jsx(Code, { size: 17 }), el.tagName.toLowerCase(), " ", _jsxs("small", { children: [Math.round(rect.width), " \u00D7 ", Math.round(rect.height)] })] }), el.parentElement && el.parentElement !== document.body && _jsxs("button", { onClick: () => onPick(el.parentElement), children: [_jsx(ArrowUp, { size: 14 }), "Parent"] })] }), _jsx("code", { className: "dide-selector", title: selector, children: selector }), _jsxs("div", { className: "dide-diagnostics", children: [_jsxs("button", { className: "dide-audit-jump", "aria-expanded": expanded, onClick: () => setExpanded(!expanded), children: [_jsx(Scan, { size: 15 }), "Element checks", _jsx("span", { "data-review": !!count, children: count ? count + ' to review' : 'No flags' }), _jsx(ChevronDown, { size: 14 })] }), _jsx(AnimatePresence, { initial: false, children: expanded && _jsx(motion.div, { initial: { height: 0, opacity: 0 }, animate: { height: 'auto', opacity: 1 }, exit: { height: 0, opacity: 0 }, transition: reduced ? FRAME_REDUCED : FRAME_FADE, style: { overflow: 'hidden' }, children: _jsx(ElementAudit, { checks: checks, fix: onFix, code: onCode, refresh: recheck }) }) })] }), _jsx(Paint, { el: el, edits: edits, change: onChange }), _jsxs("div", { className: "dide-quick-props", children: [media && _jsxs("label", { children: ["Object fit", _jsx("select", { value: computed.objectFit, onChange: e => onChange('object-fit', e.target.value), children: ['contain', 'cover', 'fill', 'none', 'scale-down'].map(fit => _jsx("option", { children: fit }, fit)) })] }), controls.filter(([key]) => key === 'gap' ? layout : key === 'border-radius' || key.startsWith('padding') ? !media || key === 'border-radius' : text).map(([key, label, min, max, step]) => {
+                        const Icon = { 'gap': Tracking, 'font-size': FontSize, 'letter-spacing': Tracking, 'line-height': Leading, 'border-radius': Corner, 'padding-inline': InsetX, 'padding-block': InsetY }[key];
+                        const parsed = parseFloat(edits[key] ?? computed.getPropertyValue(key));
+                        const value = Number.isFinite(parsed) ? +parsed.toFixed(1) : key === 'line-height' ? Math.round(parseFloat(computed.fontSize) * 1.2) : 0;
+                        return _jsxs("div", { className: "dide-scrub", "data-edited": !!edits[key], children: [_jsxs("span", { children: [_jsx(Icon, { size: 15 }), label] }), _jsx("input", { type: "range", "aria-label": label, min: min, max: Math.max(max, value), step: step, value: value, style: { '--fill': (value - min) / (Math.max(max, value) - min) * 100 + '%' }, onChange: e => onChange(key, e.target.value + 'px') }), _jsx("button", { title: 'Reset ' + label, disabled: !edits[key], onClick: () => onChange(key), children: value })] }, key);
+                    })] }), _jsx(StyleRules, { el: el, edits: edits, change: onChange }), css && _jsxs("div", { className: "dide-preview-actions", children: [_jsxs("div", { className: "dide-btn-row", children: [_jsxs("button", { "aria-pressed": original, onClick: () => onCompare(!original), children: [original ? _jsx(Pencil, { size: 14 }) : _jsx(Eye, { size: 14 }), original ? 'Show edits' : 'Original'] }), _jsx("button", { "aria-label": "Reset", title: "Reset this element", onClick: () => onChange(), children: _jsx(RotateCcw, { size: 14 }) }), _jsxs("button", { onClick: async () => {
                                     try {
                                         await navigator.clipboard.writeText(css);
                                         setCopy('Copied');
@@ -95,6 +105,6 @@ export function StyleEditor({ page: document, selector, drafts, original, onComp
                                     catch {
                                         setCopy('Select CSS');
                                     }
-                                }, children: [copy === 'Copied' ? _jsx(Check, { size: 14 }) : _jsx(Copy, { size: 14 }), copy || 'Copy CSS'] }), _jsxs("button", { className: "dide-btn", onClick: () => onHandoff(css), children: [_jsx(Pencil, { size: 14 }), "Draft prompt"] })] }), copy === 'Select CSS' && _jsx("textarea", { readOnly: true, value: css, onFocus: e => e.target.select() })] })] });
+                                }, children: [copy === 'Copied' ? _jsx(Check, { size: 14 }) : _jsx(Copy, { size: 14 }), copy || 'Copy CSS'] }), _jsxs("button", { className: "dide-btn", title: "Draft prompt", "aria-label": "Draft prompt", onClick: () => onHandoff(css), children: [_jsx(Pencil, { size: 14 }), "Prompt"] })] }), copy === 'Select CSS' && _jsx("textarea", { readOnly: true, value: css, onFocus: e => e.target.select() })] })] });
 }
 //# sourceMappingURL=StyleEditor.js.map

@@ -1,4 +1,5 @@
 import { getComponentLibraryByNeed } from './componentLibrary.js';
+import { normalizeColor } from './elementChecks.js';
 /** getPropertyValue requires kebab-case; accept camelCase everywhere. */
 function readStyle(styles, prop) {
     return styles.getPropertyValue(prop.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`));
@@ -34,7 +35,7 @@ export class DesignSystemEvaluator {
             selector,
             tag: element.tagName.toLowerCase(),
             computedStyles: this.serializeStyles(computedStyles),
-            appliedTokens,
+            appliedTokens: [...new Set(appliedTokens)],
             violations,
             score,
             suggestions
@@ -42,10 +43,16 @@ export class DesignSystemEvaluator {
     }
     checkColors(element, styles, appliedTokens) {
         const violations = [];
-        const colorProps = ['color', 'backgroundColor', 'borderColor'];
+        const colorProps = ['color', 'background-color'];
+        for (const edge of ['top', 'right', 'bottom', 'left']) {
+            if (parseFloat(styles.getPropertyValue('border-' + edge + '-width')) > 0)
+                colorProps.push('border-' + edge + '-color');
+        }
         for (const prop of colorProps) {
             const value = readStyle(styles, prop);
             if (!value || value === 'transparent' || value === 'rgba(0, 0, 0, 0)')
+                continue;
+            if (prop.startsWith('border-') && violations.some(v => v.property?.startsWith('border-') && v.actual === value))
                 continue;
             const tokenMatch = this.findMatchingToken(value, 'color');
             if (tokenMatch) {
@@ -54,9 +61,9 @@ export class DesignSystemEvaluator {
             else if (this.designSystem.enforceRules.banHardcodedColors && this.isHardcodedColor(value)) {
                 violations.push({
                     type: 'color',
-                    severity: 'error',
-                    message: `Hardcoded color detected: ${value}. Use design system token instead.`,
-                    suggestion: `Map to a semantic color token like color.text.primary or color.surface.page`
+                    severity: 'info', property: prop, actual: value,
+                    message: `${prop}: ${value} does not match a project color.`,
+                    suggestion: 'Check the palette before adding a new token.'
                 });
             }
         }
@@ -64,7 +71,13 @@ export class DesignSystemEvaluator {
     }
     checkSpacing(element, styles, appliedTokens) {
         const violations = [];
-        const spacingProps = ['margin', 'padding', 'gap', 'rowGap', 'columnGap'];
+        const spacingProps = ['margin', 'padding'];
+        if (/flex|grid/.test(styles.display)) {
+            if (styles.rowGap === styles.columnGap)
+                spacingProps.push('gap');
+            else
+                spacingProps.push('row-gap', 'column-gap');
+        }
         for (const prop of spacingProps) {
             const value = readStyle(styles, prop);
             if (!value)
@@ -75,8 +88,7 @@ export class DesignSystemEvaluator {
             }
             else if (this.designSystem.enforceRules.banArbitrarySpacing && !this.isTokenValue(value)) {
                 const pixelValues = [...value.matchAll(/(-?\d+(?:\.\d+)?)px/g)]
-                    .map((match) => Math.abs(Number(match[1])))
-                    .filter((px) => px > 0);
+                    .map((match) => Number(match[1])).filter(px => px > 0);
                 for (const px of [...new Set(pixelValues)]) {
                     const nearest = this.findNearestSpacingToken(px);
                     if (!nearest || nearest.value === `${px}px`) {
@@ -85,7 +97,9 @@ export class DesignSystemEvaluator {
                         continue;
                     }
                     violations.push({
-                        type: 'spacing',
+                        type: 'spacing', property: prop, actual: value, token: nearest.name,
+                        replacement: Math.abs(px - parseFloat(nearest.value)) <= 4 ?
+                            value.split(' ').map(v => v === px + 'px' ? nearest.value : v).join(' ') : undefined,
                         severity: 'warning',
                         message: `Arbitrary ${prop}: ${px}px. Use a design system spacing token.`,
                         suggestion: `Use ${nearest.name} (${nearest.value})`
@@ -108,7 +122,7 @@ export class DesignSystemEvaluator {
             const px = parseInt(radiusValue);
             if (px > 12 && element.className.includes('card')) {
                 violations.push({
-                    type: 'radius',
+                    type: 'radius', property: 'border-radius', actual: radiusValue,
                     severity: 'info',
                     message: `Large border radius (${radiusValue}) on card. Cards typically use radius.8 or smaller.`,
                     suggestion: `Consider radius.8 (8px) for operational surfaces, or radius.16 (16px) for consumer surfaces`
@@ -121,13 +135,13 @@ export class DesignSystemEvaluator {
         const violations = [];
         const fontSize = readStyle(styles, 'fontSize');
         const fontFamily = readStyle(styles, 'fontFamily');
-        if (fontSize && this.findMatchingToken(fontSize, 'typography')) {
-            appliedTokens.push(`typography.size.${fontSize}`);
-        }
+        const sizeToken = this.findMatchingToken(fontSize, 'typography');
+        if (sizeToken)
+            appliedTokens.push(sizeToken);
         // Check for viewport-scaled font sizes (bad practice)
         if (fontSize && fontSize.includes('vw')) {
             violations.push({
-                type: 'color',
+                type: 'typography',
                 severity: 'error',
                 message: `Viewport-scaled font size: ${fontSize}. Use stable type scales instead.`,
                 suggestion: `Use design system typography tokens for consistent sizing`
@@ -137,19 +151,13 @@ export class DesignSystemEvaluator {
     }
     checkMotion(element, styles, appliedTokens) {
         const violations = [];
-        const transition = readStyle(styles, 'transition');
-        if (transition === 'all') {
+        if (styles.transitionProperty === 'all' && parseFloat(styles.transitionDuration) > 0) {
             violations.push({
                 type: 'motion',
                 severity: 'warning',
                 message: `transition: all detected. Animate transform and opacity instead.`,
                 suggestion: `Use transition: transform 300ms ease, opacity 300ms ease`
             });
-        }
-        // Check for respect of prefers-reduced-motion
-        const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        if (!prefersReduced && transition && transition !== 'none') {
-            appliedTokens.push('motion.applied');
         }
         return violations;
     }
@@ -163,7 +171,7 @@ export class DesignSystemEvaluator {
             }
             else if (this.designSystem.enforceRules.banRandomZIndex) {
                 violations.push({
-                    type: 'color',
+                    type: 'shadow', property: 'box-shadow', actual: shadow,
                     severity: 'warning',
                     message: `Non-token shadow: ${shadow}. Use design system shadow tokens.`,
                     suggestion: `Use a semantic shadow token like shadow.sm or shadow.lg`
@@ -298,7 +306,8 @@ export class DesignSystemEvaluator {
     }
     findMatchingToken(value, category) {
         for (const [name, token] of Object.entries(this.designSystem.tokens)) {
-            if (token.category === category && token.value === value) {
+            if (token.category === category && (token.value === value ||
+                (category === 'color' && normalizeColor(token.value) === normalizeColor(value)))) {
                 return name;
             }
         }
@@ -317,7 +326,7 @@ export class DesignSystemEvaluator {
         const candidates = Object.entries(this.designSystem.tokens)
             .filter(([, token]) => token.category === 'space')
             .map(([name, token]) => ({ name, value: token.value, px: Number.parseFloat(token.value) }))
-            .filter((token) => Number.isFinite(token.px));
+            .filter((token) => Number.isFinite(token.px) && token.value.endsWith('px'));
         if (candidates.length === 0)
             return null;
         const nearest = candidates.reduce((previous, current) => Math.abs(current.px - px) < Math.abs(previous.px - px) ? current : previous);

@@ -2,6 +2,11 @@ import type { SavedStyle, StyleChange } from './agentAdapter.js';
 export interface StylePatch {
     file: string;
     prompt: string;
+    writing?: (output: string) => {
+        file: string;
+        text: string;
+        cursor: number;
+    } | undefined;
     preview?: (output: string) => StyleChange[];
     apply: (output: string) => {
         message: string;

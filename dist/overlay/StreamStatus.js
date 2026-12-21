@@ -60,8 +60,7 @@ export function StreamTarget({ run, page }) {
                 started = now;
                 position = from = origin;
             }
-            const marks = state.targets;
-            const selector = marks?.length ? marks[Math.floor(elapsed / 2300) % marks.length] : state.target;
+            const selector = state.target ?? state.targets?.[0];
             if (selector !== lastSelector || !selected?.isConnected) {
                 lastSelector = selector;
                 selected = elementFor(selector, page);
@@ -81,7 +80,8 @@ export function StreamTarget({ run, page }) {
                 height: Math.min(innerHeight, rect.bottom) - Math.max(62, rect.top)
             } : null;
             const target = box && box.width > 0 && box.height > 0 ? el : null;
-            const next = done && !reduced.matches ? null : target;
+            const quiet = ['reading', 'starting', 'searching', 'composing', 'replying'].includes(state.phase);
+            const next = quiet || done ? null : target;
             let aim = next && box ? workPoint(box, reduced.matches ? 0 : elapsed) : origin;
             if (active !== next || done !== returning) {
                 departed = now;
@@ -92,7 +92,7 @@ export function StreamTarget({ run, page }) {
             }
             const progress = reduced.matches || !duration ? 1 : Math.min(1, (now - departed) / duration);
             position = glide(from, aim, progress);
-            const opacity = next ? Math.min(1, elapsed / 140) : 1 - progress;
+            const opacity = next ? Math.min(1, elapsed / 140) : 0;
             cursor.style.opacity = String(reduced.matches ? 0 : opacity);
             cursor.style.transform = 'translate3d(' + (position.x - 2) + 'px,' + (position.y - 2) + 'px,0)';
             cursor.dataset.flip = String(position.x > limit - 144);
@@ -103,7 +103,7 @@ export function StreamTarget({ run, page }) {
                 ring.style.height = rect.height + 'px';
                 ring.style.borderRadius = style.borderRadius;
             }
-            ring.style.opacity = String(!target ? 0 : done ? 1 - progress : Math.min(1, progress * 2));
+            ring.style.opacity = String(!next ? 0 : Math.min(1, progress * 2));
             if (!done || progress < 1)
                 frame = requestAnimationFrame(draw);
         };

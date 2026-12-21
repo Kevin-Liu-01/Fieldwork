@@ -1,4 +1,19 @@
 import { componentFor, cssSelectorFor } from './elementPicker.js';
+export function anchorStroke(stroke, page) {
+    const { selector } = locate(stroke, page);
+    const rect = selector ? page.querySelector(selector)?.getBoundingClientRect() : undefined;
+    const { scrollX: x, scrollY: y } = page.defaultView;
+    stroke.anchor = { selector: selector ?? '', left: rect?.left ?? 0, top: rect?.top ?? 0, x, y };
+}
+export function projectStroke(stroke, page) {
+    const a = stroke.anchor;
+    if (!a)
+        return stroke;
+    const rect = a.selector ? page.querySelector(a.selector)?.getBoundingClientRect() : undefined;
+    const dx = rect ? rect.left - a.left : a.x - page.defaultView.scrollX;
+    const dy = rect ? rect.top - a.top : a.y - page.defaultView.scrollY;
+    return { ...stroke, points: stroke.points.map(p => ({ x: p.x + dx, y: p.y + dy })) };
+}
 export function paint(ctx, stroke) {
     const { points, tool } = stroke;
     const a = points[0], b = points[points.length - 1];

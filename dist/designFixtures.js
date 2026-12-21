@@ -1,3 +1,18 @@
+// Prioritize a relevant starting point, but keep every search result and
+// preserve the curated order for equally relevant references.
+export function ideasFor(fixtures, element) {
+    if (!element)
+        return fixtures;
+    const topics = element.matches('button,a[href],input,select,textarea,summary,[role="button"],[role="link"],[role="tab"],[role="switch"]')
+        ? ['interaction', 'details', 'spacing']
+        : element.matches('h1,h2,h3,h4,h5,h6,p,label,span,blockquote,[role="heading"]')
+            ? ['type', 'rhythm', 'brand']
+            : element.matches('img,picture,video,figure,header')
+                ? ['brand', 'composition', 'responsive']
+                : ['layout', 'composition', 'spacing'];
+    const score = (fixture) => topics.reduce((sum, topic, i) => sum + (fixture.tags.includes(topic) ? topics.length - i : 0), 0);
+    return [...fixtures].sort((a, b) => score(b) - score(a));
+}
 /** Kevin-selected references. These are evaluation fixtures, not a generic inspiration feed. */
 export const DESIGN_FIXTURES = [
     {

@@ -15,13 +15,16 @@ export function CanvasTools(props) {
     useLayoutEffect(() => { callbacks.current = props; });
     const choose = (el, point) => {
         callbacks.current.onSelect(el);
-        setSelection({ selector: cssSelectorFor(el), menu: point });
+        // With the sidebar visible the selection already has a home. Only
+        // show floating actions on explicit request or with the sidebar closed.
+        setSelection(callbacks.current.picking || (!point && callbacks.current.panelOpen)
+            ? undefined : { selector: cssSelectorFor(el), menu: point });
     };
     const dismiss = () => setSelection(undefined);
     useLayoutEffect(() => {
-        if (selection && selection.selector !== selected)
+        if (selection && (selection.selector !== selected || props.picking || (props.panelOpen && !selection.menu)))
             dismiss();
-    }, [selected, selection]);
+    }, [selected, selection, props.picking, props.panelOpen]);
     useLayoutEffect(() => {
         const view = page.defaultView;
         const space = () => canvasSpace(page);
@@ -41,7 +44,7 @@ export function CanvasTools(props) {
                 return;
             if (!(e.target instanceof view.Element) || e.target.closest('[data-design-ide]'))
                 return;
-            if (e.target.closest(nativeField))
+            if (e.target.closest(nativeField) || callbacks.current.picking)
                 e.preventDefault();
             e.stopImmediatePropagation();
         };
@@ -55,7 +58,7 @@ export function CanvasTools(props) {
             }
             const context = e.type === 'contextmenu';
             if (e.shiftKey || e.metaKey || e.ctrlKey && !context || e.altKey ||
-                !context && (e.button !== 0 || !e.detail || !view.getSelection()?.isCollapsed)) {
+                !context && (e.button !== 0 || !e.detail || (e.detail === 1 && !view.getSelection()?.isCollapsed))) {
                 dismiss();
                 return;
             }
@@ -71,18 +74,31 @@ export function CanvasTools(props) {
                 return;
             }
             clear();
+            if (!context && e.detail === 2 && !callbacks.current.picking) {
+                dismiss();
+                view.getSelection()?.removeAllRanges();
+                callbacks.current.onStyles(el);
+                return;
+            }
             const rect = el.getBoundingClientRect();
             choose(el, context ? space().point(e.clientX || rect.left, e.clientY || rect.bottom) : undefined);
         };
         const escape = (e) => {
             if (e.target instanceof Element && e.target.closest('[data-design-ide]') && !menu.current?.contains(e.target))
                 return;
-            if (e.key !== 'Escape' || (!selection && !selected) || (e.target instanceof Element && e.target.closest(nativeField)))
+            if (e.key !== 'Escape' || callbacks.current.picking || (!selection && !selected) || (e.target instanceof view.Element && e.target.closest(nativeField)))
                 return;
             e.stopPropagation();
             e.preventDefault();
             dismiss();
-            callbacks.current.onSelect(null);
+            if (!selection?.menu)
+                callbacks.current.onSelect(null);
+        };
+        const double = (e) => {
+            if (e.target instanceof view.Element && !e.target.closest('[data-design-ide]') && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+            }
         };
         const blur = () => { clear(); if (page === document)
             dismiss(); };
@@ -99,6 +115,7 @@ export function CanvasTools(props) {
         view.addEventListener('design-ide:render', wake);
         view.addEventListener('pointerdown', guard, true);
         view.addEventListener('click', pick, true);
+        view.addEventListener('dblclick', double, true);
         view.addEventListener('contextmenu', pick, true);
         view.addEventListener('keydown', escape, true);
         const panel = document.querySelector('.dide-context-panel');
@@ -160,6 +177,7 @@ export function CanvasTools(props) {
             view.removeEventListener('design-ide:render', wake);
             view.removeEventListener('pointerdown', guard, true);
             view.removeEventListener('click', pick, true);
+            view.removeEventListener('dblclick', double, true);
             view.removeEventListener('contextmenu', pick, true);
             view.removeEventListener('keydown', escape, true);
         };
@@ -183,7 +201,7 @@ export function CanvasTools(props) {
                     const list = Array.from(event.currentTarget.querySelectorAll('button'));
                     const index = list.indexOf(document.activeElement);
                     list[(index + list.length + (['ArrowDown', 'ArrowRight'].includes(event.key) ? 1 : -1)) % list.length].focus();
-                }, children: [more && _jsx("strong", { children: componentName(element) }), _jsxs("button", { role: more ? 'menuitem' : undefined, className: "dide-ask", onClick: act(props.onAsk), children: [_jsx(Sparkles, { size: 16 }), "Ask AI"] }), _jsxs("button", { role: more ? 'menuitem' : undefined, onClick: act(props.onInspect), children: [_jsx(SlidersHorizontal, { size: 15 }), "Inspect"] }), _jsxs("button", { role: more ? 'menuitem' : undefined, onClick: act(props.onDraw), children: [_jsx(Pencil, { size: 15 }), "Draw"] }), more ? _jsxs(_Fragment, { children: [componentFor(element.parentElement) && _jsxs("button", { role: "menuitem", onClick: act(el => choose(el.parentElement)), children: [_jsx(Layers, { size: 16 }), "Select parent"] }), _jsxs("button", { role: "menuitem", onClick: act(async (el) => {
+                }, children: [more && _jsx("strong", { children: componentName(element) }), _jsxs("button", { role: more ? 'menuitem' : undefined, className: "dide-ask", onClick: act(props.onAsk), children: [_jsx(Sparkles, { size: 16 }), "Ask AI"] }), _jsxs("button", { role: more ? 'menuitem' : undefined, onClick: act(props.onStyles), children: [_jsx(SlidersHorizontal, { size: 15 }), "Edit styles"] }), _jsxs("button", { role: more ? 'menuitem' : undefined, onClick: act(props.onDraw), children: [_jsx(Pencil, { size: 15 }), "Draw"] }), more ? _jsxs(_Fragment, { children: [componentFor(element.parentElement) && _jsxs("button", { role: "menuitem", onClick: act(el => choose(el.parentElement)), children: [_jsx(Layers, { size: 16 }), "Select parent"] }), _jsxs("button", { role: "menuitem", onClick: act(async (el) => {
                                     try {
                                         await navigator.clipboard.writeText(cssSelectorFor(el));
                                         props.notice('Selector copied');

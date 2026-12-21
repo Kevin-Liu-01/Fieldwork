@@ -1,0 +1,65 @@
+import type { AgentEdit, Writing } from '../protocol.js';
+type Buffer = {
+    file: string;
+    before: string;
+    text: string;
+    preview: string;
+    issue?: string;
+};
+export declare function checkCSS(text: string): string;
+export declare function localSelector(el: HTMLElement, target: string, rule?: string): string;
+export declare function sourceLocation(el: HTMLElement, file: string, text: string): {
+    label: string;
+    pos: number;
+    block?: number;
+    end?: number;
+    rank: number;
+    selector?: string;
+    media?: string;
+}[];
+type Recovery = {
+    time: number;
+    visible: boolean;
+    files: string[];
+    draft?: Buffer;
+    edit?: AgentEdit;
+    file: string;
+};
+export declare function recoverEditor(base: string): Recovery | undefined;
+export declare function useSourceEditor(base: string, page: Document, enabled: boolean, compare: boolean, selected: HTMLElement | null, running: boolean, recovery?: Recovery): {
+    files: string[];
+    buffer: Buffer | undefined;
+    open: (file?: string, edit?: AgentEdit) => Promise<void>;
+    busy: boolean;
+    error: string;
+    dirty: boolean;
+    change: (text: string) => void;
+    save: () => Promise<void>;
+    format: (file: string, text: string) => Promise<string>;
+    revision: number;
+    generation: number;
+    saved: boolean;
+    css: boolean | undefined;
+    live: boolean | undefined;
+    auto: boolean;
+    setAuto: import("react").Dispatch<import("react").SetStateAction<boolean>>;
+    follow: (edit: AgentEdit) => boolean;
+    begin: () => void;
+    resume: () => void;
+    pause: () => void;
+    paused: boolean;
+    highlight: AgentEdit | undefined;
+    latest: AgentEdit | undefined;
+    running: boolean;
+    touched: AgentEdit[];
+    write: (draft?: Writing) => boolean;
+    append: (added: string) => void;
+    clearStream: () => void;
+    pending: Writing | undefined;
+    matches: string[];
+    finding: boolean;
+    incoming: Writing | undefined;
+};
+export type EditorSource = ReturnType<typeof useSourceEditor>;
+export {};
+//# sourceMappingURL=sourceEditor.d.ts.map
