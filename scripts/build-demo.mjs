@@ -39,6 +39,7 @@ const guide = readme.slice(start)
   .replace(/\]\((?!https?:|#)/g,'](https://github.com/Kevin-Liu-01/fieldwork/blob/main/');
 await writeFile(out+'/llms-full.txt',await readFile('demo/llms.txt','utf8')+'\n'+guide);
 const html=(await readFile(site+'/index.html','utf8'))
+  .replace('</head>','  <link rel="stylesheet" href="/replay.css"/>\n  </head>')
   .replace(/<title>.*?<\/title>/,metadata())
   .replace('<body>',`<body>
     <div id="intro" data-design-ide="intro" style="position:fixed;z-index:100;inset:0 0 auto;background:#222429;color:white;padding:12px 18px;font:14px/22px system-ui">
@@ -64,6 +65,7 @@ await writeFile(out+'/sheets.json',JSON.stringify(sheets));
 await cp('demo/canvas.js',out+'/main.js');
 await cp('demo/vercel.json',out+'/vercel.json');
 await writeFile(out+'/index.html',html);
+await cp('demo/replay.css',out+'/replay.css');
 await build({
   entryPoints:['demo/playground.tsx'],outdir:out,bundle:true,platform:'browser',target:'es2022',
   minify:true,format:'esm',splitting:true,jsx:'automatic',loader:{'.svg':'dataurl','.woff2':'dataurl'},

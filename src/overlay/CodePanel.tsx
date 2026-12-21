@@ -49,7 +49,8 @@ function go(view:EditorView,pos:number) {
 }
 
 type Slice={id:string;prefix:string;suffix:string;before:string;pretty:string;local:boolean};
-function Editor({source,view,pos,jump,slice}:{source:EditorSource;view:React.MutableRefObject<EditorView|null>;pos:number;jump:string;slice?:Slice}){
+type EditorInput=Pick<EditorSource,'buffer'|'incoming'|'highlight'|'generation'|'dirty'|'save'|'change'|'running'|'pause'>;
+function Editor({source,view,pos,jump,slice}:{source:EditorInput;view:React.MutableRefObject<EditorView|null>;pos:number;jump:string;slice?:Slice}){
   const host=useRef<HTMLDivElement>(null);
   const current=useRef(source);
   current.current=source;
@@ -116,6 +117,17 @@ function Editor({source,view,pos,jump,slice}:{source:EditorSource;view:React.Mut
   return <div ref={host} className="dide-code-host" data-writing={!!writing} onKeyDown={e=>e.stopPropagation()}
     onPointerDown={()=>{if(source.running)source.pause();}}
     onWheel={()=>{if(source.running)source.pause();}}/>;
+}
+
+// The replay uses the same read-only delta renderer as live agent writes,
+// without ever connecting a project or touching the user's undo history.
+export function ReplayEditor({file,text,cursor,pause}:{file:string;text:string;cursor:number;pause:()=>void}){
+  const view=useRef<EditorView|null>(null);
+  const incoming=useMemo(()=>({file,text,cursor,before:'',files:[file]}),[file,text,cursor]);
+  return <Editor view={view} pos={0} jump={file} source={{
+    incoming,buffer:{file,text,before:'',preview:''},generation:0,highlight:undefined,
+    dirty:false,running:true,pause,change:()=>{},save:async()=>undefined
+  }}/>;
 }
 
 type Props={source:EditorSource;el:HTMLElement|null;selector:string;original:boolean;compare:(active:boolean)=>void};

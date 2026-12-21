@@ -13,6 +13,12 @@ export type VersionStep = {
 export type DemoHistory = {
     active: string;
     steps: Record<string, VersionStep[]>;
+    initialReplay?: VersionRecord;
+    Replay: React.ComponentType<{
+        version: VersionRecord;
+        close: () => void;
+        edit: () => void;
+    }>;
     load(id: string, buffer?: EditorBuffer): EditorBuffer;
     mount(doc: Document): void;
     capture(buffer: EditorBuffer | undefined, viewport: Viewport, page: Document): void;

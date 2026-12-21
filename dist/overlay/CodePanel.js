@@ -122,6 +122,16 @@ function Editor({ source, view, pos, jump, slice }) {
             source.pause(); }, onWheel: () => { if (source.running)
             source.pause(); } });
 }
+// The replay uses the same read-only delta renderer as live agent writes,
+// without ever connecting a project or touching the user's undo history.
+export function ReplayEditor({ file, text, cursor, pause }) {
+    const view = useRef(null);
+    const incoming = useMemo(() => ({ file, text, cursor, before: '', files: [file] }), [file, text, cursor]);
+    return _jsx(Editor, { view: view, pos: 0, jump: file, source: {
+            incoming, buffer: { file, text, before: '', preview: '' }, generation: 0, highlight: undefined,
+            dirty: false, running: true, pause, change: () => { }, save: async () => undefined
+        } });
+}
 export function CodePanel({ source, el, selector, original, compare }) {
     const { files, buffer, busy, dirty, saved, error, css, open, save } = source;
     const view = useRef(null);

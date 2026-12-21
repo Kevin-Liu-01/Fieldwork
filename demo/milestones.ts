@@ -9,6 +9,11 @@ export const steps:Record<string,VersionStep[]> = {
     change:'Added live search, a clear button and an empty state. Combined place and name matches with difficulty filters.',
     files:['guide.js','guide.css'],
     code:'filtered = trails.filter(t => (levelFilter===\'All\'||t.level===levelFilter) && (!query || `\${t.name} \${t.place}`.toLocaleLowerCase().includes(query)));'
+  },{
+    prompt:'change lavaredo to somethi gelse',
+    change:'Changed the third trail’s name from Lavaredo to Tre Cime.',
+    files:['guide.js'],
+    code:"id: 'lavaredo', name: 'Tre Cime'"
   }],
   '258f260':[{
     prompt:'Redesign only the marked mobile trail list at widths up to 680px into a compact, premium single-column list with a cropped landscape thumbnail on the left, a clear trail name over km and time, and a distinct selected state. Keep the Altura aesthetic. Only edit guide.css inside @media (max-width:680px). Preserve search, filters, hidden items, behavior, and every layout above 680px. Ship complete rules as you go.',

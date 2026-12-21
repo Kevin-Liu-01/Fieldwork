@@ -20,6 +20,7 @@ import {
   MousePointer2,
   Palette,
   Pencil,
+  Play,
   Redo2,
   RotateCcw,
   Search,
@@ -192,7 +193,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
   const [recovery]=useState(()=>recoverEditor(editorBase));
   const [initialURL]=useState(()=>location.href);
   const [showRevision,setShowRevision]=useState(()=>!!demo && new URL(initialURL).searchParams.has('version'));
-  const [isOpen, setIsOpen] = useState(() => localStorage.getItem('design-ide:open') !== 'false');
+  const [isOpen, setIsOpen] = useState(() => !!demo?.initialReplay || localStorage.getItem('design-ide:open') !== 'false');
   const [sidebarOpen, setSidebarOpen] = useState(() => sandbox ? innerWidth>=980 : localStorage.getItem('design-ide:sidebar-open') === 'true');
   const [chatTrayExpanded, setChatTrayExpanded] = useState(false);
   const [tab, setTab] = useState<Tab>(recovery?.visible?'code':'overview');
@@ -319,6 +320,14 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
   },[run]);
   const [includeContext, setIncludeContext] = useState(true);
   const [historyTarget,setHistoryTarget]=useState<string>();
+  const [replay,setReplay]=useState<VersionRecord|undefined>(demo?.initialReplay);
+  const closeReplay=()=>{
+    setReplay(undefined);
+    const url=new URL(location.href);
+    if(!url.searchParams.has('replay'))return;
+    url.searchParams.delete('replay');
+    history.replaceState(history.state,'',url);
+  };
   const [filterVersions,setFilterVersions]=useState(false);
   const historyDialog=useRef<HTMLDialogElement>(null);
   const viewHistory=useCallback((id='')=>{
@@ -1714,6 +1723,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
               onCapture={captureVersion} onHistory={()=>viewHistory()} disabled={capturing || connection!=='open'}
               versions={versions}
               selectedId={selectedVersion?.id} demo={!!demo}
+              onReplay={demo?setReplay:undefined} canReplay={v=>!!demo?.steps[v.id]}
               daemonBase={daemonBase}
               onSelect={(version) => {
                 if(demo)return loadVersion(version);
@@ -1973,6 +1983,8 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
         </div>
       </aside>
 
+      {demo && replay && <demo.Replay version={replay} close={closeReplay}
+        edit={()=>{setReplay(undefined);loadVersion(replay);}}/>}
       {historyTarget!==undefined && <dialog ref={historyDialog} data-design-ide="history" className="dide-history-dialog"
         aria-label="Version history" onCancel={()=>setHistoryTarget(undefined)} onKeyDown={e=>e.stopPropagation()}
         onClick={e=>{if(e.target===e.currentTarget)setHistoryTarget(undefined);}}>
@@ -2006,6 +2018,8 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
                         {version.evidence && <div className="dide-receipt"><span><Brief size={12}/>{version.evidence.briefId ? 'brief' : 'no brief'}</span><span><MousePointer2 size={12}/>{version.evidence.selectedElement ? 'DOM' : 'page'}</span><span><Pencil size={12}/>{version.evidence.drawingPath ? 'drawing' : 'visual'}</span><span><MessageSquare size={12}/>{version.evidence.messageCount} msgs</span></div>}
                       </div>}
                       <div className="dide-version-actions" data-demo={!!demo}>
+                        {demo?.steps[version.id] && <button disabled={capturing} aria-label={'Replay '+version.name}
+                          onClick={()=>{setHistoryTarget(undefined);setReplay(version);}}><Play size={13}/>Replay</button>}
                         <button className="dide-btn-ghost" aria-pressed={compare.includes(version.id)} onClick={() => toggleCompare(version.id)}><GitCompareArrows size={13}/>Compare</button>
                         {!sandbox && <button className="dide-btn-ghost" onClick={() => reviseVersion(version)}><Pencil size={13}/>Revise</button>}
                         {demo && <button disabled={capturing} className="dide-btn" onClick={()=>loadVersion(version)}>Edit on canvas</button>}

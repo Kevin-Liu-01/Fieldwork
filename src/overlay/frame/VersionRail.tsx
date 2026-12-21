@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { GitCompareArrows, MessageSquareText, PanelsTopLeft, Camera, History, ChevronDown, ArrowUpRight } from '../StudioIcons.js';
+import { GitCompareArrows, MessageSquareText, PanelsTopLeft, Camera, History, ChevronDown, ArrowUpRight, Play } from '../StudioIcons.js';
 import type { VersionRecord } from '../../protocol.js';
 
 interface VersionRailProps {
@@ -10,6 +10,8 @@ interface VersionRailProps {
   onHistory:()=>void;
   disabled:boolean;
   demo?:boolean;
+  onReplay?:(version:VersionRecord)=>void;
+  canReplay?:(version:VersionRecord)=>boolean;
   onSelect: (version: VersionRecord) => void;
   onOpenEvidence: (version: VersionRecord) => void;
   onCompare: (version: VersionRecord) => void;
@@ -20,7 +22,7 @@ export function VersionRail({
   versions,
   selectedId,
   daemonBase,
-  onSelect,onCapture,onHistory,disabled,demo,
+  onSelect,onCapture,onHistory,disabled,demo,onReplay,canReplay,
   onOpenEvidence,
   onCompare,
   onRevise
@@ -102,7 +104,9 @@ export function VersionRail({
           {preview.note && <p>{preview.note}</p>}
         </div>
         <div className="dide-version-preview-actions">
-          <button onClick={()=>{close();onOpenEvidence(preview);}}><PanelsTopLeft size={13}/>{demo?'View process':'Evidence'}</button>
+          {onReplay && canReplay?.(preview) && <button className="dide-btn" disabled={disabled}
+            onClick={()=>{close();onReplay(preview);}}><Play size={13}/>Replay</button>}
+          <button onClick={()=>{close();onOpenEvidence(preview);}}><PanelsTopLeft size={13}/>{demo?(canReplay?.(preview)?'View process':'Details'):'Evidence'}</button>
           <button onClick={()=>{close();onCompare(preview);}}><GitCompareArrows size={13}/>Compare</button>
           {onRevise && <button onClick={()=>{close();onRevise(preview);}}><MessageSquareText size={13}/>Revise</button>}
         </div>

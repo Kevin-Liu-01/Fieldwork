@@ -1,5 +1,11 @@
 import React from 'react';
 import type { EditorSource } from './sourceEditor.js';
+export declare function ReplayEditor({ file, text, cursor, pause }: {
+    file: string;
+    text: string;
+    cursor: number;
+    pause: () => void;
+}): React.JSX.Element;
 type Props = {
     source: EditorSource;
     el: HTMLElement | null;
