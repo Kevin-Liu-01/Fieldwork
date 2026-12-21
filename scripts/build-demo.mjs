@@ -12,6 +12,7 @@ for(const file of ['guide.css','main.js','guide.js','lavaredo.jpg','ridgeline.jp
   await cp(site+'/'+file,out+'/'+file);
 }
 await cp(site+'/public/fonts',out+'/fonts',{recursive:true});
+await cp('demo/history',out+'/history',{recursive:true});
 await cp('docs/design-ide.svg',out+'/mark.svg');
 const html=(await readFile(site+'/index.html','utf8'))
   .replace(/<title>.*?<\/title>/,'<title>Design IDE · Live playground</title>\n    <meta name="description" content="Select any element, edit CSS visually and see the source update live. Try Design IDE in your browser.">')

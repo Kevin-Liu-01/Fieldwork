@@ -12,7 +12,7 @@ interface VersionRailProps {
   onSelect: (version: VersionRecord) => void;
   onOpenEvidence: (version: VersionRecord) => void;
   onCompare: (version: VersionRecord) => void;
-  onRevise: (version: VersionRecord) => void;
+  onRevise?: (version: VersionRecord) => void;
 }
 
 export function VersionRail({
@@ -91,7 +91,7 @@ export function VersionRail({
         <div className="dide-version-preview-actions">
           <button onClick={()=>{close();onOpenEvidence(preview);}}><PanelsTopLeft size={13}/>Evidence</button>
           <button onClick={()=>{close();onCompare(preview);}}><GitCompareArrows size={13}/>Compare</button>
-          <button onClick={()=>{close();onRevise(preview);}}><MessageSquareText size={13}/>Revise</button>
+          {onRevise && <button onClick={()=>{close();onRevise(preview);}}><MessageSquareText size={13}/>Revise</button>}
         </div>
       </> : <p>Save the current page to start your version history.</p>}
       <button className="dide-version-all" onClick={()=>{close();onHistory();}}>Version history<ArrowUpRight size={14}/></button>

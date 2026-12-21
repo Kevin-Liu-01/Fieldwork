@@ -366,6 +366,7 @@ export const STUDIO_CSS = `
   }
   @container (max-width:310px) {
     & .dide-demo-repo svg { display:none; }
+    & .dide-dock-row[data-demo=true] .dide-peek span:not([role]) { display:none; }
     & .dide-dock-row[data-demo=true] { gap:2px; }
   }
   & .dide-dock-stack:has(+ .dide-dock-stack) { pointer-events:none; }
@@ -425,6 +426,9 @@ export const STUDIO_CSS = `
   & .dide-activity { display:flex; gap:8px; align-items:center; color:var(--tint); margin-top:6px; font-size:12px; }
   & .dide-phase { overflow:hidden; text-overflow:ellipsis; animation:dide-show var(--enter); white-space:nowrap; flex-shrink:0; }
   @media (max-width:480px) {
+    & .dide-header:has(.dide-wordmark) .dide-open-code { display:none; }
+    & .dide-header:has(.dide-wordmark) .dide-ruler-button { display:none; }
+    & .dide-header:has(.dide-wordmark) { gap:4px; padding-inline:4px; }
     & .dide-chat-tray .dide-stream-detail { display:none; }
     & .dide-chat-tray .dide-stream { gap:5px; font-size:11px; }
     & .dide-chat-tray .dide-phase { flex-shrink:1; }
@@ -828,6 +832,7 @@ export const STUDIO_CSS = `
     & .dide-draw-prompt .dide-input { font-size:16px; }
   }
   @media (max-width:380px) {
+    & .dide-rail[data-responsive=true] .dide-header:has(.dide-wordmark) .dide-zoom button:not(:nth-child(2)) { display:none; }
     & .dide-header .dide-status-cluster { gap:2px; }
     & .dide-header .dide-brand .dide-project { max-width:66px; }
     & .dide-preview-strip .dide-segments button { padding:0 6px; font-size:11px; }

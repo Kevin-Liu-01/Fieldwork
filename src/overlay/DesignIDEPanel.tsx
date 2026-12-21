@@ -1685,7 +1685,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
                 viewHistory(version.id);
               }}
               onCompare={version=>toggleCompare(version.id)}
-              onRevise={reviseVersion}
+              onRevise={sandbox?undefined:reviseVersion}
             />
             <span className="dide-status-pill" title={sandbox?'Saves stay in your browser':connection === 'open'?'Connected':'Connecting to the studio'}><Dot ok={connection === 'open'}/>{sandbox?'Demo':connection==='open'?'Live':'Offline'}</span>
           </div>
@@ -1956,12 +1956,14 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
                       </div>
                       <div className="dide-version-actions">
                         <button className="dide-btn-ghost" aria-pressed={compare.includes(version.id)} onClick={() => toggleCompare(version.id)}><GitCompareArrows size={13}/>Compare</button>
-                        <button className="dide-btn-ghost" onClick={() => reviseVersion(version)}><Pencil size={13}/>Revise</button>
+                        {!sandbox && <button className="dide-btn-ghost" onClick={() => reviseVersion(version)}><Pencil size={13}/>Revise</button>}
+                        {sandbox && version.url.startsWith('https://github.com/Kevin-Liu-01/fieldwork/commit/') &&
+                          <a className="dide-demo-repo" target="_blank" rel="noreferrer" href={version.url}>{version.id}<ArrowUpRight size={12}/></a>}
                         <details className="dide-version-more">
                           <summary aria-label={'More actions for '+version.name}><Ellipsis size={17}/></summary>
                           <div>
                         <button className="dide-btn-ghost" onClick={() => changeVersionStatus(version, 'approved')}><Check size={10} />Approve</button>
-                        <button className="dide-btn-ghost" onClick={() => client.send({ type: 'promote-version', id: version.id })}><ArrowUp size={13}/>Promote</button>
+                        {!sandbox && <button className="dide-btn-ghost" onClick={() => client.send({ type: 'promote-version', id: version.id })}><ArrowUp size={13}/>Promote</button>}
                         <button className="dide-btn-ghost" onClick={() => changeVersionStatus(version, 'rejected')}><Ban size={10} />Reject</button>
                         {version.workspaceCaptured && <button className="dide-btn-ghost" onClick={() => { if (window.confirm(`Restore captured files from ${version.name}? A rescue snapshot will be created first.`)) client.send({ type: 'restore-version', id: version.id, confirm: true }); }}><RotateCcw size={10} />Restore</button>}
                         <button className="dide-btn-ghost" aria-label={`Delete ${version.name}`} onClick={() => { if (window.confirm(`Delete ${version.name}?`)) client.send({ type: 'delete-version', id: version.id }); }}><Trash2 size={13}/>Delete</button>

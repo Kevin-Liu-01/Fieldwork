@@ -40,7 +40,16 @@ const sandbox:ProjectRequest=async (_,payload)=>{
 // No project filesystem, agent credentials or localhost connection in this build.
 let emit:(message:ServerMessage)=>void=()=>{};
 let connect:()=>void=()=>{};
-let versions:VersionRecord[]=[];
+// Public screenshots only. No developer sessions, prompts or workspace paths.
+const milestones = [
+  ['78816b4','2026-12-20T18:59:20-08:00','Trail grid','Two columns of photo cards under search and difficulty filters.'],
+  ['258f260','2026-12-20T19:03:25-08:00','Compact rows','One trail per row on mobile, with a thumbnail beside the distance and duration.'],
+  ['e2f6230','2026-12-21T00:56:37-08:00','Seceda Ridge','Align the trail details, tint the active row and restore the Seceda Ridge name.']
+];
+let versions:VersionRecord[]=milestones.map(([id,date,name,note])=>({
+  id, name, note, timestamp:Date.parse(date), screenshotPath:'/history/'+id+'.jpg',
+  url:'https://github.com/Kevin-Liu-01/fieldwork/commit/'+id
+}));
 const client={
   state:'open' as const,
   onStateChange(fn:(state:'open')=>void){connect=()=>fn('open');return ()=>{connect=()=>{};};},
@@ -48,12 +57,13 @@ const client={
   connect(){
     connect();
     emit({type:'hello',agentAvailable:false,agentProvider:'none',projectRoot:'',projectName:'Fieldwork'});
+    emit({type:'versions',versions});
   },
   send(msg:ClientMessage){
     if(msg.type==='capture-version'){
       const version={id:crypto.randomUUID(),name:msg.name,url:msg.url,timestamp:Date.now(),note:msg.note,
         screenshotPath:msg.screenshot,audit:msg.audit,evidence:{...msg.context,messageCount:0}};
-      versions.push(version);
+      versions=[...versions,version];
       emit({type:'version-saved',version});
     }else if(msg.type==='delete-version'){
       versions=versions.filter(v=>v.id!==msg.id);
