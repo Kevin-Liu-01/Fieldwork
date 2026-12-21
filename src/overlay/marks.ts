@@ -5,6 +5,23 @@ export interface Stroke {
   tool: 'pen' | 'box' | 'arrow';
   color: string;
   points: Array<{ x: number; y: number }>;
+  anchor?: {selector:string;left:number;top:number;x:number;y:number};
+}
+
+export function anchorStroke(stroke:Stroke,page:Document) {
+  const {selector}=locate(stroke,page);
+  const rect=selector ? page.querySelector(selector)?.getBoundingClientRect() : undefined;
+  const {scrollX:x,scrollY:y}=page.defaultView!;
+  stroke.anchor={selector:selector??'',left:rect?.left??0,top:rect?.top??0,x,y};
+}
+
+export function projectStroke(stroke:Stroke,page:Document) {
+  const a=stroke.anchor;
+  if(!a) return stroke;
+  const rect=a.selector?page.querySelector(a.selector)?.getBoundingClientRect():undefined;
+  const dx=rect?rect.left-a.left:a.x-page.defaultView!.scrollX;
+  const dy=rect?rect.top-a.top:a.y-page.defaultView!.scrollY;
+  return {...stroke,points:stroke.points.map(p=>({x:p.x+dx,y:p.y+dy}))};
 }
 
 export function paint(ctx: CanvasRenderingContext2D, stroke: Stroke) {

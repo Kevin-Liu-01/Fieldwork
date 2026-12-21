@@ -3,9 +3,10 @@ import { clampSize, limits, type Axis, type Dimensions } from './viewport.js';
 
 // The I is the upright of the D. The three arms of the E share its bowl.
 export function IdeMark({size = 24}: {size?:number}) {
-  return <svg className="dide-monogram" width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-    <path d="M1 3h3.5v18H1zM6.5 3a9 9 0 0 1 0 18v-3.5a5.5 5.5 0 0 0 0-11z"/>
-    <path d="M6.5 3H23v3.5H12zM14 10.25h7.5v3.5H14zM6.5 21H23v-3.5H12z"/>
+  return <svg className="dide-monogram" width={size*1.25} height={size} viewBox="0 0 32 24" fill="currentColor" aria-hidden="true">
+    <path d="M1 2.6 5.8 1v22L1 21.4z"/>
+    <path className="dide-rays" d="M8.3 1H32l-3 4.8H12zM16 9.6H29l-3 4.8H16zM12 18.2H32L29 23H8.3z"/>
+    <path d="M8.3 1a11 11 0 0 1 0 22v-4.8a6.2 6.2 0 0 0 0-12.4z"/>
   </svg>;
 }
 

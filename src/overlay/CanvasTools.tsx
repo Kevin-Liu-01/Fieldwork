@@ -9,9 +9,11 @@ type Props = {
   page:Document;
   selected:string|null;
   highlight:boolean;
+  panelOpen:boolean;
+  picking:boolean;
   onSelect:(el:HTMLElement|null)=>void;
   onAsk:(el:HTMLElement)=>void;
-  onInspect:(el:HTMLElement)=>void;
+  onStyles:(el:HTMLElement)=>void;
   onDraw:(el:HTMLElement)=>void;
   onPreview:()=>void;
   notice:(message:string)=>void;
@@ -29,12 +31,15 @@ export function CanvasTools(props:Props) {
   useLayoutEffect(()=>{ callbacks.current=props; });
   const choose = (el:HTMLElement, point?:Selection['menu'])=>{
     callbacks.current.onSelect(el);
-    setSelection({selector:cssSelectorFor(el),menu:point});
+    // With the sidebar visible the selection already has a home. Only
+    // show floating actions on explicit request or with the sidebar closed.
+    setSelection(callbacks.current.picking || (!point && callbacks.current.panelOpen)
+      ? undefined : {selector:cssSelectorFor(el),menu:point});
   };
   const dismiss = () => setSelection(undefined);
   useLayoutEffect(()=>{
-    if (selection && selection.selector!==selected) dismiss();
-  },[selected,selection]);
+    if (selection && (selection.selector!==selected || props.picking || (props.panelOpen && !selection.menu))) dismiss();
+  },[selected,selection,props.picking,props.panelOpen]);
   useLayoutEffect(()=>{
     const view=page.defaultView!;
     const space=()=>canvasSpace(page);
@@ -51,7 +56,7 @@ export function CanvasTools(props:Props) {
     const guard=(e:PointerEvent)=>{
       if (!e.isPrimary || e.button!==0 || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
       if (!(e.target instanceof view.Element) || e.target.closest('[data-design-ide]')) return;
-      if(e.target.closest(nativeField)) e.preventDefault();
+      if(e.target.closest(nativeField) || callbacks.current.picking) e.preventDefault();
       e.stopImmediatePropagation();
     };
     const pick=(e:MouseEvent)=>{
@@ -62,7 +67,7 @@ export function CanvasTools(props:Props) {
       }
       const context=e.type==='contextmenu';
       if (e.shiftKey || e.metaKey || e.ctrlKey && !context || e.altKey ||
-          !context && (e.button!==0 || !e.detail || !view.getSelection()?.isCollapsed)) {
+          !context && (e.button!==0 || !e.detail || (e.detail===1 && !view.getSelection()?.isCollapsed))) {
         dismiss();
         return;
       }
@@ -72,16 +77,28 @@ export function CanvasTools(props:Props) {
       e.stopImmediatePropagation();
       if (selection?.menu && !context) { dismiss();return; }
       clear();
+      if(!context && e.detail===2 && !callbacks.current.picking) {
+        dismiss();
+        view.getSelection()?.removeAllRanges();
+        callbacks.current.onStyles(el);
+        return;
+      }
       const rect=el.getBoundingClientRect();
       choose(el,context ? space().point(e.clientX || rect.left,e.clientY || rect.bottom) : undefined);
     };
     const escape=(e:KeyboardEvent)=>{
       if (e.target instanceof Element && e.target.closest('[data-design-ide]') && !menu.current?.contains(e.target)) return;
-      if (e.key!=='Escape'|| (!selection && !selected) || (e.target instanceof Element && e.target.closest(nativeField))) return;
+      if (e.key!=='Escape'|| callbacks.current.picking || (!selection && !selected) || (e.target instanceof view.Element && e.target.closest(nativeField))) return;
       e.stopPropagation();
       e.preventDefault();
       dismiss();
-      callbacks.current.onSelect(null);
+      if (!selection?.menu) callbacks.current.onSelect(null);
+    };
+    const double=(e:MouseEvent)=>{
+      if(e.target instanceof view.Element && !e.target.closest('[data-design-ide]') && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey){
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
     };
     const blur=()=>{clear();if(page===document) dismiss();};
     const outside=(e:Event)=>{if(!menu.current?.contains(e.target as Node)) dismiss();};
@@ -96,6 +113,7 @@ export function CanvasTools(props:Props) {
     view.addEventListener('design-ide:render',wake);
     view.addEventListener('pointerdown',guard,true);
     view.addEventListener('click',pick,true);
+    view.addEventListener('dblclick',double,true);
     view.addEventListener('contextmenu',pick,true);
     view.addEventListener('keydown',escape,true);
     const panel=document.querySelector('.dide-context-panel');
@@ -150,6 +168,7 @@ export function CanvasTools(props:Props) {
       view.removeEventListener('design-ide:render',wake);
       view.removeEventListener('pointerdown',guard,true);
       view.removeEventListener('click',pick,true);
+      view.removeEventListener('dblclick',double,true);
       view.removeEventListener('contextmenu',pick,true);
       view.removeEventListener('keydown',escape,true);
     };
@@ -177,7 +196,7 @@ export function CanvasTools(props:Props) {
       }}>
       {more && <strong>{componentName(element)}</strong>}
       <button role={more?'menuitem':undefined} className="dide-ask" onClick={act(props.onAsk)}><Sparkles size={16}/>Ask AI</button>
-      <button role={more?'menuitem':undefined} onClick={act(props.onInspect)}><SlidersHorizontal size={15}/>Inspect</button>
+      <button role={more?'menuitem':undefined} onClick={act(props.onStyles)}><SlidersHorizontal size={15}/>Edit styles</button>
       <button role={more?'menuitem':undefined} onClick={act(props.onDraw)}><Pencil size={15}/>Draw</button>
       {more ? <>
         {componentFor(element.parentElement) && <button role="menuitem" onClick={act(el=>choose(el.parentElement!))}><Layers size={16}/>Select parent</button>}
