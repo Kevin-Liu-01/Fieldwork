@@ -1,16 +1,16 @@
 {
-  "name": "Project system",
+  "name": "Altura",
   "version": "1.0.0+1784097912679",
   "tokens": {
     "color.accent": {
       "name": "color.accent",
-      "value": "#ef4f32",
+      "value": "#d1f785",
       "category": "color",
       "tier": "semantic"
     },
     "color.surface": {
       "name": "color.surface",
-      "value": "#f4f0e8",
+      "value": "#faf9f4",
       "category": "color",
       "tier": "semantic"
     },

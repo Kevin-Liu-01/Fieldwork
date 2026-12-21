@@ -2,85 +2,72 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#e8ff59" />
-    <title>Fieldwork — Design IDE specimen</title>
-    <style>
-      :root {
-        color: #171512;
-        background: #f1eee6;
-        font-family: "Avenir Next", "Helvetica Neue", Arial, sans-serif;
-        font-synthesis: none;
-      }
-      * { box-sizing: border-box; }
-      body { margin: 0; min-width: 320px; }
-      button { font: inherit; }
-      .shell { min-height: 100vh; padding: 24px; }
-      .masthead {
-        display: flex; align-items: center; justify-content: space-between; gap: 20px;
-        padding: 12px 0 22px; border-bottom: 1px solid rgba(23, 21, 18, .24);
-      }
-      .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: -.03em; }
-      .brand-mark { width: 13px; height: 13px; background: #171512; transform: rotate(45deg); }
-      .nav { display: flex; gap: 18px; font: 11px/1 monospace; text-transform: uppercase; letter-spacing: .08em; }
-      .hero {
-        display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(280px, .7fr); gap: 42px;
-        padding: 72px 0 54px;
-      }
-      .eyebrow { margin: 0 0 14px; color: #df3f25; font: 700 11px/1 monospace; letter-spacing: .12em; text-transform: uppercase; }
-      h1 { max-width: 840px; margin: 0; font-size: clamp(54px, 8vw, 118px); line-height: .86; letter-spacing: -.075em; text-wrap: balance; }
-      .hero-copy { align-self: end; padding-bottom: 7px; }
-      .hero-copy p { max-width: 36ch; margin: 0 0 26px; font-size: 18px; line-height: 1.45; letter-spacing: -.018em; }
-      .cta { border: 0; border-radius: 2px; padding: 13px 18px; color: #fff; background: #171512; cursor: pointer; }
-      .cta:hover { background: #df3f25; }
-      .signal-strip {
-        display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid #171512; background: #171512; gap: 1px;
-      }
-      .signal { min-height: 170px; padding: 18px; background: #f9f6ef; }
-      .signal:nth-child(2) { background: #e8ff59; }
-      .signal-index { font: 10px/1 monospace; opacity: .52; }
-      .signal h2 { margin: 46px 0 8px; font-size: 24px; line-height: 1; letter-spacing: -.045em; }
-      .signal p { max-width: 28ch; margin: 0; font-size: 13px; line-height: 1.45; opacity: .68; }
-      .proof { display: flex; justify-content: space-between; gap: 24px; margin-top: 24px; padding: 20px 0; border-top: 1px solid rgba(23,21,18,.24); }
-      .proof strong { display: block; font-size: 34px; letter-spacing: -.055em; }
-      .proof span { font: 10px/1.4 monospace; text-transform: uppercase; letter-spacing: .08em; opacity: .56; }
-      @media (max-width: 760px) {
-        .shell { padding: 16px; }
-        .nav { display: none; }
-        .hero { grid-template-columns: 1fr; padding-top: 48px; }
-        .signal-strip { grid-template-columns: 1fr; }
-        .signal { min-height: 140px; }
-        .proof { flex-wrap: wrap; }
-      }
-      @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; } }
-    </style>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#182720" />
+    <title>Altura — Dolomites trail guide</title>
+    <link rel="stylesheet" href="./guide.css" />
+    <script type="module" src="./main.js"></script>
   </head>
   <body>
-    <main class="shell">
-      <header class="masthead">
-        <div class="brand"><span class="brand-mark" aria-hidden="true"></span> Fieldwork / 01</div>
-        <nav class="nav" aria-label="Primary"><span>Systems</span><span>Studies</span><span>Notes</span></nav>
-      </header>
-      <section class="hero">
-        <div>
-          <p class="eyebrow">A live product specimen</p>
-          <h1>Make the interface prove itself.</h1>
+    <div id="guide">
+    <main>
+      <section class="landscape" aria-label="Featured trails">
+        <img class="scenery" src="./seceda.jpg" alt="Jagged ridgeline above the Val Gardena valley" fetchpriority="high" />
+        <nav class="guide-nav" aria-label="Trail guide">
+          <a href="#seceda" class="wordmark" aria-label="Altura home">
+            <svg width="43" height="32" viewBox="0 0 43 32" aria-hidden="true">
+              <path fill="currentColor" d="M0 29 17 1h7L7 29zm11 0L26 5l16 24h-8l-8-13-8 13zm11 0 4-7 4 7z"/>
+            </svg>Altura
+          </a>
+          <div>
+            <button id="all">All trails <i data-icon="grid"></i></button>
+            <button id="saved"><i data-icon="bookmark"></i>Saved <span id="count">0</span></button>
+          </div>
+        </nav>
+        <div class="trail-hero">
+          <div class="trail-info" aria-live="polite">
+            <div class="location"><i data-icon="pin"></i><span id="place"></span></div>
+            <h1 id="title"></h1>
+            <p id="description"></p>
+            <div class="trail-actions">
+              <button id="view">Explore trail <i data-icon="arrow"></i></button>
+              <button id="save" aria-label="Save trail" aria-pressed="false"><i data-icon="bookmark"></i></button>
+            </div>
+          </div>
+          <div class="carousel">
+            <div class="steps"><span id="step"></span><div><b></b></div>04</div>
+            <button id="prev" aria-label="Previous trail"><i data-icon="left"></i></button>
+            <button id="next" aria-label="Next trail"><i data-icon="right"></i></button>
+          </div>
         </div>
-        <div class="hero-copy">
-          <p>Inspect the page, audit its system, annotate what matters, and hand visual context to your coding agent without leaving the browser.</p>
-          <button class="cta" type="button">Open a study</button>
+        <nav class="trail-picker" aria-label="Choose a featured trail" id="trail-picker"></nav>
+      </section>
+      <section class="summary" aria-label="Trail at a glance">
+        <dl>
+          <div><dt><i data-icon="route"></i>Distance</dt><dd id="distance"></dd></div>
+          <div><dt><i data-icon="clock"></i>Duration</dt><dd id="duration"></dd></div>
+          <div><dt><i data-icon="peak"></i>Ascent</dt><dd id="ascent"></dd></div>
+          <div><dt><i data-icon="level"></i>Difficulty</dt><dd id="difficulty"></dd></div>
+        </dl>
+        <div class="profile">
+          <div>Elevation profile <output id="point"></output></div>
+          <div class="graph">
+            <svg viewBox="0 0 300 64" preserveAspectRatio="none" aria-hidden="true">
+              <defs><linearGradient id="shade" x1="0" x2="0" y1="0" y2="1">
+                <stop stop-color="#618e61" stop-opacity=".48"/><stop offset="1" stop-color="#618e61" stop-opacity=".04"/>
+              </linearGradient></defs>
+              <path id="area" fill="url(#shade)"/><path id="line" fill="none" stroke="#376343" stroke-width="2" vector-effect="non-scaling-stroke"/>
+            </svg>
+            <input id="progress" aria-label="Explore elevation by distance" type="range" min="0" max="100" value="50">
+            <b id="marker"></b>
+          </div>
         </div>
-      </section>
-      <section class="signal-strip" aria-label="Workflow principles">
-        <article class="signal"><span class="signal-index">01 / SEE</span><h2>Inspect the real DOM</h2><p>Select the exact element. Capture styles, structure, and the design-system context around it.</p></article>
-        <article class="signal"><span class="signal-index">02 / REASON</span><h2>Turn taste into evidence</h2><p>Score token use, surface violations, and keep the references that explain the intended direction.</p></article>
-        <article class="signal"><span class="signal-index">03 / SHIP</span><h2>Close the feedback loop</h2><p>Prompt Codex with visual context, snapshot the result, approve it, or restore a known-good version.</p></article>
-      </section>
-      <section class="proof" aria-label="Project metrics">
-        <div><strong>10</strong><span>first-class references</span></div>
-        <div><strong>6</strong><span>connected workspaces</span></div>
-        <div><strong>1</strong><span>continuous design loop</span></div>
       </section>
     </main>
+    <div id="backdrop" hidden><section role="dialog" aria-modal="true" aria-labelledby="heading" id="sheet">
+      <header><h2 id="heading"></h2><button id="close" aria-label="Close"><i data-icon="close"></i></button></header>
+      <div id="contents"></div>
+    </section></div>
+    </div>
   </body>
 </html>
