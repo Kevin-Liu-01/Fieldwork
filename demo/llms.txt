@@ -1,0 +1,24 @@
+# Fieldwork
+
+> Fieldwork is an open-source visual editor for running websites, made by Kevin Liu. Select a rendered element, adjust its styles, edit the same CSS in Code, or annotate the page for a local coding agent.
+
+## Start here
+
+- [Interactive playground](https://fieldwork.kevinliu.studio/): try live CSS editing on Altura, a sample Dolomites trail guide.
+- [About Fieldwork](https://fieldwork.kevinliu.studio/about/): illustrated walkthrough and local workflow.
+- [Full text guide](https://fieldwork.kevinliu.studio/llms-full.txt): setup, editor behavior, shortcuts, configuration, storage, and troubleshooting.
+- [Source and README](https://github.com/Kevin-Liu-01/fieldwork): main branch, MIT license, TypeScript and React.
+- [Author](https://www.kevinliu.studio/): Kevin Liu.
+
+## Two environments
+
+- Hosted: no signup, project filesystem, agent credentials or agent execution. Only guide.css is editable. Save persists CSS in the current browser origin. The initial Versions timeline contains screenshots of three real Altura revisions, not restorable workspaces. Trail data is illustrative.
+- Local: build the checkout and add the Fieldwork Vite plugin to a trusted development app. The development daemon serves the editor on loopback. It can write enabled frontend files and optionally invoke Codex or Claude Code using the user's local CLI setup. Review diffs and keep source history in Git.
+- Names: Fieldwork is the product. Altura is its sample website. Design IDE is the older name, still used by the configuration filename and local state directory.
+
+## Reference
+
+- [Vite example](https://github.com/Kevin-Liu-01/fieldwork/tree/main/examples/vite-app): Altura source and plugin configuration.
+- [Architecture](https://github.com/Kevin-Liu-01/fieldwork/blob/main/ARCHITECTURE.md): overlay, daemon, and session boundaries.
+- [Issues](https://github.com/Kevin-Liu-01/fieldwork/issues): bugs and feature requests.
+- [License](https://github.com/Kevin-Liu-01/fieldwork/blob/main/LICENSE): MIT terms for Fieldwork source.

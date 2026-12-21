@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#faf8f1">
+  <!-- metadata -->
+  <style>
+    @font-face{font-family:Katagami;src:url(/fonts/KatagamiRound.woff2);font-display:swap}
+    *{box-sizing:border-box}
+    body{background:#faf8f1;color:#17212a;font:450 18px/1.45 Katagami,system-ui,sans-serif;max-width:1240px;margin:auto;padding:0 5vw}
+    a{color:inherit;text-underline-offset:.2em}
+    nav,nav a,footer{display:flex;align-items:center;justify-content:space-between;gap:10px}
+    nav{height:84px;border-bottom:1px solid #17212a30}
+    nav a{text-decoration:none;font-size:21px;font-weight:650;letter-spacing:-.03em}
+    nav a+a{font-size:16px}
+    h1{font-size:clamp(50px,8vw,112px);line-height:1;letter-spacing:-.055em;margin:.75em 0 .3em;font-weight:620}
+    p{margin:0 0 1.3em;max-width:54ch}
+    main>p{font-size:clamp(20px,2.2vw,27px);letter-spacing:-.02em}
+    .try{display:inline-block;text-decoration:none;color:white;background:#17212a;border-radius:12px;padding:13px 22px;font-weight:580}
+    .try:hover{background:#2c465b}
+    main img{display:block;width:100%;height:auto;border-radius:14px;margin:48px 0;box-shadow:0 12px 30px #19232620}
+    section{display:grid;grid-template-columns:1fr 1fr;gap:6%}
+    h2{font-size:30px;letter-spacing:-.035em;line-height:1.15}
+    footer{margin-top:48px;padding:26px 0 48px;border-top:1px solid #17212a30;font-size:15px;flex-wrap:wrap}
+    @media(max-width:680px){section{display:block}nav{height:68px}main img{margin:30px 0}}
+  </style>
+</head>
+<body>
+  <nav><a href="/"><img src="/mark.svg" width="33" height="33" alt="">Fieldwork</a>
+    <a href="https://github.com/Kevin-Liu-01/fieldwork">GitHub ↗</a></nav>
+  <main>
+    <h1>Edit the page<br>you’re looking at.</h1>
+    <p>Fieldwork is a visual editor for running websites. Pick an element, adjust its styles, and see the CSS change as you work.</p>
+    <a class="try" href="/">Try Fieldwork on Altura →</a>
+    <a href="/"><img src="/playground.jpg" width="1440" height="900" alt="Fieldwork showing the Explore trail button and its CSS alongside the Altura trail guide"></a>
+    <section>
+      <div><h2>Start with a button.</h2>
+        <p>In the playground, select <strong>Explore trail</strong>. Drag Radius in Styles, then open Code to see what changed. Save keeps the CSS in this browser. No account or agent is connected.</p>
+        <p>Open Versions next to the Fieldwork logo. Compare the first and third snapshots to see Altura’s mobile trail grid become a list.</p></div>
+      <div><h2>Bring your own app.</h2>
+        <p>Run Fieldwork locally to write edits to project files. Resize the canvas, draw an arrow, and ask Codex or Claude Code to make a change. Review the diff before committing.</p>
+        <a href="https://github.com/Kevin-Liu-01/fieldwork#run-locally">Local setup and shortcuts ↗</a></div>
+    </section>
+  </main>
+  <footer><span>Made by <a href="https://www.kevinliu.studio/" rel="author">Kevin Liu</a></span>
+    <a href="/llms.txt">LLM index</a><a href="/llms-full.txt">Text guide</a>
+    <a href="https://github.com/Kevin-Liu-01/fieldwork/issues">Report an issue</a></footer>
+</body>
+</html>

@@ -6,6 +6,7 @@ import config from '../examples/vite-app/design-ide.config.json';
 import type {DesignSystemConfig} from '../src/types';
 
 const key='ide:playground:css';
+if(window.frameElement)document.getElementById('intro')?.remove();
 const stock=await fetch('/guide.css').then(r=>r.text());
 const read=()=>localStorage.getItem(key)??stock;
 function apply(doc:Document,text:string){
@@ -84,7 +85,9 @@ const client={
   }
 };
 if(!window.frameElement){
-  const host=document.createElement('div');
+  const host=document.getElementById('intro') ?? document.createElement('div');
+  host.removeAttribute('id');
+  host.removeAttribute('style');
   host.dataset.designIde='container';
   document.body.appendChild(host);
   createRoot(host).render(<DesignIDEPanel client={client} designSystem={config as DesignSystemConfig} port={0} sandbox={sandbox}

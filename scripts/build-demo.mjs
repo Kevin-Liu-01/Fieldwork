@@ -1,3 +1,4 @@
+import {home, manifest, metadata} from './site-meta.mjs';
 import { build } from 'esbuild';
 import { readFile, writeFile, cp, mkdir, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -13,10 +14,36 @@ for(const file of ['guide.css','main.js','guide.js','lavaredo.jpg','ridgeline.jp
 }
 await cp(site+'/public/fonts',out+'/fonts',{recursive:true});
 await cp('demo/history',out+'/history',{recursive:true});
-await cp('docs/design-ide.svg',out+'/mark.svg');
+await cp('assets/fieldwork-mark.svg',out+'/mark.svg');
+for(const file of ['apple-touch-icon.png','open-graph.jpg','github-social-preview.jpg']){
+  await cp('assets/'+file,out+'/'+file);
+}
+await cp('docs/playground.jpg',out+'/playground.jpg');
+await cp('node_modules/@katagami/fonts/files/KatagamiRound.woff2',out+'/fonts/KatagamiRound.woff2');
+await cp('node_modules/@katagami/fonts/LICENSE',out+'/fonts/Katagami-LICENSE.txt');
+await mkdir(out+'/about');
+await writeFile(out+'/about/index.html',(await readFile('demo/about.html','utf8')).replace('<!-- metadata -->',metadata(true)));
+await writeFile(out+'/robots.txt',`User-agent: *\nAllow: /\n\nSitemap: ${home}sitemap.xml\n`);
+await writeFile(out+'/sitemap.xml',`<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>${home}</loc></url>
+  <url><loc>${home}about/</loc></url>
+</urlset>\n`);
+await writeFile(out+'/site.webmanifest',JSON.stringify(manifest,null,2));
+await cp('demo/llms.txt',out+'/llms.txt');
+const readme = await readFile('README.md','utf8');
+const start = readme.indexOf('## Run locally');
+if (start < 0) throw Error('README is missing the local setup guide');
+const guide = readme.slice(start)
+  .replace(/\]\((?!https?:|#)/g,'](https://github.com/Kevin-Liu-01/fieldwork/blob/main/');
+await writeFile(out+'/llms-full.txt',await readFile('demo/llms.txt','utf8')+'\n'+guide);
 const html=(await readFile(site+'/index.html','utf8'))
-  .replace(/<title>.*?<\/title>/,'<title>Design IDE · Live playground</title>\n    <meta name="description" content="Select any element, edit CSS visually and see the source update live. Try Design IDE in your browser.">')
-  .replace('</head>','<link rel="icon" href="/mark.svg"></head>')
+  .replace(/<title>.*?<\/title>/,metadata())
+  .replace('<body>',`<body>
+    <div id="intro" data-design-ide="intro" style="position:fixed;z-index:100;inset:0 0 auto;background:#222429;color:white;padding:12px 18px;font:14px/22px system-ui">
+      <a href="/about/" style="color:white;font-weight:bold">Fieldwork</a> · Visual editor · Altura playground
+      <noscript> — Enable JavaScript to edit this site.</noscript>
+    </div>`)
   .replace('</body>','  <script type="module" src="/playground.js"></script>\n  </body>');
 await writeFile(out+'/guide.css',await readFile(site+'/guide.css','utf8')+'\n'+await readFile('demo/playground.css','utf8'));
 await cp('demo/vercel.json',out+'/vercel.json');
