@@ -1,6 +1,6 @@
 const trails = [
   {
-    id: 'seceda', name: 'Granis', place: 'Val Gardena · Ortisei · South Tyrol · Italy', image: new URL('./seceda.jpg',import.meta.url),
+    id: 'seceda', name: 'Seceda Ridge', place: 'Val Gardena · Ortisei · South Tyrol · Italy', image: new URL('./seceda.jpg',import.meta.url),
     description: 'Follow the knife-edge ridge above Val Gardena, where rolling alpine pastures meet the sheer walls of the Odle.',
     distance: 8.4, duration: '3 h 30 min', ascent: 460, level: 'Moderate',
     path: [2040,2060,2050,2110,2170,2180,2195,2180,2210,2310,2350,2340,2410,2460,2450,2400,2340,2320,2285,2240,2215,2220,2150,2080,2040],
