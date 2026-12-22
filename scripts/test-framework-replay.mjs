@@ -24,17 +24,39 @@ async function check({name,next,file,root,url,daemon,browser,write}){
   const button=name=>page.getByRole('button',{name,exact:true});
   await page.goto(url);
   await page.locator('#add').waitFor();
+  await page.getByRole('textbox',{name:'Quick prompt'}).waitFor();
+  if(next){
+    assert.equal(await page.locator('[data-fieldwork-component]').count(),0);
+    for(let i=0;i<100 && !wire.some(e=>e.type==='hello');i++)await delay(20);
+    const hello=wire.find(e=>e.type==='hello');
+    assert.deepEqual(hello?.clientComponents,[{file,name:'Picker',exportName:'default'}]);
+  }
   await page.getByRole('textbox',{name:'Quick prompt'}).fill(
-    'In '+file+' change the Add one button to say Add three and increase the state by 3 per click instead of 1. Keep all IDs, props and the starting count. Change just that one line.');
+    'Change the Add one button to say Add three and increase the state by 3 per click instead of 1. Keep all IDs, props and the starting count. Change just that one line.');
+  let draftAt,writeAt,doneAt;
   const start=performance.now();
+  const elapsed=()=>Math.round(performance.now()-start);
+  const timer=setInterval(async()=>{
+    if(!draftAt && wire.some(e=>e.type==='agent-writing'&&e.draft))draftAt=elapsed();
+    if(!writeAt && (await readFile(join(root,file),'utf8').catch(()=>'' )).includes('Add three'))writeAt=elapsed();
+  },10);
+  timer.unref();
+  const visible=page.waitForFunction(()=>document.querySelector('#add')?.textContent==='Add three',
+    undefined,{polling:'raf',timeout:90000}).then(elapsed,()=>null);
   await button('Submit quick prompt').click();
   const complete=()=>wire.find(e=>['agent-error','agent-done'].includes(e.type) ||
     e.type==='session' && !e.agentBusy && e.messages.some(m=>m.role==='assistant' && m.status==='complete'));
-  while(!complete() && performance.now()-start<90000)await delay(100);
+  while(!complete() && performance.now()-start<90000)await delay(20);
+  doneAt=elapsed();
+  if(!writeAt && complete()?.type!=='agent-error')for(let i=0;i<100 && !writeAt;i++)await delay(10);
+  clearInterval(timer);
   assert.ok(complete(),'Timed out waiting for Codex');
   if(complete().type==='agent-error')throw Error(complete().message);
-  console.log(name,'Codex',Math.round(performance.now()-start),'ms');
+  const visibleAt=await visible;
+  console.log(name,'Codex ms',{draftAt,writeAt,visibleAt,doneAt});
+  assert.ok(writeAt && visibleAt,'Expected both a source write and a live canvas update');
   await page.locator('#add').filter({hasText:'Add three'}).waitFor();
+  assert.doesNotMatch(await readFile(join(root,file),'utf8'),/\bDONE\b/);
   await button('Versions').click();
   await button('Save version').click();
   await page.getByText('Version saved',{exact:true}).waitFor();
@@ -42,11 +64,11 @@ async function check({name,next,file,root,url,daemon,browser,write}){
   const raw=JSON.parse(await readFile(join(root,'.design-ide/recordings',id+'.json'),'utf8'));
   const data=compactRecording(raw);
   console.log(name,'recording',Math.round(raw.duration),'→',Math.round(data.duration),'ms',Object.keys(data.scripts??{}));
-  assert.equal(raw.scripts?.[file],source);
+  assert.equal(raw.scripts?.[file],next?picker:source);
   assert.ok(data.events.some(e=>e.type==='agent-edit' && e.file===file));
   assert.ok(data.events.some(e=>e.type==='agent-append'));
-  if(next)assert.deepEqual(Object.keys(data.scripts),[file]);
-  const other=source.replace('+1','+7').replace('Add one','Add seven');
+  if(next)assert.deepEqual(Object.keys(data.scripts),[file,'app/copy.ts']);
+  const other=(next?picker:source).replace('+1','+7').replace('Add one','Add seven');
   await write(file,other);
   await page.locator('#add').filter({hasText:'Add seven'}).waitFor();
   await page.goto(url);
@@ -114,9 +136,11 @@ export default function Picker({label="Baskets"}:{label?:string}) {
 }
 `;
 
+const picker=source.replace('import {useState}',"import {caption} from './copy';\nimport {useState}").replace('<h2>{label}', '<h2>{caption(label)}');
 async function run(next){
   const name=next?'Next.js':'React';
-  const temp=await realpath(await mkdtemp(join(tmpdir(),'fieldwork-ui-')));
+  const turbo=next && process.env.TURBO;
+  const temp=await realpath(await mkdtemp(join(turbo?process.cwd():tmpdir(),'fieldwork-ui-')));
   const root=join(temp,'site');
   const write=(file,text)=>writeFile(join(root,file),text);
   const file=next?'app/Picker.tsx':'src/Picker.tsx';
@@ -130,12 +154,13 @@ async function run(next){
   };
   let vite,browser;
   try{
-    await symlink(resolve('node_modules'),join(temp,'node_modules'),'dir');
+    if(!turbo)await symlink(resolve('node_modules'),join(temp,'node_modules'),'dir');
     await mkdir(join(root,next?'app':'src'),{recursive:true});
     await write('package.json',JSON.stringify({name:'ui-replay',private:true}));
-    await write(file,source);
+    await write(file,next?picker:source);
     if(next){
-      await write('next.config.mjs','export default {devIndicators:false};');
+      await write('app/copy.ts','export const caption=(label:string)=>label;\n');
+      await write('next.config.mjs','export default '+JSON.stringify({devIndicators:false,...(turbo?{turbopack:{root:process.cwd()}}:{})})+';');
       await write('app/layout.tsx',`import Script from 'next/script';
 export default function Layout({children}) {
   return <html lang="en"><body>{children}<Script src="http://127.0.0.1:${daemon}/overlay.js" /></body></html>;
@@ -144,16 +169,15 @@ export default function Layout({children}) {
 export default async function Page(){
   const props={label:'Parcels'};
   return <main style={{padding:120}}><h1>Dispatch</h1>
-    <div data-fieldwork-component="${file}" data-fieldwork-props={JSON.stringify(props)}>
-      <Picker {...props}/>
-    </div>
+    <Picker {...props}/>
   </main>;
 }`);
-      launch('dist/cli.js',['--port',String(daemon),'--origin',url,'--agent','codex','--model',model,'--sources',file]);
-      launch('node_modules/next/dist/bin/next',['dev','--webpack','--hostname','127.0.0.1','--port',String(port)]);
+      launch('dist/cli.js',['--port',String(daemon),'--origin',url,'--agent','codex','--model',model,'--sources','auto']);
+      launch('node_modules/next/dist/bin/next',['dev',...(process.env.TURBO?[]:['--webpack']),'--hostname','127.0.0.1','--port',String(port)]);
       for(let i=0;i<120;i++){
         if(children.some(c=>c.exitCode!==null))throw Error('Test server exited');
-        if(await fetch(url).then(r=>r.ok).catch(()=>false))break;
+        const response=await fetch(url).catch(()=>null);
+        if(response){assert.ok(response.ok,'Next startup: '+response.status);break;}
         await delay(250);
       }
     }else{
