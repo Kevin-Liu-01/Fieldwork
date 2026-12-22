@@ -9,10 +9,11 @@ export declare function ReplayEditor({ file, text, cursor, pause }: {
 type Props = {
     source: EditorSource;
     el: HTMLElement | null;
+    page?: Document;
     selector: string;
     original: boolean;
     compare: (active: boolean) => void;
 };
-export declare function CodePanel({ source, el, selector, original, compare }: Props): React.JSX.Element;
+export declare function CodePanel({ source, el, page, selector, original, compare }: Props): React.JSX.Element;
 export {};
 //# sourceMappingURL=CodePanel.d.ts.map

@@ -41,13 +41,44 @@ export function sourceLocation(el, file, text) {
             } });
         hits.sort((a, b) => b.rank - a.rank || Number(!!b.media) - Number(!!a.media) || b.pos - a.pos);
     }
+    else if (file.endsWith('.html')) {
+        // A class may also appear in a stylesheet URL, a script, or a sibling.
+        // Only offer an editable selection for one unambiguous element.
+        const target = el.textContent?.trim().replace(/\s+/g, ' ');
+        htmlLanguage.parser.parse(text).iterate({ enter(node) {
+                if (node.name !== 'Element')
+                    return;
+                const tag = node.node.getChild('OpenTag') ?? node.node.getChild('SelfClosingTag');
+                const name = tag?.getChild('TagName');
+                if (!tag || !name || text.slice(name.from, name.to).toLowerCase() !== el.localName)
+                    return;
+                const attrs = new Map();
+                for (const attr of tag.getChildren('Attribute')) {
+                    const key = attr.getChild('AttributeName'), value = attr.getChild('AttributeValue') ?? attr.getChild('UnquotedAttributeValue');
+                    if (key && value)
+                        attrs.set(text.slice(key.from, key.to).toLowerCase(), text.slice(value.from, value.to).replace(/^["']|["']$/g, ''));
+                }
+                if (attrs.has('id') && attrs.get('id') !== el.id)
+                    return;
+                const classes = attrs.get('class')?.split(/\s+/).filter(Boolean) ?? [];
+                const content = text.slice(tag.to, node.node.getChild('CloseTag')?.from ?? node.to).trim().replace(/\s+/g, ' ');
+                const rank = el.id && el.id === attrs.get('id') ? 8 :
+                    (classes.some(c => el.classList.contains(c)) ? 2 : 0) + (target && target === content ? 3 : 0);
+                if (rank)
+                    hits.push({ label: text.slice(tag.from, tag.to), pos: node.from, end: node.to, rank });
+            } });
+        hits.sort((a, b) => b.rank - a.rank);
+        if (hits.length > 1 && hits[0].rank === hits[1].rank)
+            return [];
+        return hits.slice(0, 1);
+    }
     else {
         const needles = [...(el.id ? ['id="' + el.id + '"', "id='" + el.id + "'", "'" + el.id + "'", '"' + el.id + '"'] : []),
             ...[...el.classList].filter(c => c.length > 2), ...(el.childElementCount === 0 && el.innerText?.trim().length > 4 ? [el.innerText.trim()] : [])];
         const needle = needles.find(part => text.includes(part));
         if (needle) {
             const pos = text.indexOf(needle);
-            const language = file.endsWith('.html') ? htmlLanguage : file.endsWith('.tsx') ? tsxLanguage :
+            const language = file.endsWith('.tsx') ? tsxLanguage :
                 file.endsWith('.ts') ? typescriptLanguage : file.endsWith('.jsx') ? jsxLanguage : javascriptLanguage;
             let node = language.parser.parse(text).resolveInner(pos, 1);
             while (node.parent && !['Element', 'JSXElement', 'VariableDeclaration', 'ExpressionStatement', 'FunctionDeclaration'].includes(node.name))
