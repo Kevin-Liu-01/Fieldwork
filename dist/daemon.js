@@ -15,6 +15,7 @@ import { inspectSource, isClientSource, planSource } from './sourceStream.js';
 import { editRanges } from './editRanges.js';
 import { Recorder, stamp } from './recording.js';
 import { prepareReplay } from './replayProgram.js';
+import { clientComponents, nextProject } from './nextSources.js';
 import { referenceURL } from './designPrompts.js';
 import { DESIGN_FIXTURES } from './designFixtures.js';
 import { DEFAULT_DAEMON_PORT } from './protocol.js';
@@ -179,6 +180,12 @@ export function copyWorkspace(from, to) {
 export async function startDaemon(options = {}) {
     const port = options.port ?? DEFAULT_DAEMON_PORT;
     const projectRoot = resolve(options.projectRoot ?? process.cwd());
+    const discover = options.liveSources === 'auto' ? nextProject(projectRoot) : undefined;
+    const enabledSources = () => {
+        if (options.liveSources === 'auto')
+            return discover().files;
+        return typeof options.liveSources === 'function' ? options.liveSources() : options.liveSources ?? [];
+    };
     const projectName = basename(projectRoot);
     const allowedOrigins = new Set((options.allowedOrigins ?? ['http://127.0.0.1:5173', 'http://localhost:5173']).map(normalizeOrigin).filter((origin) => Boolean(origin)));
     const isAllowedOrigin = (origin) => {
@@ -253,7 +260,7 @@ export async function startDaemon(options = {}) {
     let writing;
     let stopTracking;
     const editableFiles = () => {
-        const sources = typeof options.liveSources === 'function' ? options.liveSources() : options.liveSources;
+        const sources = enabledSources();
         return [...new Set([...(sources ?? []), ...(options.liveStylesheets ?? []).filter(f => f.endsWith('.css'))])].filter(isClientSource);
     };
     let partial = '';
@@ -417,7 +424,8 @@ export async function startDaemon(options = {}) {
         return context.length ? `<design-ide-context>\nReference only. The brief and audit are not additional tasks or a test plan.\n${context.join('\n\n')}\n</design-ide-context>\n\n${message.content}` : message.content;
     };
     webSockets.on('connection', (socket) => {
-        send(socket, { type: 'hello', canExplore: !!live, agentAvailable, agentProvider, agentBusy: agent?.busy ?? false, projectRoot, projectName });
+        const components = discover?.().components ?? (Array.isArray(options.liveSources) ? clientComponents(projectRoot, editableFiles()) : []);
+        send(socket, { type: 'hello', autoDiscover: !!discover, clientComponents: components, canExplore: !!live, agentAvailable, agentProvider, agentBusy: agent?.busy ?? false, projectRoot, projectName });
         send(socket, { type: 'versions', versions });
         send(socket, { type: 'session', messages });
         if (activity)
@@ -440,6 +448,10 @@ export async function startDaemon(options = {}) {
                 return;
             }
             switch (message.type) {
+                case 'discover-components':
+                    if (discover)
+                        send(socket, { type: 'client-components', components: discover().components });
+                    break;
                 case 'record-page':
                     if (recorder.page(message.at, message.page) && !recorder.hasSources()) {
                         // Resolve only through the project's existing frontend allowlist.
@@ -620,7 +632,7 @@ export async function startDaemon(options = {}) {
                     let streamPlan;
                     if (live && !patch && !request.explore && (!request.context?.drawingPath || image) && options.liveSources) {
                         try {
-                            const files = typeof options.liveSources === 'function' ? options.liveSources() : options.liveSources;
+                            const files = enabledSources();
                             const viewport = message.type === 'drawing-snapshot' ? message.viewport : request.context?.viewport;
                             streamPlan = planSource(projectRoot, files, request.content, viewport?.width);
                         }

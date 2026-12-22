@@ -18,8 +18,9 @@ const skipPermissions = hasFlag('--dangerously-skip-permissions');
 const agentProvider = (argValue('--agent') ?? process.env.DESIGN_IDE_AGENT ?? 'codex');
 const codexModel = argValue('--model') ?? process.env.DESIGN_IDE_MODEL;
 const allowedOrigin = argValue('--origin') ?? process.env.DESIGN_IDE_ORIGIN ?? 'http://127.0.0.1:5173';
-const liveSources = argValue('--sources')?.split(',').map(file => file.trim());
-if (liveSources && (!liveSources.every(isClientSource) || liveSources.length > 32))
+const sources = argValue('--sources');
+const liveSources = sources === 'auto' ? 'auto' : sources?.split(',').map(file => file.trim());
+if (Array.isArray(liveSources) && (!liveSources.every(isClientSource) || liveSources.length > 32))
     throw Error('Pass up to 32 comma-separated client source paths relative to --root.');
 if (!Number.isInteger(port) || port < 1024 || port > 65535) {
     throw new Error(`Invalid --port: ${port}. Choose an integer from 1024 to 65535.`);

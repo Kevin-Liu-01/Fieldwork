@@ -1,6 +1,6 @@
-import type { ReplayPage } from '../protocol.js';
+import type { ClientComponent, ReplayPage } from '../protocol.js';
 import type { ReplayState } from './replayState.js';
-export declare function captureReplayPage(page: Document): ReplayPage | undefined;
+export declare function captureReplayPage(page: Document, candidates?: ClientComponent[]): ReplayPage | undefined;
 export declare function parseReplayPage(html: string): Document;
 export declare function streamingCSS(text: string, cursor: number, before: string): string;
 export declare function visualUpdate(s: ReplayState, page: ReplayPage): {

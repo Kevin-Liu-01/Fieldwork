@@ -151,13 +151,22 @@ export class CodexAdapter {
                 });
                 if (session !== this.session)
                     return;
+                let complete = false;
+                if (!conflict) {
+                    try {
+                        complete = source.finish(result.text, (...args) => handlers.onEdit?.(...args), handlers.onWriting);
+                    }
+                    catch (e) {
+                        conflict = e;
+                    }
+                }
                 handlers.onWriting?.();
                 if (conflict) {
                     this.running = false;
                     handlers.onError(conflict.message);
                     return;
                 }
-                if (source.complete(result.text)) {
+                if (complete) {
                     this.running = false;
                     handlers.onDone('Implemented in ' + [...source.changes].map(file => '`' + file + '`').join(', ') + '.', result.threadId);
                     return;

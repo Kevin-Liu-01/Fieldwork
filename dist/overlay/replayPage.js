@@ -1,3 +1,4 @@
+import { markComponents } from './nextCapture.js';
 // Work on an inert document. Never mount a copy of the IDE, secrets in
 // form controls, nested browsing contexts or executable page markup.
 function clean(root) {
@@ -14,7 +15,7 @@ function clean(root) {
             el.textContent = '';
     }
 }
-export function captureReplayPage(page) {
+export function captureReplayPage(page, candidates = []) {
     const view = page.defaultView;
     if (!view || !page.body)
         return;
@@ -28,6 +29,8 @@ export function captureReplayPage(page) {
             body.append(copy.importNode(child, true));
         }
         html.append(body);
+        if (candidates.length)
+            markComponents(page.body, body, candidates);
         clean(html);
         const sheets = [];
         for (const sheet of [...page.styleSheets, ...(page.adoptedStyleSheets ?? [])]) {

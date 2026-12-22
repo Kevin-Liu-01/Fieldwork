@@ -1,9 +1,10 @@
-import type { ClientMessage, InkEvent } from '../protocol.js';
+import type { ClientComponent, ClientMessage, InkEvent } from '../protocol.js';
 import { type Stroke } from './marks.js';
 type Untimed<T> = T extends InkEvent ? Omit<T, 'at'> : never;
 export declare class CanvasRecorder {
     private send;
     private key;
+    components: ClientComponent[];
     private ink;
     private frames;
     private pending;

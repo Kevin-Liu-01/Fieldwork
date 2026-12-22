@@ -7,6 +7,7 @@ export class CanvasRecorder {
     constructor(send, key) {
         this.send = send;
         this.key = key;
+        this.components = [];
         this.ink = [];
         this.frames = [];
         this.pending = new Set();
@@ -56,7 +57,7 @@ export class CanvasRecorder {
         if (!strokes.length && !this.ink.length)
             this.frames = [];
         if (this.frames.length < 16)
-            this.frames.push({ at: now(), image, page: captureReplayPage(page) });
+            this.frames.push({ at: now(), image, page: captureReplayPage(page, this.components) });
     }
     submit(sendToAgent) {
         if (!this.ink.length)
@@ -88,7 +89,7 @@ export class CanvasRecorder {
     capture(page, force = false) {
         if ((!force && !this.active) || this.pending.size >= 2)
             return;
-        const at = now(), snapshot = captureReplayPage(page);
+        const at = now(), snapshot = captureReplayPage(page, this.components);
         if (snapshot)
             this.send({ type: 'record-page', at, page: snapshot });
         else

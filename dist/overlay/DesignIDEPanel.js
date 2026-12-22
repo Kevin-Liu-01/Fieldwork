@@ -294,6 +294,23 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
     const [historyRevision, setHistoryRevision] = useState(0);
     const canvasRef = useRef(null);
     const recorder = useMemo(() => sandbox ? undefined : new CanvasRecorder(event => client.send(event), 'fieldwork:recording:' + port), [client, sandbox, port]);
+    const [autoDiscover, setAutoDiscover] = useState(false);
+    useEffect(() => {
+        if (!autoDiscover || !recorder)
+            return;
+        // App Router navigation keeps the same overlay and WebSocket. Refresh
+        // after Next has emitted the new route's client reference manifest.
+        let route = page.location.pathname;
+        let refresh = 0;
+        const interval = window.setInterval(() => {
+            if (route === page.location.pathname)
+                return;
+            route = page.location.pathname;
+            clearTimeout(refresh);
+            refresh = window.setTimeout(() => client.send({ type: 'discover-components' }), 800);
+        }, 300);
+        return () => { clearInterval(interval); clearTimeout(refresh); };
+    }, [autoDiscover, page, recorder, client]);
     useEffect(() => { if (streaming && ready)
         return recorder?.watch(page); }, [recorder, streaming, page, ready]);
     const drawStrokesRef = useRef([]);
@@ -590,7 +607,14 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
     useEffect(() => {
         const offMessage = client.onMessage((message) => {
             switch (message.type) {
+                case 'client-components':
+                    if (recorder)
+                        recorder.components = message.components;
+                    break;
                 case 'hello':
+                    setAutoDiscover(!!message.autoDiscover);
+                    if (recorder)
+                        recorder.components = message.clientComponents ?? [];
                     recorder?.reconnect(!!message.agentBusy);
                     setCanExplore(!!message.canExplore);
                     if (!message.canExplore)

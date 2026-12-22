@@ -19,6 +19,7 @@ export declare function planSource(root: string, files: string[], request: strin
         cursor: number;
     } | undefined;
     push(output: string, saved: (file: string, line: number, code: string) => void, ready?: (draft: SourceDraft) => void): void;
+    finish(output: string, saved: (file: string, line: number, code: string) => void, ready?: (draft: SourceDraft) => void): boolean;
     complete(output: string): boolean;
 } | undefined;
 export type SourcePlan = NonNullable<ReturnType<typeof planSource>>;

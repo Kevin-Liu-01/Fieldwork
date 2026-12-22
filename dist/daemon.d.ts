@@ -12,7 +12,7 @@ export interface DaemonOptions {
     codexReasoningEffort?: CodexAdapterOptions['reasoningEffort'];
     /** Enable persistent Codex streaming and allow direct patches to these project stylesheets. */
     liveStylesheets?: string[];
-    liveSources?: string[] | (() => string[]);
+    liveSources?: 'auto' | string[] | (() => string[]);
     permissionMode?: string;
     skipPermissions?: boolean;
     /** Exact browser origins allowed to connect to this project daemon. */

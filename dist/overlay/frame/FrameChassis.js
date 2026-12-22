@@ -3,7 +3,7 @@ import React from 'react';
 import { clampSize, limits } from './viewport.js';
 // The I is the upright of the D. The three arms of the E share its bowl.
 export function IdeMark({ size = 24 }) {
-    return _jsxs("svg", { className: "dide-monogram", width: size, height: size, viewBox: "0 0 32 32", fill: "none", stroke: "currentColor", "aria-hidden": "true", children: [_jsx("rect", { x: "2.5", y: "2.5", width: "27", height: "27", rx: "8", strokeWidth: "1.5" }), _jsx("path", { d: "M9.5 23.5V10.5A2.5 2.5 0 0 1 12 8h11M9.5 15.5h10", strokeWidth: "3", strokeLinecap: "round" }), _jsx("circle", { cx: "23.5", cy: "23.5", r: "2.5", fill: "#ff8464", stroke: "none" })] });
+    return _jsxs("svg", { className: "dide-monogram", width: size * 1.25, height: size, viewBox: "0 0 32 24", fill: "currentColor", "aria-hidden": "true", children: [_jsx("path", { d: "M1 2.6 5.8 1v22L1 21.4z" }), _jsx("path", { className: "dide-rays", d: "M8.3 1H32l-3 4.8H12zM16 9.6H29l-3 4.8H16zM12 18.2H32L29 23H8.3z" }), _jsx("path", { d: "M8.3 1a11 11 0 0 1 0 22v-4.8a6.2 6.2 0 0 0 0-12.4z" })] });
 }
 export function CanvasRulers({ page, width, height, scale, onResize }) {
     const ref = React.useRef(null);

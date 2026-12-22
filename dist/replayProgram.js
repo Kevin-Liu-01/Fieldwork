@@ -7,7 +7,7 @@ export async function compileReplay(entries, sources, components = false) {
     if (!entries.length || !entries.every(file => sources.has(file)))
         return '';
     const contents = entries.map((file, i) => components ?
-        'import Component' + i + ' from ' + JSON.stringify('./' + file) + ';window.__fieldworkReact.mount(' + JSON.stringify(file) + ',Component' + i + ');' :
+        'import * as Component' + i + ' from ' + JSON.stringify('./' + file) + ';window.__fieldworkReact.mount(' + JSON.stringify(file) + ',Component' + i + ');' :
         'import ' + JSON.stringify('./' + file)).join(';');
     try {
         const result = await build({

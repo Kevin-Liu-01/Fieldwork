@@ -168,6 +168,8 @@ export interface PromoteVersionIn {
     id: string;
 }
 export type ClientMessage = {
+    type: 'discover-components';
+} | {
     type: 'record-page';
     at: number;
     page: ReplayPage;
@@ -225,7 +227,14 @@ export interface DrawingSavedOut {
     type: 'drawing-saved';
     path: string;
 }
+export type ClientComponent = {
+    file: string;
+    name: string;
+    exportName: string;
+};
 export interface HelloOut {
+    autoDiscover?: boolean;
+    clientComponents?: ClientComponent[];
     type: 'hello';
     canExplore?: boolean;
     agentBusy?: boolean;
@@ -274,6 +283,9 @@ export interface AgentEdit {
     files: string[];
 }
 export type ServerMessage = {
+    type: 'client-components';
+    components: ClientComponent[];
+} | {
     type: 'capture-error';
     message: string;
 } | {
