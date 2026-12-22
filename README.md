@@ -1,6 +1,6 @@
 # <img src="assets/favicon.svg" width="36" height="36" align="absmiddle" alt="IDE monogram"> Fieldwork
 
-A visual editor for running websites. Select an element to see its rendered HTML and edit its CSS. Styles and Code share one draft, so you can refine a change and save from either view. Locally, draw directly on the page and send the selection, sketch and instructions to Codex or Claude Code.
+A visual editor for running websites. Select an element to edit its HTML and CSS live. Styles and Code share one draft, so you can refine a change and save from either view. Locally, draw directly on the page and send the selection, sketch and instructions to Codex or Claude Code.
 
 [Try Fieldwork](https://fieldwork.kevinliu.studio/) · [How it works](https://fieldwork.kevinliu.studio/about/) · [Run locally](#run-locally) · [Vite setup](#add-to-a-vite-project) · [Text guide](https://fieldwork.kevinliu.studio/llms-full.txt)
 
@@ -10,13 +10,13 @@ A visual editor for running websites. Select an element to see its rendered HTML
 
 1. Open [the Altura demo](https://fieldwork.kevinliu.studio/). On a phone, tap **Explore trail** to select it. On desktop it starts selected.
 2. In **Styles**, expand the stylesheet name and drag **Radius**. The preview and CSS change together.
-3. Switch to **Code**. The button’s HTML appears above its CSS. Edit `border-radius`, then go back to **Styles** to see the new value. Use **Original** to compare and **Save** to keep the change.
+3. Switch to **Code**. Replace `Explore trail` with `Plan a hike` in the HTML pane, then change `border-radius` in the CSS pane. Watch the button update as you type. Choose **Save both** to keep both changes.
 4. Choose **Browse** to follow links and use the trail search. **Select** returns to editing.
 5. Open **Versions** beside the logo. Click [V1 · Trail grid](https://fieldwork.kevinliu.studio/?version=78816b4), [V2 · Compact rows](https://fieldwork.kevinliu.studio/?version=258f260) or [V3 · Seceda Ridge](https://fieldwork.kevinliu.studio/?version=e2f6230) to edit that version. Fieldwork focuses the mobile trail list. Use **View process** to see each submitted prompt, annotated canvas, Codex reply and saved source. **Compare** still shows the captured screenshots.
 
 **Replay a change:** [Add search](https://fieldwork.kevinliu.studio/?replay=78816b4) · [Turn the grid into rows](https://fieldwork.kevinliu.studio/?replay=258f260) · [Refine the trail details](https://fieldwork.kevinliu.studio/?replay=e2f6230). In **Versions → Replay**, pause, scrub or change speed, then choose **Edit on canvas** to open the version. These are recordings of new Codex runs recreating the three milestones, not the original development sessions. A browser test drew each arrow and submitted the prompts through Fieldwork. The demo runs Altura in a separate 390 × 844 page. The build compiles reviewed JavaScript changes and CSS declarations into steps keyed to the recorded editor stream. During playback the browser applies those steps to the live page, skipping idle gaps longer than 420 ms. Pause to try the controls. Scrubbing resets interactions to the recorded state. Screenshots are for version comparisons, not playback.
 
-**Altura is the sample trail guide.** The hosted playground edits `guide.css` without an account, filesystem access or a live agent. Save and reset apply only to the current revision in this browser. Switching preserves drafts in memory. **Save version** makes an editable session copy; copies and inactive drafts disappear on reload. Sketches download as PNGs. Trail data is illustrative.
+**Altura is the sample trail guide.** The hosted playground edits rendered HTML and `guide.css` without an account, filesystem access or a live agent. Save and reset apply only to the current revision in this browser. Switching preserves drafts in memory. **Save version** makes an editable session copy; copies and inactive drafts disappear on reload. Sketches download as PNGs. Trail data is illustrative.
 
 [fieldwork.kevinliu.app](https://fieldwork.kevinliu.app/) and [fieldwork.kevinliu.design](https://fieldwork.kevinliu.design/) redirect to the canonical playground.
 
@@ -93,20 +93,21 @@ Discovery depends on Next’s development manifests and React metadata. Ambiguou
 | View | What follows the selection |
 | --- | --- |
 | Styles | Color, contrast, typography, spacing, radius, element checks, matching rules, inherited properties and computed values. |
-| Code | Live rendered HTML above the source editor. Inspect or copy the markup, edit the matching CSS, or open a local source file. |
+| Code | Edit the selected element’s HTML and CSS live or open a local source file. |
 | Ideas | Reference suggestions based on the kind of element. Pin references for a local agent request. |
 | Tokens | CSS variable references and matching project values. **All tokens** opens the full project palette. |
 
 **Pick element** temporarily clears the panel out of the way. Click to select, double-click to open Styles, or right-click for contextual actions. Shift-right-click keeps the browser menu. Clear the selection to see page colors and typography. Project settings contains the page audit and design brief.
 
-**Rendered HTML** is a read-only view of the running element, including content generated by JavaScript. Collapse the HTML header for more space or clear the selection to inspect the page body. The playground only saves CSS. Locally, select a matching HTML or component file to edit and save the underlying source. If multiple elements look identical in the file, use **Full file** to choose the right one.
+**HTML** edits the running element, including markup generated by JavaScript. Clear the selection to edit the page body. Keep the outer tag and ID in place; select the parent to replace a child. The preview keeps the last valid edit while you finish typing. Scripts and inline event handlers are blocked.
 
 ### What Save means
 
 - **Styles** changes the CSS file shown above the controls. Expand its name to watch the rule. **Code** opens the formatted selection without rewriting the file. Use **Format** to format the visible code explicitly.
 - A shared rule can match many elements. Visual edits create a targeted override in the active rule's context. Use **Full file** to edit the shared class directly. Markup and script edits affect the actual block and may affect multiple instances.
 - **Original** and **Reset** in Styles apply to the selected rule. **Save** writes the entire active file, including pending changes to other elements. Undo in a text field belongs to that field; workspace undo does not roll back disk writes.
-- CSS previews as you type. HTML and scripts update after saving through Vite. Optional script/markup auto-save waits 400 ms. Apps without a hot boundary may reload.
+- **Save HTML** or **⌘/Ctrl-S** in the HTML pane saves the selected block. If the header shows a filename, Fieldwork found a unique, matching element in an enabled HTML source and writes that block to disk. **Browser** means a local override, including in the demo. It doesn't rewrite JSX or templates; a framework re-render can replace it. Use the project file picker to edit component source.
+- The bottom **Save both** button saves pending source and HTML edits. Full project files still update through Vite on save; optional script/markup auto-save waits 400 ms. Apps without a hot boundary may reload.
 - With no writable stylesheet, local CSS is preview-only. If another editor changes a file before you save, copy your draft and review the on-disk version before retrying.
 
 ### Canvas and shortcuts
@@ -169,6 +170,7 @@ The configuration filename and state directory retain their original Design IDE 
 | --- | --- |
 | `npm run check` | Type-check, run unit/integration tests and rebuild the tracked distribution |
 | `npm run test:sync` | Run Chrome against a temporary Vite fixture. Checks both editing directions, sibling isolation, save, reload and conflicts. Run after building; uses ports 15893 and 19076. |
+| `npm run test:html -- [url]` | Exercise live HTML edits, saves, undo, validation, responsive switching and version captures in Chrome. Defaults to the public playground with fresh browser storage. |
 | `npm run test:recording` | Opt-in test with **two real Codex requests** (uses your CLI login and quota). After building, run against an isolated Vite fixture with Chrome on ports 15894 and 19078. |
 | `npm run test:live-replay` | Opt-in **real Codex** multi-file replay test on ports 15897 and 19081. Checks archived JS via a TypeScript entry, HTML, CSS, isolated interactions after changing the checkout, and rewind. |
 | `npm run test:frameworks` | Opt-in **two real Codex requests** after building. Runs React/Vite and Next.js App Router (Webpack, no manual registration) in Chrome on ports 15902–15903 and 19085–19086. Tests pre-save clicks, rewind and changed working copies. |

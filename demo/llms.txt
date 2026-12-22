@@ -1,10 +1,10 @@
 # Fieldwork
 
-> Fieldwork is an open-source visual editor for running websites, made by Kevin Liu. Select an element to see its live rendered HTML above its editable CSS in Code, adjust its styles, or annotate the page for a local coding agent.
+> Fieldwork is an open-source visual editor for running websites, made by Kevin Liu. Select an element to edit its rendered HTML and CSS live in Code, adjust its styles, or annotate the page for a local coding agent.
 
 ## Start here
 
-- [Interactive playground](https://fieldwork.kevinliu.studio/): try live CSS editing on Altura, a sample Dolomites trail guide.
+- [Interactive playground](https://fieldwork.kevinliu.studio/): try live HTML and CSS editing on Altura, a sample Dolomites trail guide.
 - [About Fieldwork](https://fieldwork.kevinliu.studio/about/): illustrated walkthrough and local workflow.
 - [Full text guide](https://fieldwork.kevinliu.studio/llms-full.txt): setup, editor behavior, shortcuts, configuration, storage, and troubleshooting.
 - [Source and README](https://github.com/Kevin-Liu-01/fieldwork): main branch, MIT license, TypeScript and React.
@@ -12,7 +12,7 @@
 
 ## Two environments
 
-- Hosted: no signup, project filesystem, agent credentials or agent execution. Only guide.css is editable. Versions loads real Altura revisions into the canvas; View process shows the recorded prompts, drawings, Codex changes and Git links. Replay follows three fresh Codex runs recreating the milestones, with timed browser-driven arrow strokes, real editor deltas, chat and a running Altura page updated from reviewed changes as the editor streams. Idle gaps are shortened. Pause to interact. Playback does not invoke Codex. Example: https://fieldwork.kevinliu.studio/?replay=258f260. Save persists CSS per built-in revision in the current browser origin. New editable captures and inactive drafts last until reload. Trail data is illustrative.
+- Hosted: no signup, project filesystem, agent credentials or agent execution. Edit rendered HTML and guide.css. Versions loads real Altura revisions into the canvas; View process shows the recorded prompts, drawings, Codex changes and Git links. Replay follows three fresh Codex runs recreating the milestones, with timed browser-driven arrow strokes, real editor deltas, chat and a running Altura page updated from reviewed changes as the editor streams. Idle gaps are shortened. Pause to interact. Playback does not invoke Codex. Example: https://fieldwork.kevinliu.studio/?replay=258f260. Save persists HTML and CSS per built-in revision in the current browser origin. New editable captures and inactive drafts last until reload. Trail data is illustrative.
 - Local: build the checkout and use the Vite plugin or standalone CLI with a trusted development app. [React and Next.js replay](https://github.com/Kevin-Liu-01/fieldwork#react-and-nextjs-replay) runs archived React entries and automatically discovered Next.js App Router Client Components with idle gaps shortened. It does not run server actions. The development daemon serves the editor on loopback. It can write enabled frontend files and optionally invoke Codex or Claude Code using the user's local CLI setup. Review diffs and keep source history in Git.
 - Names: Fieldwork is the product. Altura is its sample website. Design IDE is the older name, still used by the configuration filename and local state directory.
 
