@@ -11,14 +11,14 @@ const css=join(root,'cards.css');
 const original='/* keep this */\nmain { margin:130px }\n.card { height:62px; width:99px; }\n';
 let server,browser;
 try {
-  await writeFile(join(root,'index.html'), '<!doctype html><link rel="stylesheet" href="/cards.css"><main><button class="card">One</button><button class="card">Two</button></main><script type="module" src="/app.js"></script>');
+  await writeFile(join(root,'index.html'), '<!doctype html><html><head><link rel="stylesheet" href="/cards.css"></head><body><main><button class="card">One</button><button class="card">Two</button></main><script type="module" src="/app.js"></script></body></html>');
   await writeFile(join(root,'app.js'),`if (window !== window.parent) {
     document.body.replaceChildren();
     throw new Error('This application needs a top-level document.');
   }`);
   await writeFile(css,original);
   server=await createServer({root,configFile:false,plugins:[designIDE({
-    port:19076,agentProvider:'none',liveStylesheets:['cards.css'],liveSources:['app.js']
+    port:19076,agentProvider:'none',liveStylesheets:['cards.css'],liveSources:['app.js','index.html']
   })],server:{host:'127.0.0.1',port:15893,strictPort:true}});
   await server.listen();
   browser=await chromium.launch({channel:process.env.CHROME_CHANNEL || 'chrome'});
@@ -41,7 +41,9 @@ try {
   assert.equal(await readFile(css,'utf8'),original);
   await tab('Code');
   await page.locator('.dide-code-scope button[aria-pressed=true]').filter({hasText:'Selection'}).waitFor();
-  const cm=page.locator('.cm-content');
+  const cm=page.locator('.dide-code-box .cm-content');
+  const html=page.getByLabel('Rendered HTML',{exact:true});
+  assert.equal(await html.innerText(),'<button class="card">Two</button>');
   const rule=await cm.innerText();
   assert.match(rule,/height: 78px/);
   await cm.click();
@@ -73,8 +75,21 @@ try {
   assert.match(await replay.locator('.cm-content').innerText(),/height: 89px/);
   await button('Close replay').click();
   console.log('Passed live replay of manual Styles and Code save.');
+  await tab('Code');
+  await button('HTML · index.html').click();
+  await page.getByLabel('Edit index.html',{exact:true}).waitFor();
+  await button('Selection').and(page.locator('[aria-pressed=true]')).waitFor();
+  assert.equal(await cm.innerText(),'<button class="card">Two</button>');
+  await cm.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.insertText('<button class="card">Edited</button>');
+  await page.locator('.dide-code-tools').getByText('Save',{exact:true}).click();
+  await page.locator('.card').last().filter({hasText:'Edited'}).waitFor();
+  assert.match(await readFile(join(root,'index.html'),'utf8'),/>One<\/button><button class="card">Edited<\/button>/);
+  console.log('Passed HTML source targeting and save with shared classes.');
   await page.reload();
   await heights('89px');
+  await tab('Styles');
   await page.locator('.card').last().click();
   await button('Live CSS').click();
   await field.fill('100px');

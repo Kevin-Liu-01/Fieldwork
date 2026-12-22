@@ -3,6 +3,7 @@ import {Decoration,EditorView,keymap,lineNumbers,highlightActiveLine,highlightAc
 import {Compartment,EditorState,StateEffect,StateField,Transaction} from '@codemirror/state';
 import type {EditRange} from '../protocol.js';
 import {AgentMark} from './AgentMark.js';
+import {RenderedHTML} from './RenderedHTML.js';
 import {defaultKeymap,history,historyKeymap,indentWithTab,undo,redo} from '@codemirror/commands';
 import {bracketMatching,syntaxHighlighting,HighlightStyle} from '@codemirror/language';
 import {search,searchKeymap,openSearchPanel} from '@codemirror/search';
@@ -130,8 +131,8 @@ export function ReplayEditor({file,text,cursor,pause}:{file:string;text:string;c
   }}/>;
 }
 
-type Props={source:EditorSource;el:HTMLElement|null;selector:string;original:boolean;compare:(active:boolean)=>void};
-export function CodePanel({source,el,selector,original,compare}:Props){
+type Props={source:EditorSource;el:HTMLElement|null;page?:Document;selector:string;original:boolean;compare:(active:boolean)=>void};
+export function CodePanel({source,el,page,selector,original,compare}:Props){
   const {files,buffer,busy,dirty,saved,error,css,open,save}=source;
   const view=useRef<EditorView|null>(null);
   const [match,setMatch]=useState(0);
@@ -215,17 +216,21 @@ export function CodePanel({source,el,selector,original,compare}:Props){
     editor.dispatch({changes:{from,insert:text},selection:{anchor:from+cursor},scrollIntoView:true});
     editor.focus();
   };
-  if(!buffer)return <div role="status" className="dide-code-message">{error || 'Opening source…'}{error&&<button onClick={()=>open()}>Retry</button>}</div>;
+  const inspecting=!source.running || source.paused;
+  const target=el ?? (!selector && page?.body);
+  const markup=inspecting && target && <RenderedHTML el={target} colors={colors}/>;
+  if(!buffer)return <>{markup}<div role="status" className="dide-code-message">{error || 'Opening source…'}{error&&<button onClick={()=>open()}>Retry</button>}</div></>;
   const issue=error || buffer.issue || formatError;
   const label=source.incoming?'Not yet saved':busy?'Working…':dirty?(css ? original?'Original':'Live preview':'Unsaved'):saved?'Saved':'In sync';
   const active=source.pending ?? source.latest;
   const line=source.pending?source.pending.text.slice(0,source.pending.cursor).split('\n').length:source.latest?.line;
   return <section className="dide-code-panel" aria-label="Source editor">
-    {el && (!source.running || source.paused) && <div className="dide-match-files">
+    {markup}
+    {inspecting && el && (source.matches.length>1 || !source.matches.includes(buffer.file)) && <div className="dide-match-files">
       {source.matches.map(file=><button key={file} title={file} disabled={busy} aria-pressed={file===buffer.file}
         onClick={()=>{source.pause();if(file===buffer.file && view.current && location)go(view.current,slice?0:location.pos);
           else if(dirty)setConfirm(file);else void open(file);}}>
-        {file.endsWith('.css')?'CSS':file.endsWith('.html')?'Markup':'Code'} · {file.split('/').at(-1)}</button>)}
+        {file.endsWith('.css')?'CSS':file.endsWith('.html')?'HTML':'Code'} · {file.split('/').at(-1)}</button>)}
       {!source.matches.length && <small>{source.finding?'Finding source…':'No direct source match. Browse files below.'}</small>}
     </div>}
     {!source.incoming && <div className="dide-code-scope">
@@ -238,7 +243,7 @@ export function CodePanel({source,el,selector,original,compare}:Props){
     </div>}
     <div className="dide-code-box">
       <div className="dide-file-bar">
-        <Code size={16}/>
+        {css ? <strong>CSS</strong> : <Code size={16}/>}
         {files.length ? <label><select aria-label="Project file" disabled={busy} value={buffer.file}
           onChange={e=>dirty?setConfirm(e.target.value):reset(e.target.value)}>
           {source.touched.length>0 && <optgroup label="Edited by Codex">

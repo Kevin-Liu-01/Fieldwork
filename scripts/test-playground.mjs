@@ -44,6 +44,47 @@ try {
   await page.getByRole('button',{name:'Minimize Fieldwork'}).click();
   await checkMark('.dide-handle');
   await page.getByRole('button',{name:'Open Fieldwork'}).click();
+  await page.getByRole('button',{name:'Preview website'}).click();
+  await checkMark('.dide-preview-strip');
+  await page.keyboard.press('Escape');
+  const codeTab=page.getByRole('navigation',{name:'Context views'}).getByRole('button',{name:'Code'});
+  const markup=page.getByLabel('Rendered HTML',{exact:true});
+  const css=page.getByLabel('Edit guide.css',{exact:true});
+  const checkSplit=async()=>{
+    await page.locator('.dide-code-scope button[aria-pressed=true]').filter({hasText:'Selection'}).waitFor();
+    assert.match(await markup.innerText(),/<button id="view">[\s\S]*Explore trail/);
+    assert.match(await css.innerText(),/\.trail-actions #view/);
+    assert.ok(await page.locator('.dide-body').evaluate(body=>body.clientWidth===body.scrollWidth));
+    const [a,b]=await Promise.all([markup.boundingBox(),css.boundingBox()]);
+    assert.ok(a.y<b.y && b.y<page.viewportSize().height);
+  };
+  await codeTab.click();
+  await checkSplit();
+  await page.locator('#trail-picker .trail-choice').nth(1).click();
+  await markup.getByText('Alpine Meadows',{exact:false}).first().waitFor();
+  assert.match(await markup.innerText(),/data-trail="meadows"/);
+  await page.getByRole('button',{name:'Browse website'}).click();
+  await page.locator('#trail-picker .trail-choice').nth(1).click();
+  await page.waitForFunction(()=>document.querySelector('.dide-markup .cm-content')?.textContent.includes('aria-current="true"'));
+  await page.getByRole('button',{name:'HTML Rendered'}).click();
+  await markup.waitFor({state:'detached'});
+  await page.getByRole('button',{name:'HTML Rendered'}).click();
+  await page.getByRole('button',{name:'Clear element filter'}).click();
+  assert.match(await markup.innerText(),/<body/);
+  assert.doesNotMatch(await markup.innerText(),/data-design-ide/);
+  await page.setViewportSize({width:390,height:740});
+  await page.reload();
+  await checkMark('.dide-logo');
+  await page.locator('#view').click();
+  await codeTab.click();
+  await checkSplit();
+  assert.match(await css.innerText(),/height: 42px/);
+  await page.setViewportSize({width:320,height:568});
+  await page.waitForFunction(()=>{
+    const body=document.querySelector('.dide-body');
+    return body && body.scrollHeight===body.clientHeight;
+  });
+  console.log('Verified IDE monogram, metadata, responsive HTML + CSS and generated markup.');
   for(const path of ['llms.txt','llms-full.txt','robots.txt','sitemap.xml','site.webmanifest','apple-touch-icon.png','open-graph.jpg','github-social-preview.jpg']){
     const r = await page.request.get('/'+path);
     assert.equal(r.status(),200,path);

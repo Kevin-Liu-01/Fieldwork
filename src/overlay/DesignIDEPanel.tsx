@@ -1887,7 +1887,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
             </>
           )}
 
-          {tab==='code' && <CodePanel source={source} el={selectedElement} selector={selectedSelector ?? ''}
+          {tab==='code' && <CodePanel source={source} el={selectedElement} page={ready?page:undefined} selector={selectedSelector ?? ''}
             original={original} compare={setOriginal}/>}
           {selectedElement && tab==='board' && <button className="dide-idea-pick" disabled={!canExplore} onClick={()=>{setIncludeContext(true);setExplore(true);
             setInput('Find design references for '+componentName(selectedElement)+' and explain which details could improve this '+selectedElement.localName+'.');
