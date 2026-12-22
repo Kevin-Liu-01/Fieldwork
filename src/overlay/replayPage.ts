@@ -1,4 +1,5 @@
-import type {ReplayPage} from '../protocol.js';
+import type {ClientComponent,ReplayPage} from '../protocol.js';
+import {markComponents} from './nextCapture.js';
 import type {ReplayState} from './replayState.js';
 
 // Work on an inert document. Never mount a copy of the IDE, secrets in
@@ -15,7 +16,7 @@ function clean(root:Element){
   }
 }
 
-export function captureReplayPage(page:Document):ReplayPage|undefined {
+export function captureReplayPage(page:Document,candidates:ClientComponent[]=[]):ReplayPage|undefined {
   const view=page.defaultView;
   if(!view || !page.body)return;
   try{
@@ -27,6 +28,7 @@ export function captureReplayPage(page:Document):ReplayPage|undefined {
       body.append(copy.importNode(child,true));
     }
     html.append(body);
+    if(candidates.length)markComponents(page.body,body,candidates);
     clean(html);
     const sheets:ReplayPage['sheets']=[];
     for(const sheet of [...page.styleSheets,...(page.adoptedStyleSheets??[])]){

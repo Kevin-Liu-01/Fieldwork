@@ -1,4 +1,4 @@
-import type {ClientMessage,InkEvent} from '../protocol.js';
+import type {ClientComponent,ClientMessage,InkEvent} from '../protocol.js';
 import {capturePage} from './screenshot.js';
 import {captureReplayPage} from './replayPage.js';
 import {projectStroke,type Stroke} from './marks.js';
@@ -8,6 +8,7 @@ const now=()=>performance.timeOrigin+performance.now();
 type Frame={at:number;image:Promise<string|null>;page?:ReturnType<typeof captureReplayPage>};
 type Untimed<T>=T extends InkEvent?Omit<T,'at'>:never;
 export class CanvasRecorder {
+  components:ClientComponent[]=[];
   private ink:InkEvent[]=[];
   private frames:Frame[]=[];
   private pending=new Set<Promise<void>>();
@@ -49,7 +50,7 @@ export class CanvasRecorder {
   prepare(image:Promise<string|null>,strokes:Stroke[],page:Document){
     this.project(strokes,page);
     if(!strokes.length && !this.ink.length)this.frames=[];
-    if(this.frames.length<16)this.frames.push({at:now(),image,page:captureReplayPage(page)});
+    if(this.frames.length<16)this.frames.push({at:now(),image,page:captureReplayPage(page,this.components)});
   }
   submit(sendToAgent:boolean){
     if(!this.ink.length)return;
@@ -75,7 +76,7 @@ export class CanvasRecorder {
   }
   capture(page:Document,force=false){
     if((!force && !this.active) || this.pending.size>=2)return;
-    const at=now(),snapshot=captureReplayPage(page);
+    const at=now(),snapshot=captureReplayPage(page,this.components);
     if(snapshot)this.send({type:'record-page',at,page:snapshot});
     else this.enqueue({at,image:capturePage(page).catch(()=>null)});
   }

@@ -49,7 +49,7 @@ function containerEnd(chunk:string) {
 }
 
 export function isClientSource(file:string) {
-  return /^(?:[\w-]+\/)*[\w-]+\.(?:html|css|[jt]sx?)$/.test(file) &&
+  return /^(?:(?:[\w-]+|\([\w-]+\)|\[[\w-]+\])\/)*[\w-]+\.(?:html|css|[jt]sx?)$/.test(file) &&
     !/(^|\/)(?:node_modules|dist|vendor|build|public|server|api)\//.test(file);
 }
 

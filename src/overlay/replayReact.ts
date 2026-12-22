@@ -30,9 +30,11 @@ Object.assign(window,{__fieldworkReact:{
     for(const root of roots)root.unmount();
     roots.clear();
   },
-  mount(file:string,Component:React.ComponentType){
+  mount(file:string,exports:Record<string,React.ComponentType>){
     for(const el of document.querySelectorAll('[data-fieldwork-component]')){
       if(el.getAttribute('data-fieldwork-component')!==file)continue;
+      const Component=exports[el.getAttribute('data-fieldwork-export')||'default'];
+      if(!Component)continue;
       const props=JSON.parse(el.getAttribute('data-fieldwork-props')||'{}');
       createRoot(el).render(React.createElement(Component,props));
     }

@@ -163,6 +163,7 @@ export interface PromoteVersionIn {
 }
 
 export type ClientMessage =
+  | {type:'discover-components'}
   | {type:'record-page';at:number;page:ReplayPage}
   | {type:'record-frame'; at:number; screenshot:string}
   | AgentMessageIn
@@ -241,7 +242,10 @@ export interface DrawingSavedOut {
   path: string;
 }
 
+export type ClientComponent={file:string;name:string;exportName:string};
 export interface HelloOut {
+  autoDiscover?:boolean;
+  clientComponents?:ClientComponent[];
   type: 'hello';
   canExplore?: boolean;
   agentBusy?: boolean;
@@ -292,6 +296,7 @@ export interface AgentEdit {
 }
 
 export type ServerMessage =
+  | {type:'client-components';components:ClientComponent[]}
   | {type:'capture-error';message:string}
   | {type:'agent-writing';draft?:Writing}
   | {type:'agent-append';added:string}
