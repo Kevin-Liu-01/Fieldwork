@@ -1,6 +1,6 @@
 # Fieldwork
 
-> Fieldwork is an open-source visual editor for running websites, made by Kevin Liu. Select a rendered element, adjust its styles, edit the same CSS in Code, or annotate the page for a local coding agent.
+> Fieldwork is an open-source visual editor for running websites, made by Kevin Liu. Select an element to see its live rendered HTML above its editable CSS in Code, adjust its styles, or annotate the page for a local coding agent.
 
 ## Start here
 
