@@ -16,6 +16,25 @@ describe('incremental frontend edits',()=>{
   });
   afterEach(()=>rmSync(root,{recursive:true,force:true}));
 
+  it.each(['','\n',' DONE','\nDONE'])('accepts a completed one-line TSX turn with suffix %j exactly once',suffix=>{
+    const original='export default function Card(){\n  return <b>One</b>\n}';
+    write('Card.tsx',original);
+    const editor=plan('Card.tsx'),saved=vi.fn();
+    const edit='A2=return <b>Three</b>'+suffix;
+    editor.push(edit,saved);
+    if(!suffix)expect(read('Card.tsx')).toBe(original);
+    expect(editor.finish(edit,saved)).toBe(true);
+    expect(read('Card.tsx')).toBe(original.replace('One','Three'));
+    expect(saved).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['A1=const n=;', 'BEGIN\nA1=const n=1;', 'MORE','A1=const n=1;\nMORE'])('does not mark incomplete turns done: %s',output=>{
+    write('app.ts','const n=0;');
+    const editor=plan('app.ts');
+    editor.push(output,vi.fn());
+    expect(editor.finish(output,vi.fn())).toBe(false);
+  });
+
   it('streams a named client component even when the Vite shell omits body tags',()=>{
     write('index.html','<!doctype html><div id="root"></div>');
     write('Card.tsx','export default () => <button>Save</button>');

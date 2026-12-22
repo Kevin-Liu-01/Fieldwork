@@ -133,6 +133,10 @@ function openSource(root:string,file:string) {
   const pending:string[]=[];
   let anchor=0;
   const scopedRules:string[]=[];
+  // The patch protocol uses an optional space after "=". Keep the existing
+  // indentation for a single JSX replacement when the model omits it.
+  const align=(row:number,code:string)=>/^[jt]sx$/.test(loader) && /^\S/.test(code)
+    ? (original[row-1]?.match(/^[ \t]+/)?.[0]??'')+code : code;
   // Project the unfinished instructions onto the exact same original-line
   // coordinates as commit. Never mutate staged edits or write partial syntax.
   function preview(lines:string[],maxWidth?:number) {
@@ -151,7 +155,7 @@ function openSource(root:string,file:string) {
       }
       if (start<1 || end>original.length || end<start || (insert && end!==start)) return;
       row=start;
-      const items=insert ? [...next.get(start)??[original[start-1]],...pending,m[5]] : [m[5]];
+      const items=insert ? [...next.get(start)??[original[start-1]],...pending,m[5]] : [start===end?align(start,m[5]):m[5]];
       next.set(start,items);
       for(let i=start+1;i<=end;i++) next.set(i,[]);
       offset=items.join('\n').length;
@@ -181,7 +185,7 @@ function openSource(root:string,file:string) {
       if (!['style','script'].some(tag=>prefix.lastIndexOf('<'+tag)>prefix.lastIndexOf('</'+tag+'>'))) return false;
     }
     if (pending.length && (anchor!==start || !insert)) return false;
-    const chunk=[...pending,code].join('\n');
+    const chunk=[...pending,!insert && start===end?align(start,code):code].join('\n');
     closed=undefined;
     const next=new Map(staged ?? edits);
     if (maxWidth) {
@@ -276,6 +280,10 @@ export function planSource(root:string, files:string[], request:string, viewport
   // Keep one instruction back until END so commit validates the combined file.
   let fileInGroup='';
   function normalize(line:string) {
+    // Some completed JSX edits put the protocol terminator after the
+    // closing tag. Never render that marker as literal sibling text.
+    if(/^[A-P]\d+=/.test(line) && /\.[jt]sx$/.test(sources[line.charCodeAt(0)-65]?.file??''))
+      line=line.replace(/>\s+DONE$/, '>');
     const m=/^([A-P])(\d*)\+/.exec(line);
     if (!m) return line;
     const src=sources[m[1].charCodeAt(0)-65];
@@ -342,6 +350,15 @@ export function planSource(root:string, files:string[], request:string, viewport
         changes.add(src.file);
         saved(src.file,maxWidth ? src.original.length+1+scopedCount++ : +m[2],m[5]);
       }
+    },
+    // A successful Codex turn can end with a complete replacement and no
+    // trailing newline/DONE. Flush it only at EOF, never on partial deltas.
+    finish(output:string,saved:(file:string,line:number,code:string)=>void,ready?:(draft:SourceDraft)=>void){
+      if(this.complete(output))return true;
+      if(invalid || terminal || group || maxWidth || !/^[A-P]\d+=.+$/.test(output.trim()) ||
+         !/\.[jt]sx?$/.test(sources[output.trim().charCodeAt(0)-65]?.file??''))return false;
+      this.push(output+'\n',saved,ready);
+      return this.complete(output+'\nDONE');
     },
     complete(output:string) {
       return !invalid && !group && !sources.some(s=>s.pending.length) && changes.size>0 && (terminal==='DONE' ? !output.slice(cursor).trim() : !terminal && output.slice(cursor).trim()==='DONE');
