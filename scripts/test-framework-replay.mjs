@@ -160,6 +160,19 @@ async function run(next){
     await mkdir(join(root,next?'app':'src'),{recursive:true});
     await write('package.json',JSON.stringify({name:'ui-replay',private:true}));
     await write(file,next?picker:markup?source.replace(':{label?:string}',''):source);
+    if(markup){
+      const dir=next?'app':'src';
+      const component=await readFile(join(root,file),'utf8');
+      await write(file,component.replace("import {useState}", "import {Cards} from './Cards';\nimport {useState}").replace('</section>','<Cards/></section>'));
+      await write(dir+'/records.ts',"export const tracks=[{id:'first',name:'Same trail',miles:4},{id:'second',name:'Same trail',miles:7},{id:'third',name:'Hidden',miles:12}] as const;\n");
+      await write(dir+'/Cards.tsx',`import Trail from './Trail';
+import {tracks} from './records';
+export function Cards(){return <div>{tracks.filter(t=>t.miles<10).slice().reverse().map(t=>
+  <Trail key={t.id} title={t.name} track={t}/>)}</div>}`);
+      await write(dir+'/Trail.tsx',`export default function Trail({title,track}:{title:string;track:{id:string;miles:number}}){
+  return <article data-id={track.id}><h3>{title}</h3><p>{track.miles} miles</p></article>
+}`);
+    }
     if(next){
       await write('app/copy.ts','export const caption=(label:string)=>label;\n');
       await write('next.config.mjs','export default '+JSON.stringify({devIndicators:false,...(turbo?{turbopack:{root:process.cwd()}}:{})})+';');
