@@ -9,6 +9,7 @@ import {markup,type MarkupSession} from './markup.js';
 import type {HTMLSource} from './sourceEditor.js';
 
 type Props={
+  warning?:string;destination?:string;
   el:HTMLElement;colors:HighlightStyle;session:MarkupSession;target:string;file?:HTMLSource;
   refresh:()=>void;save:()=>Promise<void>;saved:boolean;disabled:boolean;
 };
@@ -67,14 +68,14 @@ export function RenderedHTML(props:Props){
     const timer=setTimeout(()=>setCopied(false),1400);
     return ()=>clearTimeout(timer);
   },[copied]);
-  const destination=file?.file.split('/').at(-1)??'Browser';
+  const destination=props.destination??file?.file.split('/').at(-1)??'Browser';
   return <section className="dide-markup" aria-label={el===el.ownerDocument.body?'Page HTML':'Selected HTML'}>
     <div className="dide-file-bar">
       <button aria-expanded={expanded} aria-label="HTML Rendered" onClick={()=>setExpanded(!expanded)}>
         <ChevronDown size={14}/>HTML
       </button>
       {draft && <i title="Unsaved HTML"/>}
-      <small role="status" title={file?.file??'Saved only in this browser'}>{draft?.busy?'Saving…':saved?'Saved':destination}</small>
+      <small role="status" title={props.destination??file?.file??'Saved only in this browser'}>{draft?.busy?'Saving…':saved?'Saved':destination}</small>
       {draft && <button disabled={draft.busy} aria-label="Discard HTML changes" title="Discard HTML changes" onClick={()=>{
         if(view.current)view.current.dispatch({changes:{from:0,to:view.current.state.doc.length,insert:draft.before}});
         else{session.change(el,draft.before,draft.before);refresh();}
@@ -90,6 +91,6 @@ export function RenderedHTML(props:Props){
         title={'Save HTML · '+destination+' (⌘/Ctrl S)'} onClick={save}><Save size={14}/>Save</button>
     </div>
     {expanded && <div ref={host} className="dide-code-host" onKeyDown={e=>e.stopPropagation()}/>}
-    {(draft?.issue || draft?.error) && <p role="alert" className="dide-code-message">{draft.issue || draft.error}</p>}
+    {(draft?.issue || draft?.error || props.warning) && <p role="alert" className="dide-code-message">{draft?.issue || draft?.error || props.warning}</p>}
   </section>;
 }

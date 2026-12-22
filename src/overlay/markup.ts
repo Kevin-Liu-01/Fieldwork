@@ -2,6 +2,7 @@ import DOMPurify from 'dompurify';
 import morphdom from 'morphdom';
 import {htmlLanguage} from '@codemirror/lang-html';
 import type {HTMLSource} from './sourceEditor.js';
+import {reactLocation,rewriteJSX} from './jsxMarkup.js';
 
 const hidden='[data-design-ide],script,style,input[type=hidden],nextjs-portal';
 export function markup(el:HTMLElement){
@@ -63,13 +64,22 @@ function parse(el:HTMLElement,text:string){
 
 export function exactSource(el:HTMLElement,match?:HTMLSource,before?:string){
   if(!match)return;
+  if(/\.[jt]sx$/.test(match.file))return match;
   try{
     const original=before===undefined?el:parse(el,before);
     if(parse(el,match.before.slice(match.from,match.to)).isEqualNode(original))return match;
   }catch{ /* A dynamic element is not a safe source replacement. */ }
 }
 
-function preview(el:HTMLElement,text:string){
+export function jsxDraft(el:HTMLElement,source?:HTMLSource,draft?:Draft){
+  if(!source || !draft || draft.issue || !/\.[jt]sx$/.test(source.file))return;
+  const {file,before,from,to}=source;
+  try{
+    return {code:rewriteJSX(file,before.slice(from,to),parse(el,draft.before),parse(el,draft.text))};
+  }catch(error){return {issue:(error as Error).message};}
+}
+
+export function preview(el:HTMLElement,text:string){
   const root=parse(el,text);
   if(el.isEqualNode(root))return;
   const reserved=new WeakMap<Node,symbol>();
@@ -131,6 +141,9 @@ export class MarkupSession {
     for(const [key,text] of patches){
       try{
         const el=page.querySelector<HTMLElement>(key);
+        // Pre-JSX versions saved rendered HTML in localStorage. Don't put
+        // those snapshots back over React's current source on every reload.
+        if(el && !this.drafts.has(key) && reactLocation(el))continue;
         if(el && page.body.contains(el) && !el.closest('[data-design-ide]'))preview(el,text);
       }catch{ /* A new page revision may no longer support this patch. */ }
     }
@@ -150,12 +163,15 @@ export class MarkupSession {
     }catch(e){draft.issue=(e as Error).message;}
   }
 
-  async save(key:string,source:HTMLSource|undefined,write:(source:HTMLSource,text:string)=>Promise<void>){
+  async save(key:string,source:HTMLSource|undefined,write:(source:HTMLSource,text:string)=>Promise<void>,jsx?:string){
     const draft=this.drafts.get(key);
     if(!draft || draft.busy || draft.issue)return;
     draft.busy=true;
     try{
-      if(source)await write(source,draft.text);
+      if(source){
+        if(/\.[jt]sx$/.test(source.file) && !jsx)throw Error('No matching JSX draft. Review the source.');
+        await write(source,jsx??draft.text);
+      }
       else{
         const patches=new Map(this.saved);
         patches.delete(key);

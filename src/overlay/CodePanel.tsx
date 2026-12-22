@@ -4,7 +4,8 @@ import {Compartment,EditorState,StateEffect,StateField,Transaction} from '@codem
 import type {EditRange} from '../protocol.js';
 import {AgentMark} from './AgentMark.js';
 import {RenderedHTML} from './RenderedHTML.js';
-import {exactSource,markupKey,type MarkupSession} from './markup.js';
+import {exactSource,jsxDraft,markupKey,type MarkupSession} from './markup.js';
+import {reactLocation} from './jsxMarkup.js';
 import {defaultKeymap,history,historyKeymap,indentWithTab,undo,redo} from '@codemirror/commands';
 import {bracketMatching,syntaxHighlighting,HighlightStyle} from '@codemirror/language';
 import {search,searchKeymap,openSearchPanel} from '@codemirror/search';
@@ -168,7 +169,10 @@ export function CodePanel({source,el,page,selector,original,compare,session,refr
     const apply=(text:string)=>{
       if(!cancelled)setFragment({id,prefix,suffix,before:buffer.text,local,pretty:text.trim().replace(/\r\n?/g,'\n')});
     };
-    void source.format(buffer.file,raw).then(apply,()=>apply(raw));
+    // A standalone JSX expression formats as a statement (trailing ";"),
+    // which would corrupt a nested JSX child or a parenthesized return.
+    if(/\.[jt]sx$/.test(buffer.file))apply(raw);
+    else void source.format(buffer.file,raw).then(apply,()=>apply(raw));
     return ()=>{cancelled=true;};
   },[canFocus,full,buffer,initial,busy,id,slice,source.format,location]);
   const formatFile=async()=>{
@@ -178,7 +182,7 @@ export function CodePanel({source,el,page,selector,original,compare,session,refr
     setFormatting(true);setFormatError('');
     try {
       const formatted=await source.format(buffer.file,doc.toString());
-      const next=slice?formatted.trimEnd():formatted;
+      const next=slice && /\.[jt]sx$/.test(buffer.file)?formatted.trimEnd().replace(/;$/,''):slice?formatted.trimEnd():formatted;
       if(view.current!==editor || editor.state.doc!==doc)return;
       if(next!==doc.toString())editor.dispatch({changes:{from:0,to:doc.length,insert:next},
         selection:{anchor:Math.min(editor.state.selection.main.head,next.length)}});
@@ -227,21 +231,28 @@ export function CodePanel({source,el,page,selector,original,compare,session,refr
   useEffect(()=>{setSavedHTML('');},[key,session]);
   const file=useMemo(()=>draft?.source ?? (target?exactSource(target,source.htmlMatch,draft?.before):undefined),
     [target,source.htmlMatch,draft]);
-  const blocked=busy || !!draft?.busy || !!draft?.issue || source.finding;
+  const jsx=useMemo(()=>target?jsxDraft(target,file,draft):undefined,[target,file,draft?.text,draft?.issue]);
+  const component=!!el && !!reactLocation(el) && !file && !source.finding;
+  const warning=jsx?.issue || (draft && component?'No unique JSX source. Select an enabled component or edit its file directly.':'');
+  const blocked=busy || !!draft?.busy || !!draft?.issue || !!warning || source.finding;
   const saveHTML=async()=>{
     if(!draft || blocked || (file && dirty && buffer?.file===file.file))return;
-    const pending=session.save(key,file,source.saveHTML);
+    const pending=session.save(key,file,source.saveHTML,jsx?.code);
     refreshHTML();
     if(await pending)setSavedHTML(key);
     refreshHTML();
   };
-  const markup=inspecting && target && !(dirty && buffer?.file.endsWith('.html')) &&
+  const sameFile=!!file && file.file===buffer?.file;
+  const showJSX=sameFile && !!draft && /\.[jt]sx$/.test(file.file);
+  const snippet=showJSX ? jsx?.code??file.before.slice(file.from,file.to):'';
+  const markup=inspecting && target && !(dirty && (sameFile || buffer?.file.endsWith('.html'))) &&
     <RenderedHTML el={target} colors={colors} session={session} target={key} file={file}
+      warning={warning} destination={source.finding?'Locating…':component?'Preview only':undefined}
       refresh={()=>{setSavedHTML('');refreshHTML();}} save={saveHTML} saved={savedHTML===key} disabled={blocked}/>;
   if(!buffer)return <>{markup}<div role="status" className="dide-code-message">{error || 'Opening source…'}{error&&<button onClick={()=>open()}>Retry</button>}</div></>;
   const issue=error || buffer.issue || formatError;
   const label=source.incoming?'Not yet saved':busy || draft?.busy?'Working…':draft?.issue?'Check HTML':
-    draft?.error?'Save failed':draft?'Live preview':dirty?(css ? original?'Original':'Live preview':'Unsaved'):
+    draft?.error?'Save failed':warning?'Preview only':draft || source.jsxLive?'Live preview':dirty?(css ? original?'Original':'Live preview':'Unsaved'):
     saved || (key && savedHTML===key)?'Saved':'In sync';
   const saveChanges=async()=>{
     if(dirty && await save()===undefined)return;
@@ -258,7 +269,7 @@ export function CodePanel({source,el,page,selector,original,compare,session,refr
         {file.endsWith('.css')?'CSS':file.endsWith('.html')?'HTML':'Code'} · {file.split('/').at(-1)}</button>)}
       {!source.matches.length && <small>{source.finding?'Finding source…':'No direct source match. Browse files below.'}</small>}
     </div>}
-    {!source.incoming && <div className="dide-code-scope">
+    {showJSX?<small>Preview · {file.file} · {file.before.slice(0,file.from).split('\n').length}</small>:!source.incoming && <div className="dide-code-scope">
       {canFocus && <div className="dide-btn-row">
         <button aria-pressed={!!slice} disabled={dirty && !slice && initial!==buffer.text} onClick={()=>setFull(false)}>Selection</button>
         <button aria-pressed={!slice} onClick={()=>{setFull(true);setFragment(undefined);}}>Full file</button>
@@ -277,9 +288,9 @@ export function CodePanel({source,el,page,selector,original,compare,session,refr
           {files.filter(file=>!source.touched.some(edit=>edit.file===file)).map(file=><option key={file}>{file}</option>)}
         </select><ChevronDown size={13}/></label>:<b>Local CSS</b>}
         {dirty && <i title="Unsaved changes"/>}
-        <button aria-label="Search code" title="Search code" onClick={()=>{source.pause();if(view.current)openSearchPanel(view.current);}}><Search size={15}/></button>
+        {!showJSX && <button aria-label="Search code" title="Search code" onClick={()=>{source.pause();if(view.current)openSearchPanel(view.current);}}><Search size={15}/></button>}
         <button aria-label="Copy source" title="Copy source" onClick={async()=>{
-          try {await navigator.clipboard.writeText(view.current?.state.doc.toString()??buffer.text);setCopied(true);setTimeout(()=>setCopied(false),1500);}
+          try {await navigator.clipboard.writeText(showJSX?snippet:view.current?.state.doc.toString()??buffer.text);setCopied(true);setTimeout(()=>setCopied(false),1500);}
           catch {view.current?.dispatch({selection:{anchor:0,head:view.current.state.doc.length}});view.current?.focus();}
         }}>{copied?<Check size={15}/>:<Copy size={15}/>}</button>
       </div>
@@ -294,7 +305,8 @@ export function CodePanel({source,el,page,selector,original,compare,session,refr
           <small>{source.touched.length} file{source.touched.length===1?'':'s'}</small>}
       </div>}
       {slice?.local && <small className="dide-local-note">Edits add a rule for this element only.</small>}
-      {draft && buffer.file.endsWith('.html')?
+      {showJSX?<ReplayEditor file={file.file} text={snippet} cursor={snippet.length} pause={()=>{}}/>:
+        draft && (sameFile || buffer.file.endsWith('.html'))?
         <p className="dide-code-message">Save or discard the HTML above to edit the full file.</p>:
         <Editor source={source} view={view} pos={location?.pos??0} jump={selector+':'+match} slice={slice}/>}
 
@@ -329,7 +341,7 @@ export function CodePanel({source,el,page,selector,original,compare,session,refr
         <Save size={15}/>{draft && dirty?'Save both':'Save'}</button>}
     </div>}
     {!files.length && <small>CSS preview only. Enable liveSources in the Vite plugin to edit project files.</small>}
-    {!css && <label className="dide-auto-save"><input type="checkbox" checked={source.auto}
+    {!css && !showJSX && <label className="dide-auto-save"><input type="checkbox" checked={source.auto}
       onChange={e=>source.setAuto(e.target.checked)}/> Auto-save to project after typing</label>}
   </section>;
 }
