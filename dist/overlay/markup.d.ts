@@ -2,11 +2,10 @@ import type { HTMLSource } from './sourceEditor.js';
 export declare function markup(el: HTMLElement): string;
 export declare function exactSource(el: HTMLElement, match?: HTMLSource, before?: string): HTMLSource | undefined;
 export declare function jsxDraft(el: HTMLElement, source?: HTMLSource, draft?: Draft): {
-    code: string;
-    issue?: undefined;
-} | {
-    issue: string;
-    code?: undefined;
+    source?: HTMLSource;
+    code?: string;
+    issue?: string;
+    label?: string;
 } | undefined;
 export declare function preview(el: HTMLElement, text: string): void;
 export declare function markupKey(el: HTMLElement): string;

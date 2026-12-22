@@ -104,7 +104,7 @@ function serialized(node) {
 }
 // Apply only changed ranges. In particular, a rendered button never contains
 // its onClick function, key, ref, spread props or the original state variables.
-export function rewriteJSX(file, original, before, after) {
+export function rewriteJSX(file, original, before, after, values = []) {
     const edits = [];
     const tree = language(file).parser.parse(original);
     const root = tree.topNode.getChild('ExpressionStatement')?.getChild('JSXElement');
@@ -122,6 +122,10 @@ export function rewriteJSX(file, original, before, after) {
                 continue;
             const attr = props.get(prop(name));
             const expression = attr?.getChild('JSXEscape');
+            if (expression && name !== 'style' && value !== null && left.hasAttribute(name)) {
+                values.push({ expression: read(original, expression).slice(1, -1).trim(), before: left.getAttribute(name), after: value });
+                continue;
+            }
             const object = expression?.getChild('ObjectExpression');
             const literalStyle = name === 'style' && object && !/\/\*|\/\//.test(read(original, object)) &&
                 object.getChildren('Property').every(p => ['PropertyDefinition', 'String'].includes(p.firstChild?.name ?? '') &&
@@ -148,6 +152,18 @@ export function rewriteJSX(file, original, before, after) {
             if (child.name === 'JSXText' && !compact(read(original, child)) && read(original, child).includes('\n'))
                 continue;
             children.push(child);
+        }
+        const expressions = children.filter(c => c.name === 'JSXEscape');
+        if (expressions.length === 1 && children.every(c => c.name === 'JSXText' || c.name === 'JSXEscape') &&
+            !left.childElementCount && !right.childElementCount) {
+            const expr = expressions[0];
+            const prefix = original.slice(tag.to, expr.from), suffix = original.slice(expr.to, end);
+            const prev = left.textContent, next = right.textContent;
+            if ([prev, next].every(s => s.startsWith(prefix) && s.endsWith(suffix) && s.length >= prefix.length + suffix.length)) {
+                values.push({ expression: read(original, expr).slice(1, -1).trim(),
+                    before: prev.slice(prefix.length, prev.length - suffix.length), after: next.slice(prefix.length, next.length - suffix.length) });
+                return;
+            }
         }
         if (close && a.length === b.length && a.length === children.length && a.every((c, i) => c.nodeName === b[i].nodeName)) {
             children.forEach((child, i) => {
@@ -191,6 +207,8 @@ export function rewriteJSX(file, original, before, after) {
             edits.push({ from: tag.lastChild.from, to: tag.to, insert: '>' + insert + '</' + left.localName + '>' });
     }
     visit(root, before, after);
+    if (values.length && edits.length)
+        unsupported('Edit record data separately from shared JSX.');
     let output = original;
     for (const edit of edits.sort((a, b) => b.from - a.from || b.to - a.to))
         output = output.slice(0, edit.from) + edit.insert + output.slice(edit.to);

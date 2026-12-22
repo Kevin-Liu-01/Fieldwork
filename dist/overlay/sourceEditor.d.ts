@@ -1,3 +1,4 @@
+import { traceValues } from './valueTrace.js';
 import type { AgentEdit, Writing } from '../protocol.js';
 type Buffer = {
     file: string;
@@ -12,6 +13,8 @@ export type HTMLSource = {
     before: string;
     from: number;
     to: number;
+    key?: string;
+    trace?: ReturnType<typeof traceValues>;
 };
 export type Payload = {
     action: 'list' | 'read' | 'save' | 'format';
