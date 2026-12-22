@@ -3,12 +3,13 @@ import {selectionDraft} from './cssDraft.js';
 import {cssLanguage} from '@codemirror/lang-css';
 import {sourceLocation} from './sourceLocation.js';
 import {jsxLocations,jsxPreview,reactLocation} from './jsxMarkup.js';
+import {instanceKey,traceValues} from './valueTrace.js';
 import {markup,preview as previewElement} from './markup.js';
 import type {AgentEdit,Writing} from '../protocol.js';
 
 type Buffer = {file:string; before:string; text:string; preview:string; issue?:string};
 export type EditorBuffer = Buffer;
-export type HTMLSource={file:string;before:string;from:number;to:number};
+export type HTMLSource={file:string;before:string;from:number;to:number;key?:string;trace?:ReturnType<typeof traceValues>};
 export type Payload = {action:'list'|'read'|'save'|'format'; file?:string; before?:string; text?:string};
 async function projectRequest(base:string, payload:Payload,signal?:AbortSignal) {
   const res=await fetch(base+'/api/inspect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal});
@@ -104,6 +105,7 @@ export function useSourceEditor(base:string,page:Document,enabled:boolean,compar
   const [touched,setTouched]=useState<AgentEdit[]>(recovery?.edit?[recovery.edit]:[]);
   const [pending,setPending]=useState<Writing>();
   const [result,setResult]=useState<{element:HTMLElement;files:string[];html?:HTMLSource}>();
+  const [traceRevision,retrace]=useState(0);
   const matches=result?.element===selected ? result.files : [];
   const finding=!!selected && enabled && (!running || paused) && result?.element!==selected;
   const stream=useRef<Writing>();
@@ -269,9 +271,11 @@ export function useSourceEditor(base:string,page:Document,enabled:boolean,compar
     const {signal}=controller;
     void (async()=>{
       const {files}=await request(base,{action:'list'},signal);
+      const modules=new Map<string,string>();
       const result=await Promise.all(files.slice(0,32).map(async file=>{
         try {
           const {text}=await request(base,{action:'read',file},signal);
+          if(/\.[jt]sx?$/.test(file))modules.set(file,text);
           const jsx=jsxLocations(selected,file,text);
           const hit=jsx[0]??sourceLocation(selected,file,text).find(h=>h.rank>0);
           if(hit){
@@ -286,10 +290,15 @@ export function useSourceEditor(base:string,page:Document,enabled:boolean,compar
       const react=reactLocation(selected);
       const sources=found.filter(item=>item.html && (react ? /\.[jt]sx$/.test(item.file):item.file.endsWith('.html')));
       const unique=!sources[0]?.ambiguous && (sources.length===1 || react && sources[0]?.rank>sources[1]?.rank);
-      setResult({element:selected,files:found.map(m=>m.file),html:unique?sources[0]?.html:undefined});
+      const html:HTMLSource|undefined=unique?sources[0]?.html:undefined;
+      if(html && react){
+        html.key=instanceKey(selected);
+        html.trace=traceValues(modules,html,html.key);
+      }
+      setResult({element:selected,files:found.map(m=>m.file),html});
     })().catch(()=>{if(!signal.aborted)setResult({element:selected,files:[]});});
     return ()=>controller.abort();
-  },[enabled || styles,selected,base,running,paused]);
+  },[enabled || styles,selected,base,running,paused,traceRevision]);
 
   const restore=useRef(recovery);
   useEffect(()=>{
@@ -407,6 +416,7 @@ export function useSourceEditor(base:string,page:Document,enabled:boolean,compar
   const saveHTML=async({file,before,from,to}:HTMLSource,fragment:string)=>{
     const text=before.slice(0,from)+fragment+before.slice(to);
     await request(base,{action:'save',file,before,text});
+    if(/\.[jt]sx?$/.test(file))retrace(n=>n+1);
     setBuffer(prev=>prev?.file===file && prev.text===before?{file,before:text,text,preview:text}:prev);
     if(buffer?.file===file)setGeneration(v=>v+1);
     setResult(prev=>prev?.element===selected && prev?.html?.file===file ?

@@ -232,22 +232,23 @@ export function CodePanel({source,el,page,selector,original,compare,session,refr
   const file=useMemo(()=>draft?.source ?? (target?exactSource(target,source.htmlMatch,draft?.before):undefined),
     [target,source.htmlMatch,draft]);
   const jsx=useMemo(()=>target?jsxDraft(target,file,draft):undefined,[target,file,draft?.text,draft?.issue]);
+  const destination=jsx?.source??file;
   const component=!!el && !!reactLocation(el) && !file && !source.finding;
   const warning=jsx?.issue || (draft && component?'No unique JSX source. Select an enabled component or edit its file directly.':'');
-  const blocked=busy || !!draft?.busy || !!draft?.issue || !!warning || source.finding;
+  const blocked=busy || !!draft?.busy || !!draft?.issue || !!warning || source.finding || !!(dirty && jsx?.source?.file===buffer?.file);
   const saveHTML=async()=>{
     if(!draft || blocked || (file && dirty && buffer?.file===file.file))return;
-    const pending=session.save(key,file,source.saveHTML,jsx?.code);
+    const pending=session.save(key,destination,source.saveHTML,jsx?.code);
     refreshHTML();
     if(await pending)setSavedHTML(key);
     refreshHTML();
   };
   const sameFile=!!file && file.file===buffer?.file;
-  const showJSX=sameFile && !!draft && /\.[jt]sx$/.test(file.file);
+  const showJSX=!!file && (sameFile || !!jsx?.source && !dirty) && !!draft && /\.[jt]sx$/.test(file.file);
   const snippet=showJSX ? jsx?.code??file.before.slice(file.from,file.to):'';
   const markup=inspecting && target && !(dirty && (sameFile || buffer?.file.endsWith('.html'))) &&
     <RenderedHTML el={target} colors={colors} session={session} target={key} file={file}
-      warning={warning} destination={source.finding?'Locating…':component?'Preview only':undefined}
+      warning={warning} destination={source.finding?'Locating…':component?'Preview only':jsx?.source?.file.split('/').at(-1)}
       refresh={()=>{setSavedHTML('');refreshHTML();}} save={saveHTML} saved={savedHTML===key} disabled={blocked}/>;
   if(!buffer)return <>{markup}<div role="status" className="dide-code-message">{error || 'Opening source…'}{error&&<button onClick={()=>open()}>Retry</button>}</div></>;
   const issue=error || buffer.issue || formatError;
@@ -269,7 +270,7 @@ export function CodePanel({source,el,page,selector,original,compare,session,refr
         {file.endsWith('.css')?'CSS':file.endsWith('.html')?'HTML':'Code'} · {file.split('/').at(-1)}</button>)}
       {!source.matches.length && <small>{source.finding?'Finding source…':'No direct source match. Browse files below.'}</small>}
     </div>}
-    {showJSX?<small>Preview · {file.file} · {file.before.slice(0,file.from).split('\n').length}</small>:!source.incoming && <div className="dide-code-scope">
+    {showJSX && destination?<small>{jsx?.label??'Preview'} · {destination.file}:{destination.before.slice(0,destination.from).split('\n').length}</small>:!source.incoming && <div className="dide-code-scope">
       {canFocus && <div className="dide-btn-row">
         <button aria-pressed={!!slice} disabled={dirty && !slice && initial!==buffer.text} onClick={()=>setFull(false)}>Selection</button>
         <button aria-pressed={!slice} onClick={()=>{setFull(true);setFragment(undefined);}}>Full file</button>
@@ -279,8 +280,8 @@ export function CodePanel({source,el,page,selector,original,compare,session,refr
     </div>}
     <div className="dide-code-box">
       <div className="dide-file-bar">
-        {css ? <strong>CSS</strong> : <Code size={16}/>}
-        {files.length ? <label><select aria-label="Project file" disabled={busy || !!draft} value={buffer.file}
+        {css && !showJSX ? <strong>CSS</strong> : <Code size={16}/>}
+        {files.length ? <label><select aria-label="Project file" disabled={busy || !!draft} value={showJSX?destination?.file:buffer.file}
           onChange={e=>dirty?setConfirm(e.target.value):reset(e.target.value)}>
           {source.touched.length>0 && <optgroup label="Edited by Codex">
             {source.touched.map(({file,line})=><option key={file} value={file}>{file} · {line}</option>)}
@@ -305,7 +306,7 @@ export function CodePanel({source,el,page,selector,original,compare,session,refr
           <small>{source.touched.length} file{source.touched.length===1?'':'s'}</small>}
       </div>}
       {slice?.local && <small className="dide-local-note">Edits add a rule for this element only.</small>}
-      {showJSX?<ReplayEditor file={file.file} text={snippet} cursor={snippet.length} pause={()=>{}}/>:
+      {showJSX?<ReplayEditor file={destination!.file} text={snippet} cursor={snippet.length} pause={()=>{}}/>:
         draft && (sameFile || buffer.file.endsWith('.html'))?
         <p className="dide-code-message">Save or discard the HTML above to edit the full file.</p>:
         <Editor source={source} view={view} pos={location?.pos??0} jump={selector+':'+match} slice={slice}/>}

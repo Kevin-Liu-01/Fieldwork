@@ -3,6 +3,7 @@ import morphdom from 'morphdom';
 import {htmlLanguage} from '@codemirror/lang-html';
 import type {HTMLSource} from './sourceEditor.js';
 import {reactLocation,rewriteJSX} from './jsxMarkup.js';
+import {instanceKey,patchValues,type ValueChange} from './valueTrace.js';
 
 const hidden='[data-design-ide],script,style,input[type=hidden],nextjs-portal';
 export function markup(el:HTMLElement){
@@ -71,11 +72,17 @@ export function exactSource(el:HTMLElement,match?:HTMLSource,before?:string){
   }catch{ /* A dynamic element is not a safe source replacement. */ }
 }
 
-export function jsxDraft(el:HTMLElement,source?:HTMLSource,draft?:Draft){
+export function jsxDraft(el:HTMLElement,source?:HTMLSource,draft?:Draft):{source?:HTMLSource;code?:string;issue?:string;label?:string}|undefined{
   if(!source || !draft || draft.issue || !/\.[jt]sx$/.test(source.file))return;
   const {file,before,from,to}=source;
   try{
-    return {code:rewriteJSX(file,before.slice(from,to),parse(el,draft.before),parse(el,draft.text))};
+    const changes:ValueChange[]=[];
+    const code=rewriteJSX(file,before.slice(from,to),parse(el,draft.before),parse(el,draft.text),changes);
+    if(changes.length){
+      if(source.key!==instanceKey(el))throw Error('The selected record changed. Select it again.');
+      return patchValues(source.trace,changes);
+    }
+    return {code,source:undefined,label:undefined};
   }catch(error){return {issue:(error as Error).message};}
 }
 
@@ -111,7 +118,9 @@ export function markupKey(el:HTMLElement){
     for(let p=n.previousElementSibling;p;p=p.previousElementSibling)if(p.localName===n.localName)index++;
     parts.unshift(n.localName+':nth-of-type('+index+')');
   }
-  return parts.join(' > ');
+  const selector=parts.join(' > ');
+  const key=instanceKey(el);
+  return key===undefined?selector:selector+'\0'+key;
 }
 
 type Draft={before:string;text:string;preview:string;source?:HTMLSource;issue?:string;error?:string;busy?:boolean};
@@ -140,7 +149,8 @@ export class MarkupSession {
     const patches=original?new Map(Array.from(this.drafts,([key,draft])=>[key,draft.before])):this.snapshot();
     for(const [key,text] of patches){
       try{
-        const el=page.querySelector<HTMLElement>(key);
+        const el=page.querySelector<HTMLElement>(key.split('\0')[0]);
+        if(el && this.drafts.has(key) && markupKey(el)!==key)continue;
         // Pre-JSX versions saved rendered HTML in localStorage. Don't put
         // those snapshots back over React's current source on every reload.
         if(el && !this.drafts.has(key) && reactLocation(el))continue;
