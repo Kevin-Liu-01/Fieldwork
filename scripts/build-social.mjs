@@ -7,7 +7,7 @@ process.chdir(fileURLToPath(new URL('../',import.meta.url)));
 const data = async (path,type) => 'data:'+type+';base64,'+(await readFile(path)).toString('base64');
 const font = await data('node_modules/@katagami/fonts/files/KatagamiRound.woff2','font/woff2');
 const mountain = await data('examples/vite-app/seceda.jpg','image/jpeg');
-const mark = (await readFile('assets/fieldwork-mark.svg','utf8')).replaceAll('#17212a','#faf8f1').replace('#e46e52','#ff7857');
+const mark = (await readFile('assets/fieldwork-mark.svg','utf8')).replace('#17212a','#f6f7fb').replace('#2498ff','#7fc5ff');
 const browser = await chromium.launch({channel:process.env.CHROME_CHANNEL || 'chrome'});
 try {
   const page = await browser.newPage();
@@ -38,6 +38,6 @@ try {
     await page.screenshot({path,quality:94});
   }
   await page.setViewportSize({width:180,height:180});
-  await page.setContent('<body style="margin:0;background:#17212a">'+mark+'</body>');
+  await page.setContent('<body style="margin:0;background:#202124;display:grid;place-items:center;height:100vh"><div style="width:136px;line-height:0">'+mark+'</div></body>');
   await page.screenshot({path:'assets/apple-touch-icon.png'});
 } finally {await browser.close();}

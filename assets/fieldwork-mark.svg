@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-labelledby="title">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 24" fill="#17212a" role="img" aria-labelledby="title">
   <title id="title">Fieldwork</title>
-  <rect x="2.5" y="2.5" width="27" height="27" rx="8" fill="none" stroke="#17212a" stroke-width="1.4"/>
-  <path d="M9.5 23.5V10.5A2.5 2.5 0 0 1 12 8h11M9.5 15.5h10" fill="none" stroke="#17212a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="23.5" cy="23.5" r="2.5" fill="#e46e52" stroke="#faf8f1" stroke-width="1"/>
+  <path d="M1 2.6 5.8 1v22L1 21.4z"/>
+  <path fill="#2498ff" d="M8.3 1H32l-3 4.8H12zM16 9.6H29l-3 4.8H16zM12 18.2H32L29 23H8.3z"/>
+  <path d="M8.3 1a11 11 0 0 1 0 22v-4.8a6.2 6.2 0 0 0 0-12.4z"/>
 </svg>
