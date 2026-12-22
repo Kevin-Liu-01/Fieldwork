@@ -40,4 +40,14 @@ describe('selection inspector',()=>{
     expect(hits).toHaveLength(1);
     expect(css.slice(hits[0].pos,hits[0].end)).toBe('a {color:red}');
   });
+  it('does not jump to an arbitrary HTML sibling, script or URL',()=>{
+    const el={localName:'button',textContent:'Two',classList:{contains:(c:string)=>c==='card'},
+      ownerDocument:{defaultView:{}}} as unknown as HTMLElement;
+    const one='<button class="card">One</button>',two='<button class="card">Two</button>';
+    const text='<link href="/card.css"><script>const card="Two"</script>'+one+two;
+    const [hit]=sourceLocation(el,'index.html',text);
+    expect(text.slice(hit.pos,hit.end)).toBe(two);
+    expect(sourceLocation(el,'index.html',text+two)).toEqual([]);
+    expect(sourceLocation(el,'index.html','<a class="card">Two</a>')).toEqual([]);
+  });
 });
