@@ -13,6 +13,8 @@ import {compactRecording} from '../dist/replayClock.js';
 import {playRecording} from '../dist/overlay/replayState.js';
 
 const model=process.env.DESIGN_IDE_MODEL||'gpt-6-luna';
+const markup=process.env.FIELDWORK_MARKUP==='1';
+const agent=markup?'none':'codex';
 async function check({name,next,file,root,url,daemon,browser,write}){
   const page=await browser.newPage({viewport:{width:1280,height:850}});
   page.setDefaultTimeout(10000);
@@ -143,7 +145,7 @@ async function run(next){
   const temp=await realpath(await mkdtemp(join(turbo?process.cwd():tmpdir(),'fieldwork-ui-')));
   const root=join(temp,'site');
   const write=(file,text)=>writeFile(join(root,file),text);
-  const file=next?'app/Picker.tsx':'src/Picker.tsx';
+  const file=next?'app/Picker.tsx':markup?'src/Picker.jsx':'src/Picker.tsx';
   const port=next?15903:15902,daemon=next?19086:19085;
   const url='http://127.0.0.1:'+port;
   const children=[];
@@ -157,7 +159,7 @@ async function run(next){
     if(!turbo)await symlink(resolve('node_modules'),join(temp,'node_modules'),'dir');
     await mkdir(join(root,next?'app':'src'),{recursive:true});
     await write('package.json',JSON.stringify({name:'ui-replay',private:true}));
-    await write(file,next?picker:source);
+    await write(file,next?picker:markup?source.replace(':{label?:string}',''):source);
     if(next){
       await write('app/copy.ts','export const caption=(label:string)=>label;\n');
       await write('next.config.mjs','export default '+JSON.stringify({devIndicators:false,...(turbo?{turbopack:{root:process.cwd()}}:{})})+';');
@@ -172,7 +174,7 @@ export default async function Page(){
     <Picker {...props}/>
   </main>;
 }`);
-      launch('dist/cli.js',['--port',String(daemon),'--origin',url,'--agent','codex','--model',model,'--sources','auto']);
+      launch('dist/cli.js',['--port',String(daemon),'--origin',url,'--agent',agent,'--model',model,'--sources','auto']);
       launch('node_modules/next/dist/bin/next',['dev',...(process.env.TURBO?[]:['--webpack']),'--hostname','127.0.0.1','--port',String(port)]);
       for(let i=0;i<120;i++){
         if(children.some(c=>c.exitCode!==null))throw Error('Test server exited');
@@ -186,12 +188,13 @@ export default async function Page(){
 import Picker from "./Picker";
 createRoot(document.getElementById("root")!).render(<Picker/>);`);
       vite=await createServer({root,configFile:false,esbuild:{jsx:'automatic'},optimizeDeps:{include:['react/jsx-dev-runtime','react-dom/client','react']},plugins:[
-        designIDE({port:daemon,agentProvider:'codex',liveSources:'auto',codexModel:model})
+        designIDE({port:daemon,agentProvider:agent,liveSources:'auto',codexModel:model})
       ],server:{host:'127.0.0.1',port,strictPort:true}});
       await vite.listen();
     }
     browser=await chromium.launch({channel:process.env.CHROME_CHANNEL||'chrome'});
-    await check({name,next,file,root,url,daemon,browser,write});
+    const test=markup?(await import('./check-jsx.mjs')).checkJSX:check;
+    await test({name,next,file,root,url,daemon,browser,write});
   }finally{
     await browser?.close();
     await vite?.close();

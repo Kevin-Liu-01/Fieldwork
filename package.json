@@ -40,6 +40,7 @@
     "test:recording": "node scripts/test-recording.mjs",
     "test:live-replay": "node scripts/test-live-replay.mjs",
     "test:frameworks": "node scripts/test-framework-replay.mjs",
+    "test:jsx": "FIELDWORK_MARKUP=1 node scripts/test-framework-replay.mjs",
     "build:demo": "node scripts/build-demo.mjs",
     "check": "npm run type-check && npm test && npm run build",
     "example": "npm --prefix examples/vite-app run dev -- --host 127.0.0.1"

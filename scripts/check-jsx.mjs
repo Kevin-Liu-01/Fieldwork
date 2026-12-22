@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {join,basename} from 'node:path';
+
+export async function checkJSX({name,file,root,url,browser}){
+  const page=await browser.newPage({viewport:{width:1440,height:900}});
+  page.setDefaultTimeout(9000);
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  const button=name=>page.getByRole('button',{name,exact:true});
+  const read=()=>readFile(join(root,file),'utf8');
+  const original=await read();
+  await page.addInitScript(()=>{
+    const previous='fieldwork:html:http://127.0.0.1:'+(location.port==='15902'?19085:19086)+'/';
+    localStorage.setItem(previous,JSON.stringify([['#add','<button id="add">Stale override</button>']]));
+  });
+  await page.goto(url);
+  await button('Show sidebar').click();
+  await page.locator('#add').click();
+  assert.equal(await page.locator('#add').textContent(),'Add one');
+  await page.locator('.dide-view-switcher').getByRole('button',{name:'Code'}).click();
+  const bar=page.locator('.dide-markup');
+  const html=page.getByLabel('Rendered HTML',{exact:true});
+  const edit=async text=>{
+    await html.focus();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.insertText(text);
+  };
+  await bar.getByText(basename(file),{exact:true}).waitFor();
+  const source=page.locator('.dide-code-box .cm-content');
+  await page.getByLabel('Edit '+file,{exact:true}).waitFor();
+  await page.locator('.dide-code-scope button[aria-pressed=true]').filter({hasText:'Selection'}).waitFor();
+  const changeSource=async text=>{
+    await source.focus();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.insertText(text);
+  };
+  const slice=await source.innerText();
+  await changeSource(slice.replace('Add one','Try it'));
+  await page.locator('#add').filter({hasText:'Try it'}).waitFor();
+  assert.equal(await read(),original);
+  await page.keyboard.press('ControlOrMeta+z');
+  await page.locator('#add').filter({hasText:'Add one'}).waitFor();
+  await edit('<button id="add" class="cta" aria-label="Add progress" style="border-radius: 12px"><strong>Add more</strong></button>');
+  assert.equal(await page.locator('#add strong').textContent(),'Add more');
+  assert.equal(await read(),original);
+  await source.filter({hasText:'Add more'}).waitFor();
+  assert.match(await source.innerText(),/onClick/);
+  assert.equal(await bar.getByRole('alert').allTextContents().then(a=>a.join(' ')),'');
+  await button('Save HTML').click();
+  await page.waitForFunction(()=>!document.querySelector('.dide-markup i'));
+  const expected=original.replace(')}>Add one</button>',')} className="cta" aria-label="Add progress" style={{"borderRadius": "12px"}}><strong>Add more</strong></button>');
+  assert.notEqual(expected,original);
+  assert.equal(await read(),expected);
+  if(name==='Next.js'){
+    await page.locator('.dide-markup').getByText('Saved',{exact:true}).waitFor();
+    await edit('<button id="add" class="cta" aria-label="Add progress" style="border-radius: 16px"><strong>Next parcel</strong></button>');
+    await page.keyboard.press('ControlOrMeta+s');
+    await bar.getByText('Saved',{exact:true}).waitFor();
+    assert.equal(await read(),expected.replace('Add more','Next parcel').replace('12px','16px'));
+    await page.locator('#add strong').filter({hasText:'Next parcel'}).waitFor();
+    assert.equal(await page.locator('#add').textContent(),'Next parcel');
+  }
+  const fresh=await browser.newPage({viewport:{width:1440,height:900}});
+  fresh.setDefaultTimeout(10000);
+  fresh.on('pageerror',e=>errors.push(e.message));
+  await fresh.goto(url);
+  await fresh.locator('#add.cta strong').filter({hasText:name==='Next.js'?'Next parcel':'Add more'}).waitFor();
+  assert.equal(await fresh.locator('#add').evaluate(el=>el.style.borderRadius),name==='Next.js'?'16px':'12px');
+  await fresh.getByRole('button',{name:'Browse website'}).click();
+  await fresh.locator('#add').click();
+  await fresh.locator('#count').filter({hasText:'1'}).waitFor();
+  await fresh.getByRole('button',{name:'Show sidebar'}).click();
+  await fresh.getByRole('button',{name:'Select components',exact:true}).click();
+  await fresh.locator('#count').click();
+  await fresh.locator('.dide-view-switcher').getByRole('button',{name:'Code'}).click();
+  await fresh.locator('.dide-markup').getByText(basename(file),{exact:true}).waitFor();
+  await fresh.getByLabel('Rendered HTML',{exact:true}).focus();
+  await fresh.keyboard.press('ControlOrMeta+a');
+  await fresh.keyboard.insertText('<output id="count">42</output>');
+  await fresh.getByRole('alert').filter({hasText:'computed'}).waitFor();
+  assert.ok(await fresh.getByRole('button',{name:'Save HTML'}).isDisabled());
+  assert.match(await read(),/<output id="count">\{n\}<\/output>/);
+  await fresh.getByRole('button',{name:'Discard HTML changes'}).click();
+  assert.equal(await fresh.locator('#count').textContent(),'1');
+  await fresh.locator('#add').click();
+  await fresh.locator('.dide-markup').getByText(basename(file),{exact:true}).waitFor();
+  await fresh.getByLabel('Rendered HTML',{exact:true}).focus();
+  await fresh.keyboard.press('ControlOrMeta+a');
+  await fresh.keyboard.insertText('<button id="add" class="cta" aria-label="Add progress"><strong>Final</strong></button>');
+  const saved=await read();
+  await fresh.route('**/api/inspect',async route=>{
+    const payload=route.request().postDataJSON();
+    if(payload?.action==='save')payload.before+='/* stale */';
+    await route.continue({postData:JSON.stringify(payload)});
+  });
+  await fresh.getByRole('button',{name:'Save HTML'}).click();
+  await fresh.getByRole('alert').filter({hasText:'changed during the edit'}).waitFor();
+  assert.equal(await read(),saved);
+  assert.deepEqual(errors,[]);
+  console.log(name,file,'passed: live markup, no early write, exact JSX, fresh load and working stateful handler.');
+}
