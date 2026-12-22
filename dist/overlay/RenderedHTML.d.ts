@@ -1,7 +1,18 @@
 import React from 'react';
 import { type HighlightStyle } from '@codemirror/language';
-export declare function RenderedHTML({ el, colors }: {
+import { type MarkupSession } from './markup.js';
+import type { HTMLSource } from './sourceEditor.js';
+type Props = {
     el: HTMLElement;
     colors: HighlightStyle;
-}): React.JSX.Element;
+    session: MarkupSession;
+    target: string;
+    file?: HTMLSource;
+    refresh: () => void;
+    save: () => Promise<void>;
+    saved: boolean;
+    disabled: boolean;
+};
+export declare function RenderedHTML(props: Props): React.JSX.Element;
+export {};
 //# sourceMappingURL=RenderedHTML.d.ts.map

@@ -7,6 +7,12 @@ type Buffer = {
     issue?: string;
 };
 export type EditorBuffer = Buffer;
+export type HTMLSource = {
+    file: string;
+    before: string;
+    from: number;
+    to: number;
+};
 export type Payload = {
     action: 'list' | 'read' | 'save' | 'format';
     file?: string;
@@ -65,6 +71,8 @@ export declare function useSourceEditor(base: string, page: Document, enabled: b
     auto: boolean;
     setAuto: import("react").Dispatch<import("react").SetStateAction<boolean>>;
     loadCSS: (next: EditorBuffer) => void;
+    htmlMatch: HTMLSource | undefined;
+    saveHTML: ({ file, before, from, to }: HTMLSource, fragment: string) => Promise<void>;
     follow: (edit: AgentEdit) => boolean;
     begin: () => void;
     resume: () => void;

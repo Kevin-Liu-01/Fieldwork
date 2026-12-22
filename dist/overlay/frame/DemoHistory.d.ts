@@ -1,5 +1,6 @@
 import React from 'react';
 import type { EditorBuffer } from '../sourceEditor.js';
+import type { MarkupSession } from '../markup.js';
 import type { VersionRecord } from '../../protocol.js';
 import type { Viewport } from './viewport.js';
 export type VersionStep = {
@@ -11,6 +12,7 @@ export type VersionStep = {
 };
 export type DemoHistory = {
     active: string;
+    markup: MarkupSession;
     steps: Record<string, VersionStep[]>;
     initialReplay?: VersionRecord;
     load(id: string, buffer?: EditorBuffer): EditorBuffer;

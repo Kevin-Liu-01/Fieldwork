@@ -4,6 +4,7 @@ import { Decoration, EditorView, keymap, lineNumbers, highlightActiveLine, highl
 import { Compartment, EditorState, StateEffect, StateField, Transaction } from '@codemirror/state';
 import { AgentMark } from './AgentMark.js';
 import { RenderedHTML } from './RenderedHTML.js';
+import { exactSource, markupKey } from './markup.js';
 import { defaultKeymap, history, historyKeymap, indentWithTab, undo, redo } from '@codemirror/commands';
 import { bracketMatching, syntaxHighlighting, HighlightStyle } from '@codemirror/language';
 import { search, searchKeymap, openSearchPanel } from '@codemirror/search';
@@ -133,7 +134,7 @@ export function ReplayEditor({ file, text, cursor, pause }) {
             dirty: false, running: true, pause, change: () => { }, save: async () => undefined
         } });
 }
-export function CodePanel({ source, el, page, selector, original, compare }) {
+export function CodePanel({ source, el, page, selector, original, compare, session, refreshHTML }) {
     const { files, buffer, busy, dirty, saved, error, css, open, save } = source;
     const view = useRef(null);
     const [match, setMatch] = useState(0);
@@ -204,6 +205,8 @@ export function CodePanel({ source, el, page, selector, original, compare }) {
         if (dirty)
             return;
         const file = source.matches.find(f => f.endsWith('.css')) ?? source.matches[0];
+        if (file.endsWith('.html') && css)
+            return;
         if (!source.matches.includes(buffer?.file ?? '') || source.highlight)
             void open(file);
         else if (view.current && location)
@@ -238,14 +241,38 @@ export function CodePanel({ source, el, page, selector, original, compare }) {
     };
     const inspecting = !source.running || source.paused;
     const target = el ?? (!selector && page?.body);
-    const markup = inspecting && target && _jsx(RenderedHTML, { el: target, colors: colors });
+    const key = target ? markupKey(target) : '';
+    const draft = session.drafts.get(key);
+    const [savedHTML, setSavedHTML] = useState('');
+    useEffect(() => { setSavedHTML(''); }, [key, session]);
+    const file = useMemo(() => draft?.source ?? (target ? exactSource(target, source.htmlMatch, draft?.before) : undefined), [target, source.htmlMatch, draft]);
+    const blocked = busy || !!draft?.busy || !!draft?.issue || source.finding;
+    const saveHTML = async () => {
+        if (!draft || blocked || (file && dirty && buffer?.file === file.file))
+            return;
+        const pending = session.save(key, file, source.saveHTML);
+        refreshHTML();
+        if (await pending)
+            setSavedHTML(key);
+        refreshHTML();
+    };
+    const markup = inspecting && target && !(dirty && buffer?.file.endsWith('.html')) &&
+        _jsx(RenderedHTML, { el: target, colors: colors, session: session, target: key, file: file, refresh: () => { setSavedHTML(''); refreshHTML(); }, save: saveHTML, saved: savedHTML === key, disabled: blocked });
     if (!buffer)
         return _jsxs(_Fragment, { children: [markup, _jsxs("div", { role: "status", className: "dide-code-message", children: [error || 'Opening source…', error && _jsx("button", { onClick: () => open(), children: "Retry" })] })] });
     const issue = error || buffer.issue || formatError;
-    const label = source.incoming ? 'Not yet saved' : busy ? 'Working…' : dirty ? (css ? original ? 'Original' : 'Live preview' : 'Unsaved') : saved ? 'Saved' : 'In sync';
+    const label = source.incoming ? 'Not yet saved' : busy || draft?.busy ? 'Working…' : draft?.issue ? 'Check HTML' :
+        draft?.error ? 'Save failed' : draft ? 'Live preview' : dirty ? (css ? original ? 'Original' : 'Live preview' : 'Unsaved') :
+            saved || (key && savedHTML === key) ? 'Saved' : 'In sync';
+    const saveChanges = async () => {
+        if (dirty && await save() === undefined)
+            return;
+        if (draft)
+            await saveHTML();
+    };
     const active = source.pending ?? source.latest;
     const line = source.pending ? source.pending.text.slice(0, source.pending.cursor).split('\n').length : source.latest?.line;
-    return _jsxs("section", { className: "dide-code-panel", "aria-label": "Source editor", children: [markup, inspecting && el && (source.matches.length > 1 || !source.matches.includes(buffer.file)) && _jsxs("div", { className: "dide-match-files", children: [source.matches.map(file => _jsxs("button", { title: file, disabled: busy, "aria-pressed": file === buffer.file, onClick: () => {
+    return _jsxs("section", { className: "dide-code-panel", "aria-label": "Source editor", children: [markup, inspecting && el && (source.matches.length > 1 || !source.matches.includes(buffer.file)) && _jsxs("div", { className: "dide-match-files", children: [source.matches.map(file => _jsxs("button", { title: file, disabled: busy || !!draft && file.endsWith('.html'), "aria-pressed": file === buffer.file, onClick: () => {
                             source.pause();
                             if (file === buffer.file && view.current && location)
                                 go(view.current, slice ? 0 : location.pos);
@@ -253,7 +280,7 @@ export function CodePanel({ source, el, page, selector, original, compare }) {
                                 setConfirm(file);
                             else
                                 void open(file);
-                        }, children: [file.endsWith('.css') ? 'CSS' : file.endsWith('.html') ? 'HTML' : 'Code', " \u00B7 ", file.split('/').at(-1)] }, file)), !source.matches.length && _jsx("small", { children: source.finding ? 'Finding source…' : 'No direct source match. Browse files below.' })] }), !source.incoming && _jsxs("div", { className: "dide-code-scope", children: [canFocus && _jsxs("div", { className: "dide-btn-row", children: [_jsx("button", { "aria-pressed": !!slice, disabled: dirty && !slice && initial !== buffer.text, onClick: () => setFull(false), children: "Selection" }), _jsx("button", { "aria-pressed": !slice, onClick: () => { setFull(true); setFragment(undefined); }, children: "Full file" })] }), _jsxs("button", { disabled: busy || formatting || (!css && source.auto) || source.running || !!buffer.issue, onClick: formatFile, title: "Format the visible code in the editor", children: [_jsx(SlidersHorizontal, { size: 14 }), formatting ? 'Formatting…' : 'Format'] })] }), _jsxs("div", { className: "dide-code-box", children: [_jsxs("div", { className: "dide-file-bar", children: [css ? _jsx("strong", { children: "CSS" }) : _jsx(Code, { size: 16 }), files.length ? _jsxs("label", { children: [_jsxs("select", { "aria-label": "Project file", disabled: busy, value: buffer.file, onChange: e => dirty ? setConfirm(e.target.value) : reset(e.target.value), children: [source.touched.length > 0 && _jsx("optgroup", { label: "Edited by Codex", children: source.touched.map(({ file, line }) => _jsxs("option", { value: file, children: [file, " \u00B7 ", line] }, file)) }), files.filter(file => !source.touched.some(edit => edit.file === file)).map(file => _jsx("option", { children: file }, file))] }), _jsx(ChevronDown, { size: 13 })] }) : _jsx("b", { children: "Local CSS" }), dirty && _jsx("i", { title: "Unsaved changes" }), _jsx("button", { "aria-label": "Search code", title: "Search code", onClick: () => { source.pause(); if (view.current)
+                        }, children: [file.endsWith('.css') ? 'CSS' : file.endsWith('.html') ? 'HTML' : 'Code', " \u00B7 ", file.split('/').at(-1)] }, file)), !source.matches.length && _jsx("small", { children: source.finding ? 'Finding source…' : 'No direct source match. Browse files below.' })] }), !source.incoming && _jsxs("div", { className: "dide-code-scope", children: [canFocus && _jsxs("div", { className: "dide-btn-row", children: [_jsx("button", { "aria-pressed": !!slice, disabled: dirty && !slice && initial !== buffer.text, onClick: () => setFull(false), children: "Selection" }), _jsx("button", { "aria-pressed": !slice, onClick: () => { setFull(true); setFragment(undefined); }, children: "Full file" })] }), _jsxs("button", { disabled: busy || formatting || (!css && source.auto) || source.running || !!buffer.issue, onClick: formatFile, title: "Format the visible code in the editor", children: [_jsx(SlidersHorizontal, { size: 14 }), formatting ? 'Formatting…' : 'Format'] })] }), _jsxs("div", { className: "dide-code-box", children: [_jsxs("div", { className: "dide-file-bar", children: [css ? _jsx("strong", { children: "CSS" }) : _jsx(Code, { size: 16 }), files.length ? _jsxs("label", { children: [_jsxs("select", { "aria-label": "Project file", disabled: busy || !!draft, value: buffer.file, onChange: e => dirty ? setConfirm(e.target.value) : reset(e.target.value), children: [source.touched.length > 0 && _jsx("optgroup", { label: "Edited by Codex", children: source.touched.map(({ file, line }) => _jsxs("option", { value: file, children: [file, " \u00B7 ", line] }, file)) }), files.filter(file => !source.touched.some(edit => edit.file === file)).map(file => _jsx("option", { children: file }, file))] }), _jsx(ChevronDown, { size: 13 })] }) : _jsx("b", { children: "Local CSS" }), dirty && _jsx("i", { title: "Unsaved changes" }), _jsx("button", { "aria-label": "Search code", title: "Search code", onClick: () => { source.pause(); if (view.current)
                                     openSearchPanel(view.current); }, children: _jsx(Search, { size: 15 }) }), _jsx("button", { "aria-label": "Copy source", title: "Copy source", onClick: async () => {
                                     try {
                                         await navigator.clipboard.writeText(view.current?.state.doc.toString() ?? buffer.text);
@@ -267,7 +294,9 @@ export function CodePanel({ source, el, page, selector, original, compare }) {
                                 }, children: copied ? _jsx(Check, { size: 15 }) : _jsx(Copy, { size: 15 }) })] }), active && _jsxs("div", { className: "dide-follow", "data-active": source.running && !source.paused, children: [_jsx(AgentMark, { provider: "codex", size: 15 }), _jsx("span", { children: source.paused ? 'Paused' : source.incoming ? 'Writing' : source.running ? 'Following' : 'Last edit' }), _jsxs("code", { title: active.file, children: [source.paused ? active.file + ':' : '', "L", line] }), source.paused ?
                                 _jsx("button", { disabled: dirty || busy, title: dirty ? 'Save or discard your draft to follow' : active.file, onClick: source.resume, children: source.running ? 'Resume' : 'Jump to edit' }) :
                                 source.running ? _jsx("button", { onClick: source.pause, children: "Pause" }) :
-                                    _jsxs("small", { children: [source.touched.length, " file", source.touched.length === 1 ? '' : 's'] })] }), slice?.local && _jsx("small", { className: "dide-local-note", children: "Edits add a rule for this element only." }), _jsx(Editor, { source: source, view: view, pos: location?.pos ?? 0, jump: selector + ':' + match, slice: slice }), _jsxs("div", { className: "dide-code-nav", children: [hits.length > 0 ? _jsxs("label", { children: [_jsx("select", { "aria-label": "Jump to matching rule", value: match, onChange: event => {
+                                    _jsxs("small", { children: [source.touched.length, " file", source.touched.length === 1 ? '' : 's'] })] }), slice?.local && _jsx("small", { className: "dide-local-note", children: "Edits add a rule for this element only." }), draft && buffer.file.endsWith('.html') ?
+                        _jsx("p", { className: "dide-code-message", children: "Save or discard the HTML above to edit the full file." }) :
+                        _jsx(Editor, { source: source, view: view, pos: location?.pos ?? 0, jump: selector + ':' + match, slice: slice }), _jsxs("div", { className: "dide-code-nav", children: [hits.length > 0 ? _jsxs("label", { children: [_jsx("select", { "aria-label": "Jump to matching rule", value: match, onChange: event => {
                                             source.pause();
                                             const index = +event.target.value;
                                             setMatch(index);
@@ -279,6 +308,6 @@ export function CodePanel({ source, el, page, selector, original, compare }) {
                                     setFull(true);
                                     setFragment(undefined);
                                     pendingRule.current = true;
-                                }, children: [_jsx(Pencil, { size: 13 }), "Add rule"] })] })] }), issue && _jsx("p", { className: "dide-code-message", role: "alert", children: issue }), confirm !== undefined ? _jsxs("div", { className: "dide-code-confirm", children: [_jsx("span", { children: "Discard changes?" }), _jsx("button", { onClick: () => setConfirm(undefined), children: "Keep" }), _jsx("button", { onClick: () => reset(confirm), children: "Discard" })] }) : _jsxs("div", { className: "dide-code-tools", children: [_jsx("span", { role: "status", "data-live": dirty && css && !original && !issue, children: label }), css && dirty && _jsx("button", { title: "Compare with original", "aria-label": "Compare with original", "aria-pressed": original, onClick: () => compare(!original), children: _jsx(Eye, { size: 16 }) }), _jsx("button", { disabled: busy, "aria-label": "Reload file", title: "Reload file", onClick: () => dirty ? setConfirm(buffer.file) : reset(buffer.file), children: _jsx(RotateCcw, { size: 15 }) }), files.length > 0 && _jsxs("button", { className: "dide-btn", disabled: busy || !dirty || !!buffer.issue, title: "Save file (\u2318/Ctrl S)", onClick: save, children: [_jsx(Save, { size: 15 }), "Save"] })] }), !files.length && _jsx("small", { children: "Preview only. Enable liveSources in the Vite plugin to edit project files." }), !css && _jsxs("label", { className: "dide-auto-save", children: [_jsx("input", { type: "checkbox", checked: source.auto, onChange: e => source.setAuto(e.target.checked) }), " Auto-save to project after typing"] })] });
+                                }, children: [_jsx(Pencil, { size: 13 }), "Add rule"] })] })] }), issue && _jsx("p", { className: "dide-code-message", role: "alert", children: issue }), confirm !== undefined ? _jsxs("div", { className: "dide-code-confirm", children: [_jsx("span", { children: "Discard changes?" }), _jsx("button", { onClick: () => setConfirm(undefined), children: "Keep" }), _jsx("button", { onClick: () => reset(confirm), children: "Discard" })] }) : _jsxs("div", { className: "dide-code-tools", children: [_jsx("span", { role: "status", "data-live": label === 'Live preview' && !issue, children: label }), css && dirty && _jsx("button", { title: "Compare with original", "aria-label": "Compare with original", "aria-pressed": original, onClick: () => compare(!original), children: _jsx(Eye, { size: 16 }) }), _jsx("button", { disabled: busy, "aria-label": "Reload file", title: "Reload file", onClick: () => dirty ? setConfirm(buffer.file) : reset(buffer.file), children: _jsx(RotateCcw, { size: 15 }) }), (files.length > 0 || draft) && _jsxs("button", { className: "dide-btn", disabled: busy || (!dirty && !draft) || !!(dirty && buffer.issue) || !!(draft && blocked), title: draft && dirty ? 'Save HTML and source' : draft ? 'Save HTML' : 'Save file (⌘/Ctrl S)', onClick: saveChanges, children: [_jsx(Save, { size: 15 }), draft && dirty ? 'Save both' : 'Save'] })] }), !files.length && _jsx("small", { children: "CSS preview only. Enable liveSources in the Vite plugin to edit project files." }), !css && _jsxs("label", { className: "dide-auto-save", children: [_jsx("input", { type: "checkbox", checked: source.auto, onChange: e => source.setAuto(e.target.checked) }), " Auto-save to project after typing"] })] });
 }
 //# sourceMappingURL=CodePanel.js.map
