@@ -1,6 +1,7 @@
 import { cssLanguage } from '@codemirror/lang-css';
 import { htmlLanguage } from '@codemirror/lang-html';
 import { javascriptLanguage, tsxLanguage, typescriptLanguage, jsxLanguage } from '@codemirror/lang-javascript';
+import { jsxLocations } from './jsxMarkup.js';
 export function localSelector(el, target, rule) {
     if (!rule || rule === '*')
         return target;
@@ -73,6 +74,9 @@ export function sourceLocation(el, file, text) {
         return hits.slice(0, 1);
     }
     else {
+        const jsx = jsxLocations(el, file, text);
+        if (jsx.length && jsx[0].rank !== jsx[1]?.rank)
+            return jsx;
         const needles = [...(el.id ? ['id="' + el.id + '"', "id='" + el.id + "'", "'" + el.id + "'", '"' + el.id + '"'] : []),
             ...[...el.classList].filter(c => c.length > 2), ...(el.childElementCount === 0 && el.innerText?.trim().length > 4 ? [el.innerText.trim()] : [])];
         const needle = needles.find(part => text.includes(part));

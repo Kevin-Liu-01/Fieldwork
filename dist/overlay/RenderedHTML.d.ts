@@ -3,6 +3,8 @@ import { type HighlightStyle } from '@codemirror/language';
 import { type MarkupSession } from './markup.js';
 import type { HTMLSource } from './sourceEditor.js';
 type Props = {
+    warning?: string;
+    destination?: string;
     el: HTMLElement;
     colors: HighlightStyle;
     session: MarkupSession;

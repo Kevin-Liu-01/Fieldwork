@@ -2,6 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { selectionDraft } from './cssDraft.js';
 import { cssLanguage } from '@codemirror/lang-css';
 import { sourceLocation } from './sourceLocation.js';
+import { jsxLocations, jsxPreview, reactLocation } from './jsxMarkup.js';
+import { markup, preview as previewElement } from './markup.js';
 async function projectRequest(base, payload, signal) {
     const res = await fetch(base + '/api/inspect', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal });
     const data = await res.json();
@@ -113,6 +115,49 @@ export function useSourceEditor(base, page, enabled, compare, selected, running,
     const writing = useRef(false);
     const serial = useRef(0);
     const dirty = !!buffer && buffer.before !== buffer.text;
+    const projection = useRef();
+    const [jsxLive, setJsxLive] = useState(false);
+    const htmlMatch = result?.element === selected ? result.html : undefined;
+    useLayoutEffect(() => {
+        const restore = () => {
+            const last = projection.current;
+            projection.current = undefined;
+            if (last && last.el.isConnected && markup(last.el) === last.last) {
+                try {
+                    previewElement(last.el, last.original);
+                }
+                catch { /* The host may have remounted. */ }
+            }
+        };
+        if (projection.current?.el !== selected)
+            restore();
+        if (!dirty || !selected || !htmlMatch || !buffer || !/\.[jt]sx$/.test(buffer.file) ||
+            buffer.file !== htmlMatch.file || buffer.before !== htmlMatch.before || compare) {
+            restore();
+            setJsxLive(false);
+            return;
+        }
+        const { before, from, to, file } = htmlMatch;
+        const tail = before.slice(to);
+        if (!buffer.text.startsWith(before.slice(0, from)) || !buffer.text.endsWith(tail)) {
+            setJsxLive(false);
+            return;
+        }
+        const next = jsxPreview(file, before.slice(from, to), buffer.text.slice(from, buffer.text.length - tail.length), selected);
+        if (!next) {
+            setJsxLive(false);
+            return;
+        }
+        try {
+            const original = projection.current?.original ?? markup(selected);
+            previewElement(selected, next);
+            projection.current = { el: selected, original, last: markup(selected) };
+            setJsxLive(true);
+        }
+        catch {
+            setJsxLive(false);
+        }
+    }, [buffer, dirty, selected, htmlMatch, compare]);
     const format = useCallback(async (file, text) => (await request(base, { action: 'format', file, text })).text, [base]);
     const css = buffer?.file.endsWith('.css');
     const width = page.defaultView?.innerWidth;
@@ -271,11 +316,12 @@ export function useSourceEditor(base, page, enabled, compare, selected, running,
             const result = await Promise.all(files.slice(0, 32).map(async (file) => {
                 try {
                     const { text } = await request(base, { action: 'read', file }, signal);
-                    const hit = sourceLocation(selected, file, text).find(h => h.rank > 0);
+                    const jsx = jsxLocations(selected, file, text);
+                    const hit = jsx[0] ?? sourceLocation(selected, file, text).find(h => h.rank > 0);
                     if (hit) {
-                        const html = file.endsWith('.html') && hit.end ?
+                        const html = (file.endsWith('.html') || jsx.length) && hit.end ?
                             { file, before: text, from: hit.pos, to: hit.end } : undefined;
-                        return { file, rank: hit.rank, html };
+                        return { file, rank: hit.rank, html, ambiguous: jsx.length > 1 && jsx[1].rank === hit.rank };
                     }
                 }
                 catch { /* An unsupported file does not hide other matches. */ }
@@ -283,8 +329,10 @@ export function useSourceEditor(base, page, enabled, compare, selected, running,
             if (signal.aborted)
                 return;
             const found = result.flatMap(item => item ? [item] : []).sort((a, b) => b.rank - a.rank);
-            const html = found.flatMap(item => item.html ? [item.html] : []);
-            setResult({ element: selected, files: found.map(m => m.file), html: html.length === 1 ? html[0] : undefined });
+            const react = reactLocation(selected);
+            const sources = found.filter(item => item.html && (react ? /\.[jt]sx$/.test(item.file) : item.file.endsWith('.html')));
+            const unique = !sources[0]?.ambiguous && (sources.length === 1 || react && sources[0]?.rank > sources[1]?.rank);
+            setResult({ element: selected, files: found.map(m => m.file), html: unique ? sources[0]?.html : undefined });
         })().catch(() => { if (!signal.aborted)
             setResult({ element: selected, files: [] }); });
         return () => controller.abort();
@@ -359,6 +407,14 @@ export function useSourceEditor(base, page, enabled, compare, selected, running,
             const { text } = await request(base, { action: 'save', file: buffer.file, text: buffer.text, before: buffer.before });
             if (updated)
                 await updated();
+            if (projection.current && buffer.file === htmlMatch?.file)
+                projection.current = undefined;
+            if (htmlMatch && buffer.file === htmlMatch.file && /\.[jt]sx$/.test(buffer.file)) {
+                const { before, from, to } = htmlMatch;
+                const match = text.startsWith(before.slice(0, from)) && text.endsWith(before.slice(to)) ?
+                    { ...htmlMatch, before: text, to: to + text.length - before.length } : undefined;
+                setResult(prev => prev?.element === selected ? { ...prev, html: match } : prev);
+            }
             setBuffer(prev => prev && { ...prev, before: text });
             setSaved(true);
             return text;
@@ -429,7 +485,7 @@ export function useSourceEditor(base, page, enabled, compare, selected, running,
             { ...prev, html: { file, before: text, from, to: from + fragment.length } } : prev);
     };
     return { files, buffer, selection, open, busy, error, dirty, change, save, format, revision, generation, saved, css, live, auto, setAuto, loadCSS,
-        htmlMatch: result?.element === selected ? result.html : undefined, saveHTML,
+        htmlMatch, saveHTML, jsxLive,
         follow, begin, resume, pause, paused, highlight, latest, running, touched, write, append, clearStream, pending, matches, finding,
         incoming: !paused && !dirty && pending?.file === buffer?.file ? pending : undefined };
 }

@@ -1,6 +1,7 @@
 import DOMPurify from 'dompurify';
 import morphdom from 'morphdom';
 import { htmlLanguage } from '@codemirror/lang-html';
+import { reactLocation, rewriteJSX } from './jsxMarkup.js';
 const hidden = '[data-design-ide],script,style,input[type=hidden],nextjs-portal';
 export function markup(el) {
     const doc = document.implementation.createHTMLDocument('');
@@ -67,6 +68,8 @@ function parse(el, text) {
 export function exactSource(el, match, before) {
     if (!match)
         return;
+    if (/\.[jt]sx$/.test(match.file))
+        return match;
     try {
         const original = before === undefined ? el : parse(el, before);
         if (parse(el, match.before.slice(match.from, match.to)).isEqualNode(original))
@@ -74,7 +77,18 @@ export function exactSource(el, match, before) {
     }
     catch { /* A dynamic element is not a safe source replacement. */ }
 }
-function preview(el, text) {
+export function jsxDraft(el, source, draft) {
+    if (!source || !draft || draft.issue || !/\.[jt]sx$/.test(source.file))
+        return;
+    const { file, before, from, to } = source;
+    try {
+        return { code: rewriteJSX(file, before.slice(from, to), parse(el, draft.before), parse(el, draft.text)) };
+    }
+    catch (error) {
+        return { issue: error.message };
+    }
+}
+export function preview(el, text) {
     const root = parse(el, text);
     if (el.isEqualNode(root))
         return;
@@ -142,6 +156,10 @@ export class MarkupSession {
         for (const [key, text] of patches) {
             try {
                 const el = page.querySelector(key);
+                // Pre-JSX versions saved rendered HTML in localStorage. Don't put
+                // those snapshots back over React's current source on every reload.
+                if (el && !this.drafts.has(key) && reactLocation(el))
+                    continue;
                 if (el && page.body.contains(el) && !el.closest('[data-design-ide]'))
                     preview(el, text);
             }
@@ -166,14 +184,17 @@ export class MarkupSession {
             draft.issue = e.message;
         }
     }
-    async save(key, source, write) {
+    async save(key, source, write, jsx) {
         const draft = this.drafts.get(key);
         if (!draft || draft.busy || draft.issue)
             return;
         draft.busy = true;
         try {
-            if (source)
-                await write(source, draft.text);
+            if (source) {
+                if (/\.[jt]sx$/.test(source.file) && !jsx)
+                    throw Error('No matching JSX draft. Review the source.');
+                await write(source, jsx ?? draft.text);
+            }
             else {
                 const patches = new Map(this.saved);
                 patches.delete(key);

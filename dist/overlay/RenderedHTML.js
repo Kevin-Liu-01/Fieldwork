@@ -67,8 +67,8 @@ export function RenderedHTML(props) {
         const timer = setTimeout(() => setCopied(false), 1400);
         return () => clearTimeout(timer);
     }, [copied]);
-    const destination = file?.file.split('/').at(-1) ?? 'Browser';
-    return _jsxs("section", { className: "dide-markup", "aria-label": el === el.ownerDocument.body ? 'Page HTML' : 'Selected HTML', children: [_jsxs("div", { className: "dide-file-bar", children: [_jsxs("button", { "aria-expanded": expanded, "aria-label": "HTML Rendered", onClick: () => setExpanded(!expanded), children: [_jsx(ChevronDown, { size: 14 }), "HTML"] }), draft && _jsx("i", { title: "Unsaved HTML" }), _jsx("small", { role: "status", title: file?.file ?? 'Saved only in this browser', children: draft?.busy ? 'Saving…' : saved ? 'Saved' : destination }), draft && _jsx("button", { disabled: draft.busy, "aria-label": "Discard HTML changes", title: "Discard HTML changes", onClick: () => {
+    const destination = props.destination ?? file?.file.split('/').at(-1) ?? 'Browser';
+    return _jsxs("section", { className: "dide-markup", "aria-label": el === el.ownerDocument.body ? 'Page HTML' : 'Selected HTML', children: [_jsxs("div", { className: "dide-file-bar", children: [_jsxs("button", { "aria-expanded": expanded, "aria-label": "HTML Rendered", onClick: () => setExpanded(!expanded), children: [_jsx(ChevronDown, { size: 14 }), "HTML"] }), draft && _jsx("i", { title: "Unsaved HTML" }), _jsx("small", { role: "status", title: props.destination ?? file?.file ?? 'Saved only in this browser', children: draft?.busy ? 'Saving…' : saved ? 'Saved' : destination }), draft && _jsx("button", { disabled: draft.busy, "aria-label": "Discard HTML changes", title: "Discard HTML changes", onClick: () => {
                             if (view.current)
                                 view.current.dispatch({ changes: { from: 0, to: view.current.state.doc.length, insert: draft.before } });
                             else {
@@ -87,6 +87,6 @@ export function RenderedHTML(props) {
                                     editor.focus();
                                 }
                             }
-                        }, children: copied ? _jsx(Check, { size: 15 }) : _jsx(Copy, { size: 15 }) }), _jsxs("button", { className: "dide-save-html", "aria-label": "Save HTML", disabled: !draft || disabled, title: 'Save HTML · ' + destination + ' (⌘/Ctrl S)', onClick: save, children: [_jsx(Save, { size: 14 }), "Save"] })] }), expanded && _jsx("div", { ref: host, className: "dide-code-host", onKeyDown: e => e.stopPropagation() }), (draft?.issue || draft?.error) && _jsx("p", { role: "alert", className: "dide-code-message", children: draft.issue || draft.error })] });
+                        }, children: copied ? _jsx(Check, { size: 15 }) : _jsx(Copy, { size: 15 }) }), _jsxs("button", { className: "dide-save-html", "aria-label": "Save HTML", disabled: !draft || disabled, title: 'Save HTML · ' + destination + ' (⌘/Ctrl S)', onClick: save, children: [_jsx(Save, { size: 14 }), "Save"] })] }), expanded && _jsx("div", { ref: host, className: "dide-code-host", onKeyDown: e => e.stopPropagation() }), (draft?.issue || draft?.error || props.warning) && _jsx("p", { role: "alert", className: "dide-code-message", children: draft?.issue || draft?.error || props.warning })] });
 }
 //# sourceMappingURL=RenderedHTML.js.map

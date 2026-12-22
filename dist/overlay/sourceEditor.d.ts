@@ -73,6 +73,7 @@ export declare function useSourceEditor(base: string, page: Document, enabled: b
     loadCSS: (next: EditorBuffer) => void;
     htmlMatch: HTMLSource | undefined;
     saveHTML: ({ file, before, from, to }: HTMLSource, fragment: string) => Promise<void>;
+    jsxLive: boolean;
     follow: (edit: AgentEdit) => boolean;
     begin: () => void;
     resume: () => void;
