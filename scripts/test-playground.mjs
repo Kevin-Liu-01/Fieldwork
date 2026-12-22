@@ -114,6 +114,9 @@ try {
     await ticks.first().click();
     const canvas=width>680?page.frameLocator('iframe[data-design-ide=responsive]'):page;
     const picker=canvas.locator('#trail-picker');
+    // The iframe can render Granis using the default CSS before onLoad
+    // mounts the chosen revision. Measure only once the editor reveals it.
+    if(width>680)await page.locator('.dide-device-canvas[data-ready=true] iframe').waitFor();
     await canvas.getByRole('heading',{name:'Granis'}).waitFor();
     await picker.waitFor();
     const columns=()=>picker.evaluate(e=>getComputedStyle(e).gridTemplateColumns.split(' ').length);
