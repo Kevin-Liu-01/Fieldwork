@@ -1,4 +1,4 @@
-# Fieldwork
+# <img src="assets/favicon.svg" width="36" height="36" align="absmiddle" alt="IDE monogram"> Fieldwork
 
 A visual editor for running websites. Select an element, drag a style control, and watch its CSS change in Code. Use the same draft to refine the declaration and save from either view. Locally, draw directly on the page and send the selection, sketch and instructions to Codex or Claude Code.
 
@@ -175,7 +175,7 @@ The configuration filename and state directory retain their original Design IDE 
 | `node scripts/test-playground.mjs [base-url]` | Check metadata, guides, social cards, search, mobile layouts, replays, drafts and version comparison in Chrome. Defaults to production. |
 | `node scripts/record-altura.mjs N [previous-run-dir]` | Opt-in: after building, run 1, 2 and 3 in order with Chrome and a full Git checkout. Pass the previous printed directory to runs 2 and 3. Sends five real Codex requests in total on ports 15895 and 19079. Review the results; runs vary. |
 | `node scripts/export-altura.mjs dir1 dir2 dir3` | Regenerate public Altura fixtures from those three reviewed runs using `cwebp`. Review the exported text, source and images before publishing. |
-| `node scripts/build-social.mjs` | Render the [Open Graph card](assets/open-graph.jpg), [GitHub preview](assets/github-social-preview.jpg) and touch icon with Chrome. |
+| `node scripts/build-social.mjs` | Render the [Open Graph card](assets/open-graph.jpg), [GitHub preview](assets/github-social-preview.jpg), favicons and touch icon from the [IDE monogram](assets/fieldwork-mark.svg). |
 | `npm run build:overlay` | Rebundle the local editor after a full build |
 
 The [Vite plugin](src/vite-plugin.ts) connects the [overlay](src/overlay/DesignIDEPanel.tsx) to the [local daemon](src/daemon.ts). The [source editor](src/overlay/sourceEditor.ts) owns the shared draft. [Selection edits](src/overlay/cssDraft.ts) operate on parsed rule ranges. The [hosted playground](demo/playground.tsx) replaces disk access with browser storage.

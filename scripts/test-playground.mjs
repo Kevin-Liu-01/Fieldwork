@@ -1,6 +1,7 @@
 // Run against a static local build or the deployed playground. Uses fresh browser storage.
 import {chromium} from 'playwright';
 import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
 import {home} from './site-meta.mjs';
 
 const base = process.argv[2] || home;
@@ -9,6 +10,9 @@ try {
   const page = await browser.newPage({baseURL:base});
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
+  const paths=svg=>Array.from(svg.matchAll(/<path [^>]*\bd="([^"]+)"/g),m=>m[1]);
+  const mark=paths(await readFile('assets/fieldwork-mark.svg','utf8'));
+  assert.equal(mark.length,3);
   for(const path of ['/about/','/']){
     const response = await page.goto(path);
     assert.equal(response.status(),200);
@@ -17,8 +21,29 @@ try {
     assert.equal(await page.locator('link[rel=canonical]').getAttribute('href'),canonical);
     assert.equal(await page.locator('meta[property="og:url"]').getAttribute('content'),canonical);
     const graph = JSON.parse(await page.locator('script[type="application/ld+json"]').textContent());
-    assert.ok(graph['@graph'].some(n=>n['@type']==='WebApplication' && n.name==='Fieldwork'));
+    const app=graph['@graph'].find(n=>n['@type']==='WebApplication' && n.name==='Fieldwork');
+    assert.equal(app.logo,home+'favicon.svg');
+    assert.equal(await page.locator('link[rel=icon][type="image/svg+xml"]').getAttribute('href'),'/favicon.svg');
+    assert.equal(await page.locator('link[rel=apple-touch-icon]').getAttribute('href'),'/apple-touch-icon.png?v=ide');
+    assert.equal(await page.locator('meta[property="og:image"]').getAttribute('content'),home+'open-graph.jpg?v=ide');
+    assert.equal(await page.locator('meta[name="twitter:image"]').getAttribute('content'),app.image);
   }
+  const assetMap={'mark.svg':'assets/fieldwork-mark.svg','playground.jpg':'docs/playground.jpg'};
+  for(const file of ['mark.svg','favicon.svg','favicon.ico','apple-touch-icon.png','open-graph.jpg','github-social-preview.jpg','playground.jpg']){
+    const image=await page.request.get('/'+file);
+    assert.equal(image.status(),200,file);
+    assert.ok((await image.body()).equals(await readFile(assetMap[file]??'assets/'+file)),file+' must match the release');
+    if(file.endsWith('.svg'))assert.deepEqual(paths(await image.text()),mark);
+  }
+  const checkMark=async selector=>{
+    const logo=page.locator(selector+' .dide-monogram');
+    await logo.waitFor();
+    assert.deepEqual(await logo.locator('path').evaluateAll(ps=>ps.map(p=>p.getAttribute('d'))),mark);
+  };
+  await checkMark('.dide-logo');
+  await page.getByRole('button',{name:'Minimize Fieldwork'}).click();
+  await checkMark('.dide-handle');
+  await page.getByRole('button',{name:'Open Fieldwork'}).click();
   for(const path of ['llms.txt','llms-full.txt','robots.txt','sitemap.xml','site.webmanifest','apple-touch-icon.png','open-graph.jpg','github-social-preview.jpg']){
     const r = await page.request.get('/'+path);
     assert.equal(r.status(),200,path);

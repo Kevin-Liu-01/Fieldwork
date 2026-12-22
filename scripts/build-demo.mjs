@@ -20,7 +20,7 @@ for(const [id,version] of Object.entries(history)){
   for(const image of [version.screenshotPath,version.steps[0].drawing])await cp('demo'+image,out+image);
 }
 await cp('assets/fieldwork-mark.svg',out+'/mark.svg');
-for(const file of ['apple-touch-icon.png','open-graph.jpg','github-social-preview.jpg']){
+for(const file of ['favicon.svg','favicon.ico','apple-touch-icon.png','open-graph.jpg','github-social-preview.jpg']){
   await cp('assets/'+file,out+'/'+file);
 }
 await cp('docs/playground.jpg',out+'/playground.jpg');
@@ -46,7 +46,7 @@ const html=(await readFile(site+'/index.html','utf8'))
   .replace(/<title>.*?<\/title>/,metadata())
   .replace('<body>',`<body>
     <div id="intro" data-design-ide="intro" style="position:fixed;z-index:100;inset:0 0 auto;background:#222429;color:white;padding:12px 18px;font:14px/22px system-ui">
-      <a href="/about/" style="color:white;font-weight:bold">Fieldwork</a> · Visual editor · Altura playground
+      <a href="/about/" style="color:white;font-weight:bold"><img src="/favicon.svg" alt="" width="22" height="22" style="vertical-align:middle"> Fieldwork</a> · Visual editor · Altura playground
       <noscript> — Enable JavaScript to edit this site.</noscript>
     </div>`);
 // Only include reviewed code and the two stills used for history and compare.

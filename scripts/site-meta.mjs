@@ -2,7 +2,9 @@ export const home = 'https://fieldwork.kevinliu.studio/';
 export const repo = 'https://github.com/Kevin-Liu-01/fieldwork';
 export const author = 'https://www.kevinliu.studio/';
 const description = 'Select elements, edit CSS visually and see the source change live. Try Fieldwork on Altura, then use it with your own app and local coding agents.';
-const alt = 'The Fieldwork wordmark selected on the Altura mountain landscape. A visual editor for running websites.';
+const alt = 'The blue and white IDE monogram and the Fieldwork wordmark over the Altura mountain landscape.';
+const card = home+'open-graph.jpg?v=ide';
+const touch = '/apple-touch-icon.png?v=ide';
 
 export function metadata(about = false) {
   const url = home + (about ? 'about/' : '');
@@ -16,7 +18,7 @@ export function metadata(about = false) {
     {'@type':about?'AboutPage':'WebPage','@id':url+'#page',url,name:title,description:summary,
       isPartOf:{'@id':home+'#website'},inLanguage:'en',mainEntity:app},
     {'@type':'WebApplication',...app,name:'Fieldwork',description,applicationCategory:'DeveloperApplication',
-      operatingSystem:'Web browser',url:home,author:creator,image:home+'open-graph.jpg',screenshot:home+'playground.jpg',
+      operatingSystem:'Web browser',url:home,author:creator,logo:home+'favicon.svg',image:card,screenshot:home+'playground.jpg?v=ide',
       featureList:['Visual CSS editor','Live source editing','Responsive canvas','Screenshot comparison'],
       sameAs:repo},
     {'@type':'SoftwareSourceCode','@id':repo+'#source',name:'Fieldwork',author:creator,codeRepository:repo,
@@ -28,16 +30,17 @@ export function metadata(about = false) {
     <meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1">
     <link rel="canonical" href="${url}">
     <link rel="author" href="${author}">
-    <link rel="icon" href="/mark.svg" type="image/svg+xml">
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-    <link rel="manifest" href="/site.webmanifest">
+    <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
+    <link rel="icon" href="/favicon.svg" sizes="any" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="${touch}">
+    <link rel="manifest" href="/site.webmanifest?v=ide">
     <link rel="alternate" type="text/plain" title="Fieldwork reference" href="/llms-full.txt">
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="Fieldwork">
     <meta property="og:title" content="${title}">
     <meta property="og:description" content="${summary}">
     <meta property="og:url" content="${url}">
-    <meta property="og:image" content="${home}open-graph.jpg">
+    <meta property="og:image" content="${card}">
     <meta property="og:image:type" content="image/jpeg">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
@@ -45,7 +48,7 @@ export function metadata(about = false) {
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="${title}">
     <meta name="twitter:description" content="${summary}">
-    <meta name="twitter:image" content="${home}open-graph.jpg">
+    <meta name="twitter:image" content="${card}">
     <meta name="twitter:image:alt" content="${alt}">
     <script type="application/ld+json">${JSON.stringify(schema)}</script>`;
 }
@@ -53,5 +56,5 @@ export function metadata(about = false) {
 export const manifest = {
   name:'Fieldwork', short_name:'Fieldwork', description, start_url:'/', display:'browser',
   background_color:'#17212a', theme_color:'#222429',
-  icons:[{src:'/mark.svg',sizes:'any',type:'image/svg+xml'},{src:'/apple-touch-icon.png',sizes:'180x180',type:'image/png'}]
+  icons:[{src:'/favicon.svg',sizes:'any',type:'image/svg+xml'},{src:touch,sizes:'180x180',type:'image/png'}]
 };

@@ -48,6 +48,7 @@ function jsSteps(before,after,arrivals){
 
 export async function buildReplay(out,site){
   const template=(await readFile(site+'/index.html','utf8'))
+    .replace('</title>','</title><link rel="icon" href="/favicon.svg" type="image/svg+xml">')
     .replace('<link rel="stylesheet" href="./guide.css" />','<style id="live"></style><style>html{overflow-anchor:none;scrollbar-width:none;scroll-behavior:auto}</style>')
     .replace('./main.js','./replay.js');
   await writeFile(out+'/replay.html',template);

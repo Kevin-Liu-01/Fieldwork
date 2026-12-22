@@ -1,5 +1,5 @@
 // Render the same artwork at each destination's native aspect ratio.
-import {readFile} from 'node:fs/promises';
+import {readFile,writeFile} from 'node:fs/promises';
 import {chromium} from 'playwright';
 import {fileURLToPath} from 'node:url';
 
@@ -40,4 +40,27 @@ try {
   await page.setViewportSize({width:180,height:180});
   await page.setContent('<body style="margin:0;background:#202124;display:grid;place-items:center;height:100vh"><div style="width:136px;line-height:0">'+mark+'</div></body>');
   await page.screenshot({path:'assets/apple-touch-icon.png'});
+  // Keep the white upright legible on both light and dark tab bars.
+  const icon=mark.replace('viewBox="0 0 32 24"', 'viewBox="-3 -7 38 38"')
+    .replace('</title>',' IDE</title>\n  <rect x="-3" y="-7" width="38" height="38" rx="8" fill="#202124"/>');
+  await writeFile('assets/favicon.svg',icon);
+  // Browsers and link readers that still request /favicon.ico directly.
+  const sizes=[16,32,48];
+  const directory=Buffer.alloc(6+16*sizes.length);
+  directory.writeUInt16LE(1,2);
+  directory.writeUInt16LE(sizes.length,4);
+  const parts=[directory];
+  await page.setContent('<body style="margin:0">'+icon+'</body>');
+  for(const [i,size] of sizes.entries()){
+    await page.setViewportSize({width:size,height:size});
+    const png=await page.screenshot({omitBackground:true});
+    const at=6+i*16;
+    directory[at]=directory[at+1]=size;
+    directory.writeUInt16LE(1,at+4);
+    directory.writeUInt16LE(32,at+6);
+    directory.writeUInt32LE(png.length,at+8);
+    directory.writeUInt32LE(parts.reduce((sum,b)=>sum+b.length,0),at+12);
+    parts.push(png);
+  }
+  await writeFile('assets/favicon.ico',Buffer.concat(parts));
 } finally {await browser.close();}
