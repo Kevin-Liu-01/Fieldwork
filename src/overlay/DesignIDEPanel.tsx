@@ -48,6 +48,7 @@ import { FRAME_FADE, FRAME_SPRING, FRAME_REDUCED } from './frame/frame-motion.js
 import { Compare } from './Compare.js';
 import {recoverEditor,useSourceEditor,type ProjectRequest} from './sourceEditor.js';
 import {CodePanel} from './CodePanel.js';
+import {MarkupSession} from './markup.js';
 import {elementVariables} from './elementTokens.js';
 import { PageStyles, StyleEditor } from './StyleEditor.js';
 import { previewCSS, type Drafts } from './liveStyles.js';
@@ -248,6 +249,16 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
   const page=responsive && framePage || document;
   const ready=!responsive || !!framePage;
   const selectedElement=ready ? elementFor(selectedSelector,page) : null;
+  const markup=useMemo(()=>demo?.markup??new MarkupSession('fieldwork:html:'+editorBase+location.pathname),[editorBase,demo?.markup]);
+  const [,refreshMarkup]=React.useReducer(n=>n+1,0);
+  const compareHTML=peek || (presenting && showSaved);
+  React.useLayoutEffect(()=>{
+    if(!ready)return;
+    markup.apply(page,compareHTML);
+    // A hidden desktop canvas outlives its mobile iframe. Don't leave a
+    // preview behind there if its draft gets discarded in the other view.
+    return ()=>{if(!compareHTML && (!demo || demo.markup===markup))markup.apply(page,true);};
+  },[markup,page,ready,compareHTML]);
   const view=page.defaultView ?? window;
   const selectedTag = selectedElement?.localName;
   const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 799px)').matches);
@@ -1180,9 +1191,9 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
   };
   const enterPreview=useCallback((saved=true)=>{
     setPeek(false);
-    setShowSaved(saved && !!(quickCSS || source.dirty));
+    setShowSaved(saved && !!(quickCSS || source.dirty || markup.drafts.size));
     setPresenting(true);
-  },[quickCSS,source.dirty]);
+  },[quickCSS,source.dirty,markup]);
   useEffect(() => {
     const shortcuts = (event: KeyboardEvent) => {
       if (presenting || event.defaultPrevented || event.repeat || event.isComposing || commandOpen || picking) return;
@@ -1702,7 +1713,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
   }
 
   if (presenting) return <div className="dide-preview-strip" role="group" aria-label="Website preview">
-    {(quickCSS || (source.dirty&&source.css)) && <div className="dide-segments">
+    {(quickCSS || (source.dirty&&source.css) || markup.drafts.size>0) && <div className="dide-segments">
       <button aria-pressed={showSaved} onClick={()=>setShowSaved(true)}><Eye size={15}/>Original</button>
       <button aria-pressed={!showSaved} onClick={()=>setShowSaved(false)}><Pencil size={15}/>Edits</button>
     </div>}
@@ -1813,7 +1824,7 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
               onClick={()=>sidebarOpen && tab==='settings' ? toggleSidebar() : selectTab('settings')}><SlidersHorizontal size={17}/></button>
             <button className="dide-open-code" aria-pressed={codeOpen} title="Project code" aria-label="Toggle code editor"
               data-live={streaming && !!(source.pending || source.latest)} onClick={()=>codeOpen ? toggleSidebar() : openCode()}>
-              <Code size={17}/><span>Code</span>{(streaming && (source.pending || source.latest) || source.dirty) && <i/>}
+              <Code size={17}/><span>Code</span>{(streaming && (source.pending || source.latest) || source.dirty || markup.drafts.size>0) && <i/>}
             </button>
             <button className="dide-sidebar-toggle" onClick={toggleSidebar} aria-label={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'} aria-pressed={sidebarOpen} title={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}><PanelRight size={19}/></button>
           </div>
@@ -1888,6 +1899,10 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
           )}
 
           {tab==='code' && <CodePanel source={source} el={selectedElement} page={ready?page:undefined} selector={selectedSelector ?? ''}
+            session={markup} refreshHTML={()=>{
+              if(selectedElement && elementFor(selectedSelector,page)!==selectedElement)setSelectedSelector(cssSelectorFor(selectedElement));
+              refreshMarkup();
+            }}
             original={original} compare={setOriginal}/>}
           {selectedElement && tab==='board' && <button className="dide-idea-pick" disabled={!canExplore} onClick={()=>{setIncludeContext(true);setExplore(true);
             setInput('Find design references for '+componentName(selectedElement)+' and explain which details could improve this '+selectedElement.localName+'.');
@@ -1974,8 +1989,8 @@ export function DesignIDEPanel({ designSystem: initialDesignSystem, client, port
               </button>
             </div>
             {sandbox ? <>
-              <span className="dide-demo-tip">{selectedElement?'CSS saves in this browser':'Select any element to edit'}</span>
-              <button aria-label="Reset demo" title="Reset this version" onClick={()=>{if(confirm('Reset the CSS for this version only?')) {
+              <span className="dide-demo-tip">{selectedElement?'HTML & CSS save here':'Select any element to edit'}</span>
+              <button aria-label="Reset demo" title="Reset this version" onClick={()=>{if(confirm('Reset HTML and CSS for this version only?')) {
                 if(demo && selectedVersion)loadVersion(selectedVersion,true);
                 else resetDemo?.();
               }}}><RotateCcw size={16}/></button>

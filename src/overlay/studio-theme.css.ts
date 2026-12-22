@@ -595,10 +595,12 @@ ${REPLAY_CSS}
   & .dide-code-host { flex:1; min-height:178px; position:relative; }
   & .dide-view[data-view=code] .dide-code-box .cm-editor { height:100%; position:absolute; inset:0; }
   & .dide-markup { border-radius:12px; overflow:hidden; min-width:0; background:#15171b; }
-  & .dide-markup .dide-file-bar { justify-content:space-between; padding-left:3px; }
+  & .dide-markup .dide-file-bar { gap:3px; padding-left:3px; }
   & .dide-markup button[aria-expanded] { font-weight:610; }
   & .dide-markup button[aria-expanded=false] svg { rotate:-90deg; }
-  & .dide-markup small { color:var(--quiet); font-weight:450; }
+  & .dide-markup small { flex:1; min-width:0; color:var(--quiet); font-weight:450; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  & .dide-markup .dide-save-html:enabled { color:var(--tint); background:#163556; padding-inline:8px; }
+  & .dide-markup .dide-code-message { margin:0; padding:7px 10px; }
   & .dide-markup .dide-code-host { min-height:0; }
   & .dide-markup .cm-editor { height:clamp(88px,19dvh,216px); }
   & .dide-markup .cm-foldPlaceholder { background:var(--tile); border:0; padding:0 4px; color:var(--tint); }

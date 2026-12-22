@@ -6,6 +6,7 @@ import type {AgentEdit,Writing} from '../protocol.js';
 
 type Buffer = {file:string; before:string; text:string; preview:string; issue?:string};
 export type EditorBuffer = Buffer;
+export type HTMLSource={file:string;before:string;from:number;to:number};
 export type Payload = {action:'list'|'read'|'save'|'format'; file?:string; before?:string; text?:string};
 async function projectRequest(base:string, payload:Payload,signal?:AbortSignal) {
   const res=await fetch(base+'/api/inspect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal});
@@ -100,7 +101,7 @@ export function useSourceEditor(base:string,page:Document,enabled:boolean,compar
   const [highlight,setHighlight]=useState<AgentEdit>();
   const [touched,setTouched]=useState<AgentEdit[]>(recovery?.edit?[recovery.edit]:[]);
   const [pending,setPending]=useState<Writing>();
-  const [result,setResult]=useState<{element:HTMLElement;files:string[]}>();
+  const [result,setResult]=useState<{element:HTMLElement;files:string[];html?:HTMLSource}>();
   const matches=result?.element===selected ? result.files : [];
   const finding=!!selected && enabled && (!running || paused) && result?.element!==selected;
   const stream=useRef<Writing>();
@@ -240,12 +241,17 @@ export function useSourceEditor(base:string,page:Document,enabled:boolean,compar
         try {
           const {text}=await request(base,{action:'read',file},signal);
           const hit=sourceLocation(selected,file,text).find(h=>h.rank>0);
-          if(hit) return {file,rank:hit.rank};
+          if(hit){
+            const html=file.endsWith('.html') && hit.end ?
+              {file,before:text,from:hit.pos,to:hit.end} : undefined;
+            return {file,rank:hit.rank,html};
+          }
         } catch { /* An unsupported file does not hide other matches. */ }
       }));
       if(signal.aborted)return;
       const found=result.flatMap(item=>item?[item]:[]).sort((a,b)=>b.rank-a.rank);
-      setResult({element:selected,files:found.map(m=>m.file)});
+      const html=found.flatMap(item=>item.html?[item.html]:[]);
+      setResult({element:selected,files:found.map(m=>m.file),html:html.length===1?html[0]:undefined});
     })().catch(()=>{if(!signal.aborted)setResult({element:selected,files:[]});});
     return ()=>controller.abort();
   },[enabled || styles,selected,base,running,paused]);
@@ -356,7 +362,16 @@ export function useSourceEditor(base:string,page:Document,enabled:boolean,compar
     setBusy(false);
     setAuto(false);
   };
+  const saveHTML=async({file,before,from,to}:HTMLSource,fragment:string)=>{
+    const text=before.slice(0,from)+fragment+before.slice(to);
+    await request(base,{action:'save',file,before,text});
+    setBuffer(prev=>prev?.file===file && prev.text===before?{file,before:text,text,preview:text}:prev);
+    if(buffer?.file===file)setGeneration(v=>v+1);
+    setResult(prev=>prev?.element===selected && prev?.html?.file===file ?
+      {...prev,html:{file,before:text,from,to:from+fragment.length}}:prev);
+  };
   return {files,buffer,selection,open,busy,error,dirty,change,save,format,revision,generation,saved,css,live,auto,setAuto,loadCSS,
+    htmlMatch:result?.element===selected?result.html:undefined,saveHTML,
     follow,begin,resume,pause,paused,highlight,latest,running,touched,write,append,clearStream,pending,matches,finding,
     incoming:!paused && !dirty && pending?.file===buffer?.file ? pending : undefined};
 }

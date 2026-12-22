@@ -4,6 +4,7 @@ import {Compartment,EditorState,StateEffect,StateField,Transaction} from '@codem
 import type {EditRange} from '../protocol.js';
 import {AgentMark} from './AgentMark.js';
 import {RenderedHTML} from './RenderedHTML.js';
+import {exactSource,markupKey,type MarkupSession} from './markup.js';
 import {defaultKeymap,history,historyKeymap,indentWithTab,undo,redo} from '@codemirror/commands';
 import {bracketMatching,syntaxHighlighting,HighlightStyle} from '@codemirror/language';
 import {search,searchKeymap,openSearchPanel} from '@codemirror/search';
@@ -131,8 +132,9 @@ export function ReplayEditor({file,text,cursor,pause}:{file:string;text:string;c
   }}/>;
 }
 
-type Props={source:EditorSource;el:HTMLElement|null;page?:Document;selector:string;original:boolean;compare:(active:boolean)=>void};
-export function CodePanel({source,el,page,selector,original,compare}:Props){
+type Props={source:EditorSource;el:HTMLElement|null;page?:Document;selector:string;original:boolean;compare:(active:boolean)=>void;
+  session:MarkupSession;refreshHTML:()=>void};
+export function CodePanel({source,el,page,selector,original,compare,session,refreshHTML}:Props){
   const {files,buffer,busy,dirty,saved,error,css,open,save}=source;
   const view=useRef<EditorView|null>(null);
   const [match,setMatch]=useState(0);
@@ -190,6 +192,7 @@ export function CodePanel({source,el,page,selector,original,compare}:Props){
     located.current=el;
     if(dirty)return;
     const file=source.matches.find(f=>f.endsWith('.css')) ?? source.matches[0];
+    if(file.endsWith('.html') && css)return;
     if(!source.matches.includes(buffer?.file??'') || source.highlight) void open(file);
     else if(view.current && location)go(view.current,location.pos);
   },[el,source.matches,source.finding,busy,source.running,source.paused]);
@@ -218,16 +221,38 @@ export function CodePanel({source,el,page,selector,original,compare}:Props){
   };
   const inspecting=!source.running || source.paused;
   const target=el ?? (!selector && page?.body);
-  const markup=inspecting && target && <RenderedHTML el={target} colors={colors}/>;
+  const key=target?markupKey(target):'';
+  const draft=session.drafts.get(key);
+  const [savedHTML,setSavedHTML]=useState('');
+  useEffect(()=>{setSavedHTML('');},[key,session]);
+  const file=useMemo(()=>draft?.source ?? (target?exactSource(target,source.htmlMatch,draft?.before):undefined),
+    [target,source.htmlMatch,draft]);
+  const blocked=busy || !!draft?.busy || !!draft?.issue || source.finding;
+  const saveHTML=async()=>{
+    if(!draft || blocked || (file && dirty && buffer?.file===file.file))return;
+    const pending=session.save(key,file,source.saveHTML);
+    refreshHTML();
+    if(await pending)setSavedHTML(key);
+    refreshHTML();
+  };
+  const markup=inspecting && target && !(dirty && buffer?.file.endsWith('.html')) &&
+    <RenderedHTML el={target} colors={colors} session={session} target={key} file={file}
+      refresh={()=>{setSavedHTML('');refreshHTML();}} save={saveHTML} saved={savedHTML===key} disabled={blocked}/>;
   if(!buffer)return <>{markup}<div role="status" className="dide-code-message">{error || 'Opening source…'}{error&&<button onClick={()=>open()}>Retry</button>}</div></>;
   const issue=error || buffer.issue || formatError;
-  const label=source.incoming?'Not yet saved':busy?'Working…':dirty?(css ? original?'Original':'Live preview':'Unsaved'):saved?'Saved':'In sync';
+  const label=source.incoming?'Not yet saved':busy || draft?.busy?'Working…':draft?.issue?'Check HTML':
+    draft?.error?'Save failed':draft?'Live preview':dirty?(css ? original?'Original':'Live preview':'Unsaved'):
+    saved || (key && savedHTML===key)?'Saved':'In sync';
+  const saveChanges=async()=>{
+    if(dirty && await save()===undefined)return;
+    if(draft)await saveHTML();
+  };
   const active=source.pending ?? source.latest;
   const line=source.pending?source.pending.text.slice(0,source.pending.cursor).split('\n').length:source.latest?.line;
   return <section className="dide-code-panel" aria-label="Source editor">
     {markup}
     {inspecting && el && (source.matches.length>1 || !source.matches.includes(buffer.file)) && <div className="dide-match-files">
-      {source.matches.map(file=><button key={file} title={file} disabled={busy} aria-pressed={file===buffer.file}
+      {source.matches.map(file=><button key={file} title={file} disabled={busy || !!draft && file.endsWith('.html')} aria-pressed={file===buffer.file}
         onClick={()=>{source.pause();if(file===buffer.file && view.current && location)go(view.current,slice?0:location.pos);
           else if(dirty)setConfirm(file);else void open(file);}}>
         {file.endsWith('.css')?'CSS':file.endsWith('.html')?'HTML':'Code'} · {file.split('/').at(-1)}</button>)}
@@ -244,7 +269,7 @@ export function CodePanel({source,el,page,selector,original,compare}:Props){
     <div className="dide-code-box">
       <div className="dide-file-bar">
         {css ? <strong>CSS</strong> : <Code size={16}/>}
-        {files.length ? <label><select aria-label="Project file" disabled={busy} value={buffer.file}
+        {files.length ? <label><select aria-label="Project file" disabled={busy || !!draft} value={buffer.file}
           onChange={e=>dirty?setConfirm(e.target.value):reset(e.target.value)}>
           {source.touched.length>0 && <optgroup label="Edited by Codex">
             {source.touched.map(({file,line})=><option key={file} value={file}>{file} · {line}</option>)}
@@ -269,7 +294,9 @@ export function CodePanel({source,el,page,selector,original,compare}:Props){
           <small>{source.touched.length} file{source.touched.length===1?'':'s'}</small>}
       </div>}
       {slice?.local && <small className="dide-local-note">Edits add a rule for this element only.</small>}
-      <Editor source={source} view={view} pos={location?.pos??0} jump={selector+':'+match} slice={slice}/>
+      {draft && buffer.file.endsWith('.html')?
+        <p className="dide-code-message">Save or discard the HTML above to edit the full file.</p>:
+        <Editor source={source} view={view} pos={location?.pos??0} jump={selector+':'+match} slice={slice}/>}
 
       <div className="dide-code-nav">
         {hits.length>0?<label>
@@ -294,12 +321,14 @@ export function CodePanel({source,el,page,selector,original,compare}:Props){
     {confirm!==undefined?<div className="dide-code-confirm"><span>Discard changes?</span>
       <button onClick={()=>setConfirm(undefined)}>Keep</button><button onClick={()=>reset(confirm)}>Discard</button>
     </div>:<div className="dide-code-tools">
-      <span role="status" data-live={dirty && css && !original && !issue}>{label}</span>
+      <span role="status" data-live={label==='Live preview' && !issue}>{label}</span>
       {css && dirty && <button title="Compare with original" aria-label="Compare with original" aria-pressed={original} onClick={()=>compare(!original)}><Eye size={16}/></button>}
       <button disabled={busy} aria-label="Reload file" title="Reload file" onClick={()=>dirty?setConfirm(buffer.file):reset(buffer.file)}><RotateCcw size={15}/></button>
-      {files.length>0&&<button className="dide-btn" disabled={busy || !dirty || !!buffer.issue} title="Save file (⌘/Ctrl S)" onClick={save}><Save size={15}/>Save</button>}
+      {(files.length>0 || draft)&&<button className="dide-btn" disabled={busy || (!dirty && !draft) || !!(dirty && buffer.issue) || !!(draft && blocked)}
+        title={draft && dirty?'Save HTML and source':draft?'Save HTML':'Save file (⌘/Ctrl S)'} onClick={saveChanges}>
+        <Save size={15}/>{draft && dirty?'Save both':'Save'}</button>}
     </div>}
-    {!files.length && <small>Preview only. Enable liveSources in the Vite plugin to edit project files.</small>}
+    {!files.length && <small>CSS preview only. Enable liveSources in the Vite plugin to edit project files.</small>}
     {!css && <label className="dide-auto-save"><input type="checkbox" checked={source.auto}
       onChange={e=>source.setAuto(e.target.checked)}/> Auto-save to project after typing</label>}
   </section>;

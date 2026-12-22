@@ -9,8 +9,9 @@ import {milestones,steps} from './milestones';
 import type {DemoHistory} from '../src/overlay/frame/DemoHistory';
 import type {EditorBuffer} from '../src/overlay/sourceEditor';
 import type {Viewport} from '../src/overlay/frame/viewport';
+import {MarkupSession} from '../src/overlay/markup';
 
-type Capture={revision:string; css:string; viewport:Viewport; hash:string};
+type Capture={revision:string; css:string; viewport:Viewport; hash:string;html:Map<string,string>};
 const sheets:Record<string,string>=await fetch('/sheets.json').then(r=>r.json());
 const latest=milestones[milestones.length-1].id;
 const requested=new URL(location.href).searchParams.get('version');
@@ -20,6 +21,12 @@ const captures=new Map<string,Capture>();
 const edits=new Map<string,string>();
 let pending:Capture|undefined;
 const key=(id:string)=>'ide:playground:css'+(id===latest?'':':'+id);
+const htmlKey=(id:string)=>'ide:playground:html:'+id;
+const sessions=new Map<string,MarkupSession>();
+function session(id:string){
+  if(!sessions.has(id))sessions.set(id,new MarkupSession(captures.has(id)?undefined:htmlKey(id),captures.get(id)?.html));
+  return sessions.get(id)!;
+}
 const read=(id:string)=>captures.has(id) ? (edits.get(id)??captures.get(id)!.css) :
   (localStorage.getItem(key(id))??sheets[id]);
 function apply(doc:Document,text:string){
@@ -36,13 +43,14 @@ function forCanvases(update:(doc:Document)=>void){
   if(frame)update(frame);
 }
 const demo:DemoHistory={
-  active:initial, steps,
+  active:initial, steps, markup:session(initial),
   initialReplay:milestones.find(v=>v.id===new URL(location.href).searchParams.get('replay')),
   load(id,buffer){
     if(buffer && buffer.before!==buffer.text)drafts.set(this.active,buffer);
     else drafts.delete(this.active);
     const text=read(id);
     this.active=id;
+    this.markup=session(id);
     const url=new URL(location.href);
     url.searchParams.delete('replay');
     const revision=captures.get(id)?.revision??id;
@@ -57,19 +65,21 @@ const demo:DemoHistory={
       revision:saved?.revision??this.active,hash:saved?.hash??'#seceda'
     }}));
     apply(doc,read(this.active));
+    this.markup.apply(doc);
   },
   viewport(id){return captures.get(id)?.viewport;},
   capture(buffer,viewport,page){
     pending={revision:captures.get(this.active)?.revision??this.active,
-      css:buffer?.preview??read(this.active),viewport,hash:page.location.hash};
+      css:buffer?.preview??read(this.active),html:this.markup.snapshot(),viewport,hash:page.location.hash};
   }
 };
 apply(document,read(initial));
+demo.markup.apply(document);
 
 const files=['guide.css'];
 const sandbox:ProjectRequest=async (_,payload)=>{
   if(payload.action==='list')return {files,text:''};
-  if(payload.file!==files[0])throw Error('The playground edits guide.css only.');
+  if(payload.file!==files[0])throw Error('Use the HTML pane for markup. Only guide.css is available as a file.');
   let text=read(demo.active);
   if(payload.action==='format'){
     const [prettier,css]=await Promise.all([import('prettier/standalone'),import('prettier/plugins/postcss')]);
@@ -111,6 +121,7 @@ const client={
       if(msg.id===demo.active || !captures.delete(msg.id))return;
       drafts.delete(msg.id);
       edits.delete(msg.id);
+      sessions.delete(msg.id);
       versions=versions.filter(v=>v.id!==msg.id);
       emit({type:'version-deleted',id:msg.id});
     }else if(msg.type==='update-version'||msg.type==='promote-version'){
@@ -135,5 +146,11 @@ if(!window.frameElement){
   host.dataset.designIde='container';
   document.body.appendChild(host);
   createRoot(host).render(<DesignIDEPanel client={client} designSystem={config as DesignSystemConfig} port={0} sandbox={sandbox} demo={demo}
-    resetDemo={()=>{localStorage.removeItem(key(demo.active));drafts.delete(demo.active);edits.delete(demo.active);}}/>);
+    resetDemo={()=>{
+      localStorage.removeItem(key(demo.active));
+      localStorage.removeItem(htmlKey(demo.active));
+      sessions.delete(demo.active);
+      drafts.delete(demo.active);
+      edits.delete(demo.active);
+    }}/>);
 }

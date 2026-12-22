@@ -80,11 +80,15 @@ try {
   await page.getByLabel('Edit index.html',{exact:true}).waitFor();
   await button('Selection').and(page.locator('[aria-pressed=true]')).waitFor();
   assert.equal(await cm.innerText(),'<button class="card">Two</button>');
-  await cm.click();
+  await button('CSS · cards.css').click();
+  await page.locator('.dide-markup').getByText('index.html',{exact:true}).waitFor();
+  await html.click();
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.insertText('<button class="card">Edited</button>');
-  await page.locator('.dide-code-tools').getByText('Save',{exact:true}).click();
   await page.locator('.card').last().filter({hasText:'Edited'}).waitFor();
+  assert.doesNotMatch(await readFile(join(root,'index.html'),'utf8'),/Edited/);
+  await Promise.all([page.waitForEvent('load'),button('Save HTML').click()]);
+  assert.equal(await page.locator('.card').last().innerText(),'Edited');
   assert.match(await readFile(join(root,'index.html'),'utf8'),/>One<\/button><button class="card">Edited<\/button>/);
   console.log('Passed HTML source targeting and save with shared classes.');
   await page.reload();
@@ -100,6 +104,32 @@ try {
   assert.equal(await readFile(css,'utf8'),disk+'/* concurrent edit */');
   assert.deepEqual(errors,[]);
   console.log('Passed: Styles ↔ Code, scoped preview, save, reload and conflicting write.');
+  await page.close();
+  await server.close();
+  await writeFile(join(root,'index.html'),'<html><body><h1 id="title" style="margin:150px">Solo</h1></body></html>');
+  server=await createServer({root,configFile:false,plugins:[designIDE({
+    port:19076,agentProvider:'none',liveSources:['index.html']
+  })],server:{host:'127.0.0.1',port:15893,strictPort:true}});
+  await server.listen();
+  const plain=await browser.newPage({viewport:{width:1440,height:900}});
+  plain.setDefaultTimeout(7000);
+  plain.on('pageerror',e=>errors.push(e.message));
+  await plain.goto('http://127.0.0.1:15893');
+  await plain.getByRole('button',{name:'Show sidebar'}).click();
+  await plain.locator('#title').click();
+  await plain.locator('.dide-view-switcher').getByRole('button',{name:'Code'}).click();
+  await plain.locator('.dide-markup').getByText('index.html',{exact:true}).waitFor();
+  const editor=plain.getByLabel('Rendered HTML',{exact:true});
+  await editor.focus();
+  await plain.keyboard.press('ControlOrMeta+a');
+  await plain.keyboard.insertText('<h1 id="title">Without a stylesheet</h1>');
+  assert.equal(await plain.locator('#title').textContent(),'Without a stylesheet');
+  await plain.getByRole('button',{name:'Save HTML'}).click();
+  await plain.locator('.dide-markup i').waitFor({state:'detached'});
+  await plain.locator('.dide-code-tools').getByText('Saved',{exact:true}).waitFor();
+  assert.match(await readFile(join(root,'index.html'),'utf8'),/Without a stylesheet/);
+  assert.deepEqual(errors,[]);
+  console.log('Passed: HTML-only project preview and save.');
 } finally {
   await browser?.close();
   await server?.close();
