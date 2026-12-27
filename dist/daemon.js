@@ -317,6 +317,15 @@ export async function startDaemon(options = {}) {
             if (action === 'save' && agent?.busy)
                 return context.json({ error: 'Wait for the agent to finish before saving.' }, 409);
             const value = inspectSource(projectRoot, files, file, action === 'save' ? { before, text } : undefined);
+            if (action === 'read' && discover && /\.[jt]sx$/.test(file) && value.includes('fetch')) {
+                try {
+                    const { recordPlans } = await import('./recordPlans.js');
+                    const plans = recordPlans(projectRoot, value);
+                    if (plans.length)
+                        return context.json({ text: value, plans });
+                }
+                catch { /* Unsupported routes must not prevent editing client files. */ }
+            }
             if (action === 'save' && before !== value) {
                 recorder.add({ type: 'source-save', file, text: value, at: stamp(), line: editRanges(before, value)[0]?.from ?? 1 });
             }

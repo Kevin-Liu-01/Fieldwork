@@ -1,5 +1,6 @@
 import { traceValues } from './valueTrace.js';
 import { type RecordEdit } from './recordEdit.js';
+import type { ListPlan } from '../recordPlans.js';
 import type { AgentEdit, Writing } from '../protocol.js';
 type Buffer = {
     file: string;
@@ -27,6 +28,7 @@ export type Payload = {
 declare function projectRequest(base: string, payload: Payload, signal?: AbortSignal): Promise<{
     files: string[];
     text: string;
+    plans?: ListPlan[];
 }>;
 export declare function checkCSS(text: string): string;
 type Recovery = {

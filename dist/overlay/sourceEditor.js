@@ -5,6 +5,7 @@ import { sourceLocation } from './sourceLocation.js';
 import { jsxLocations, jsxPreview, reactLocation } from './jsxMarkup.js';
 import { instanceKey, traceValues } from './valueTrace.js';
 import { recordEdit } from './recordEdit.js';
+import { automaticEdit } from './automaticEdit.js';
 import { markup, preview as previewElement } from './markup.js';
 async function projectRequest(base, payload, signal) {
     const res = await fetch(base + '/api/inspect', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal });
@@ -317,9 +318,12 @@ export function useSourceEditor(base, page, enabled, compare, selected, running,
         void (async () => {
             const { files } = await request(base, { action: 'list' }, signal);
             const modules = new Map();
+            const routes = new Map();
             const result = await Promise.all(files.slice(0, 32).map(async (file) => {
                 try {
-                    const { text } = await request(base, { action: 'read', file }, signal);
+                    const { text, plans } = await request(base, { action: 'read', file }, signal);
+                    if (request === projectRequest && plans?.length)
+                        routes.set(file, plans);
                     if (/\.[jt]sx?$/.test(file))
                         modules.set(file, text);
                     const jsx = jsxLocations(selected, file, text);
@@ -343,7 +347,17 @@ export function useSourceEditor(base, page, enabled, compare, selected, running,
                 html.key = instanceKey(selected);
                 if (request === projectRequest)
                     html.binding = recordEdit(selected);
-                html.trace = traceValues(modules, html, html.key, html.binding && 'record' in html.binding ? html.binding.record : undefined);
+                html.trace = traceValues(modules, html, html.key, html.binding && 'record' in html.binding ? html.binding.record : undefined, html.binding ? undefined : routes);
+                const plan = html.trace?.api;
+                if (plan && html.key !== undefined && !html.binding) {
+                    html.binding = automaticEdit(selected, html.key, plan, async () => {
+                        const fresh = await Promise.all([...modules].map(async ([file, original]) => {
+                            const { text, plans } = await request(base, { action: 'read', file });
+                            return text === original && JSON.stringify(plans) === JSON.stringify(routes.get(file));
+                        }));
+                        return fresh.every(Boolean);
+                    });
+                }
             }
             setResult({ element: selected, files: found.map(m => m.file), html });
         })().catch(() => { if (!signal.aborted)

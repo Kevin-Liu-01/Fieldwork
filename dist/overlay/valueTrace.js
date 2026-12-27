@@ -103,7 +103,7 @@ function scalar(m, node) {
 }
 // Walk lexical definitions and explicit prop edges, not matching strings in
 // arbitrary files. Never evaluate the project or serialize React props.
-export function traceValues(files, host, key, remote) {
+export function traceValues(files, host, key, remote, plans) {
     const mods = [];
     for (const [file, text] of files) {
         if (!/\.[jt]sx?$/.test(file))
@@ -162,6 +162,9 @@ export function traceValues(files, host, key, remote) {
                         return { instance: true, field: rest[0] };
                     return;
                 }
+                const api = plans?.get(m.file)?.find(p => p.from === method.from && p.to === method.to);
+                if (api && id.length === 1 && id[0] === api.key && rest.length === 1)
+                    return { instance: true, field: rest[0], api };
                 const array = resolve(m, scope, source, depth + 1);
                 if (!array || !('node' in array) || array.node.name !== 'ArrayExpression' || array.node.getChild('Spread'))
                     return;
@@ -242,7 +245,7 @@ export function traceValues(files, host, key, remote) {
         }
         return resolve(mod, mod.root, [exported, ...path.slice(1)], depth + 1);
     }
-    return (expression) => {
+    const trace = (expression) => {
         seen.clear();
         if (!/^[\w$]+(?:\s*\??\.\s*[\w$]+)*$/.test(expression))
             return;
@@ -251,6 +254,18 @@ export function traceValues(files, host, key, remote) {
             return;
         return result;
     };
+    const endpoints = new Set();
+    if (plans?.size && key !== undefined) {
+        const fragment = read(start, element);
+        element.toTree().iterate({ enter(n) {
+                if (n.name !== 'JSXEscape')
+                    return;
+                const result = trace(fragment.slice(n.from + 1, n.to - 1).trim());
+                if (result && 'api' in result && result.api)
+                    endpoints.add(result.api);
+            } });
+    }
+    return Object.assign(trace, { api: only([...endpoints]) });
 }
 function numeric(after) {
     if (!/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(after) || !Number.isFinite(Number(after)))
@@ -263,6 +278,8 @@ export function patchRecord(trace, record, changes) {
         const result = trace?.(expression);
         if (!result || !('field' in result))
             throw Error('No direct field for this expression. Check the list key and props.');
+        if (result.api !== trace?.api)
+            throw Error('Edit one list at a time.');
         const { field } = result;
         const value = record.values[field];
         if (value === undefined)

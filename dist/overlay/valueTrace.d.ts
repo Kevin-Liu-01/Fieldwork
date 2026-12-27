@@ -1,6 +1,7 @@
 import type { SyntaxNode as Node } from '@lezer/common';
 import type { HTMLSource } from './sourceEditor.js';
 import type { RecordTarget } from '../records.js';
+import type { ListPlan } from '../recordPlans.js';
 type Module = {
     file: string;
     text: string;
@@ -14,10 +15,13 @@ type Value = {
     instance?: boolean;
 };
 export declare function instanceKey(el: HTMLElement, list?: Element): string | undefined;
-export declare function traceValues(files: Map<string, string>, host: HTMLSource, key?: string, remote?: RecordTarget): ((expression: string) => (Value | {
+export declare function traceValues(files: Map<string, string>, host: HTMLSource, key?: string, remote?: RecordTarget, plans?: Map<string, ListPlan[]>): (((expression: string) => (Value | {
     instance: true;
     field: string;
-}) | undefined) | undefined;
+    api?: ListPlan;
+}) | undefined) & {
+    api: ListPlan | undefined;
+}) | undefined;
 export type ValueChange = {
     expression: string;
     before: string;
