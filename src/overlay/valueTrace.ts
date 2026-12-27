@@ -2,16 +2,20 @@ import {tsxLanguage,typescriptLanguage} from '@codemirror/lang-javascript';
 import type {SyntaxNode as Node} from '@lezer/common';
 import JSON5 from 'json5';
 import type {HTMLSource} from './sourceEditor.js';
+import type {RecordTarget} from '../records.js';
 
 type Module={file:string;text:string;root:Node};
 type Value={mod:Module;node:Node;record:Node;path:string;instance?:boolean};
 type Path=string[];
-type Fiber={key?:string|null;return?:Fiber};
-export function instanceKey(el:HTMLElement){
+type Fiber={key?:string|null;return?:Fiber;stateNode?:unknown};
+export function instanceKey(el:HTMLElement,list?:Element){
   const k=Object.keys(el).find(k=>k.startsWith('__reactFiber$'));
   let fiber=k?(el as unknown as Record<string,Fiber>)[k]:undefined;
   while(fiber){
-    if(fiber.key!=null)return String(fiber.key);
+    if(fiber.key!=null){
+      if(list && fiber.return?.stateNode!==list)return;
+      return String(fiber.key);
+    }
     fiber=fiber.return;
   }
 }
@@ -94,7 +98,7 @@ function scalar(m:Module,node:Node){
 
 // Walk lexical definitions and explicit prop edges, not matching strings in
 // arbitrary files. Never evaluate the project or serialize React props.
-export function traceValues(files:Map<string,string>,host:HTMLSource,key?:string){
+export function traceValues(files:Map<string,string>,host:HTMLSource,key?:string,remote?:RecordTarget){
   const mods:Module[]=[];
   for(const [file,text] of files){
     if(!/\.[jt]sx?$/.test(file))continue;
@@ -107,7 +111,8 @@ export function traceValues(files:Map<string,string>,host:HTMLSource,key?:string
   if(!element)return;
   const seen=new Set<string>();
 
-  function resolve(m:Module,at:Node,path:Path,depth=0):Value|undefined{
+  type Target=Value|{instance:true;field:string};
+  function resolve(m:Module,at:Node,path:Path,depth=0):Target|undefined{
     if(depth>12 || !path.length || seen.size>128)return;
     const request=m.file+':'+at.from+':'+path.join('.');
     if(seen.has(request))return;
@@ -136,10 +141,15 @@ export function traceValues(files:Map<string,string>,host:HTMLSource,key?:string
       if(method){
         const list=arraySource(m,method);
         const source=member(m,list);
-        const array=source && resolve(m,scope,source,depth+1);
         const id=keyFor(m,scope);
-        if(!array || array.node.name!=='ArrayExpression' || key===undefined || !id?.length ||
-           id.join('.')===rest.join('.') || array.node.getChild('Spread'))return;
+        if(!source || key===undefined || !id?.length || id.join('.')===rest.join('.'))return;
+        if(remote){
+          if(String(remote.id)===key && id.length===1 && id[0]===remote.key && rest.length===1)
+            return {instance:true,field:rest[0]};
+          return;
+        }
+        const array=resolve(m,scope,source,depth+1);
+        if(!array || !('node' in array) || array.node.name!=='ArrayExpression' || array.node.getChild('Spread'))return;
         const rows=array.node.getChildren('ObjectExpression');
         const ids=rows.map(row=>field(array.mod,row,id)).map(n=>n && scalar(array.mod,n));
         if(ids.some(value=>value==null))return;
@@ -152,7 +162,7 @@ export function traceValues(files:Map<string,string>,host:HTMLSource,key?:string
       const component=read(m,declaration?.getChild('VariableDefinition'));
       if(!component || !rest.length)return;
       const exported=declaration?.parent?.name==='ExportDeclaration' && declaration.parent.getChild('default')?'default':component;
-      const calls:Value[]=[];
+      const calls:Target[]=[];
       let usages=0;
       for(const caller of mods){
         caller.root.toTree().iterate({enter(n){
@@ -210,12 +220,34 @@ export function traceValues(files:Map<string,string>,host:HTMLSource,key?:string
 }
 
 export type ValueChange={expression:string;before:string;after:string};
+function numeric(after:string){
+  if(!/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(after) || !Number.isFinite(Number(after)))
+    throw Error('This field needs a number.');
+  return Number(after);
+}
+
+export function patchRecord(trace:ReturnType<typeof traceValues>,record:RecordTarget,changes:ValueChange[]){
+  const patch:RecordTarget['values']=Object.create(null);
+  for(const {expression,before,after} of changes){
+    const result=trace?.(expression);
+    if(!result || !('field' in result))throw Error('No direct field for this expression. Check the list key and props.');
+    const {field}=result;
+    const value=record.values[field];
+    if(value===undefined)throw Error(field+' is not editable in '+record.name+'.');
+    if(String(value)!==before)throw Error('This record changed. Reload before editing.');
+    const next=typeof value==='number'?numeric(after):after;
+    if(field in patch && patch[field]!==next)throw Error('Two edits conflict on the same field.');
+    patch[field]=next;
+  }
+  return patch;
+}
+
 export function patchValues(trace:ReturnType<typeof traceValues>,changes:ValueChange[]){
   let source:HTMLSource|undefined;
   const fields=new Map<number,{to:number;insert:string;path:string}>();
   for(const {expression,before,after} of changes){
     const value=trace?.(expression);
-    if(!value)throw Error('This content is computed. No unique writable value found.');
+    if(!value || !('node' in value))throw Error('This content is computed. No unique writable value found.');
     const {mod,node,record,path}=value;
     if(source && (source.file!==mod.file || source.from!==record.from))
       throw Error('Edit one record at a time.');
@@ -225,8 +257,7 @@ export function patchValues(trace:ReturnType<typeof traceValues>,changes:ValueCh
       throw Error('The computed value does not match a local literal.');
     let insert:string;
     if(typeof original==='number'){
-      if(!/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(after) || !Number.isFinite(Number(after)))
-        throw Error('This field needs a number.');
+      numeric(after);
       insert=after;
     }else if(node.name==='JSXAttributeValue'){
       insert='"'+after.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;')+'"';

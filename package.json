@@ -17,6 +17,10 @@
       "types": "./dist/vite-plugin.d.ts",
       "import": "./dist/vite-plugin.js"
     },
+    "./records": {
+      "types": "./dist/records.d.ts",
+      "import": "./dist/records.js"
+    },
     "./daemon": {
       "types": "./dist/daemon.d.ts",
       "import": "./dist/daemon.js"
@@ -41,6 +45,7 @@
     "test:live-replay": "node scripts/test-live-replay.mjs",
     "test:frameworks": "node scripts/test-framework-replay.mjs",
     "test:jsx": "FIELDWORK_MARKUP=1 node scripts/test-framework-replay.mjs",
+    "test:records": "node scripts/test-records.mjs",
     "build:demo": "node scripts/build-demo.mjs",
     "check": "npm run type-check && npm test && npm run build",
     "example": "npm --prefix examples/vite-app run dev -- --host 127.0.0.1"

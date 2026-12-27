@@ -9,7 +9,7 @@ import {markup,type MarkupSession} from './markup.js';
 import type {HTMLSource} from './sourceEditor.js';
 
 type Props={
-  warning?:string;destination?:string;
+  warning?:string;destination?:string;changes?:Record<string,string|number>;
   el:HTMLElement;colors:HighlightStyle;session:MarkupSession;target:string;file?:HTMLSource;
   refresh:()=>void;save:()=>Promise<void>;saved:boolean;disabled:boolean;
 };
@@ -69,6 +69,8 @@ export function RenderedHTML(props:Props){
     return ()=>clearTimeout(timer);
   },[copied]);
   const destination=props.destination??file?.file.split('/').at(-1)??'Browser';
+  const action=props.changes?'Save record':'Save HTML';
+  const record=file?.binding && 'record' in file.binding?file.binding.record:undefined;
   return <section className="dide-markup" aria-label={el===el.ownerDocument.body?'Page HTML':'Selected HTML'}>
     <div className="dide-file-bar">
       <button aria-expanded={expanded} aria-label="HTML Rendered" onClick={()=>setExpanded(!expanded)}>
@@ -87,10 +89,15 @@ export function RenderedHTML(props:Props){
           if(editor){editor.dispatch({selection:{anchor:0,head:editor.state.doc.length}});editor.focus();}
         }
       }}>{copied?<Check size={15}/>:<Copy size={15}/>}</button>
-      <button className="dide-save-html" aria-label="Save HTML" disabled={!draft || disabled}
-        title={'Save HTML · '+destination+' (⌘/Ctrl S)'} onClick={save}><Save size={14}/>Save</button>
+      <button className="dide-save-html" aria-label={action} disabled={!draft || disabled}
+        title={action+' · '+destination+' (⌘/Ctrl S)'} onClick={save}><Save size={14}/>Save</button>
     </div>
     {expanded && <div ref={host} className="dide-code-host" onKeyDown={e=>e.stopPropagation()}/>}
+    {record && (!draft || props.changes) && <div className="dide-record" aria-label="Data source">
+      {props.changes?Object.entries(props.changes).map(([field,value])=>
+        <div key={field}><code>{destination}.{field}</code> → {JSON.stringify(value)}</div>
+      ):<>Record · <code>{record.name}[{record.id}]</code></>}
+    </div>}
     {(draft?.issue || draft?.error || props.warning) && <p role="alert" className="dide-code-message">{draft?.issue || draft?.error || props.warning}</p>}
   </section>;
 }

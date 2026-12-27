@@ -4,12 +4,13 @@ import {cssLanguage} from '@codemirror/lang-css';
 import {sourceLocation} from './sourceLocation.js';
 import {jsxLocations,jsxPreview,reactLocation} from './jsxMarkup.js';
 import {instanceKey,traceValues} from './valueTrace.js';
+import {recordEdit,type RecordEdit} from './recordEdit.js';
 import {markup,preview as previewElement} from './markup.js';
 import type {AgentEdit,Writing} from '../protocol.js';
 
 type Buffer = {file:string; before:string; text:string; preview:string; issue?:string};
 export type EditorBuffer = Buffer;
-export type HTMLSource={file:string;before:string;from:number;to:number;key?:string;trace?:ReturnType<typeof traceValues>};
+export type HTMLSource={file:string;before:string;from:number;to:number;key?:string;trace?:ReturnType<typeof traceValues>;binding?:RecordEdit};
 export type Payload = {action:'list'|'read'|'save'|'format'; file?:string; before?:string; text?:string};
 async function projectRequest(base:string, payload:Payload,signal?:AbortSignal) {
   const res=await fetch(base+'/api/inspect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal});
@@ -293,7 +294,8 @@ export function useSourceEditor(base:string,page:Document,enabled:boolean,compar
       const html:HTMLSource|undefined=unique?sources[0]?.html:undefined;
       if(html && react){
         html.key=instanceKey(selected);
-        html.trace=traceValues(modules,html,html.key);
+        if(request===projectRequest)html.binding=recordEdit(selected);
+        html.trace=traceValues(modules,html,html.key,html.binding && 'record' in html.binding?html.binding.record:undefined);
       }
       setResult({element:selected,files:found.map(m=>m.file),html});
     })().catch(()=>{if(!signal.aborted)setResult({element:selected,files:[]});});
@@ -423,7 +425,7 @@ export function useSourceEditor(base:string,page:Document,enabled:boolean,compar
       {...prev,html:{file,before:text,from,to:from+fragment.length}}:prev);
   };
   return {files,buffer,selection,open,busy,error,dirty,change,save,format,revision,generation,saved,css,live,auto,setAuto,loadCSS,
-    htmlMatch,saveHTML,jsxLive,
+    htmlMatch,saveHTML,jsxLive,refreshTrace:()=>retrace(n=>n+1),
     follow,begin,resume,pause,paused,highlight,latest,running,touched,write,append,clearStream,pending,matches,finding,
     incoming:!paused && !dirty && pending?.file===buffer?.file ? pending : undefined};
 }

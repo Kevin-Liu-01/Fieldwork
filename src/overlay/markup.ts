@@ -3,7 +3,7 @@ import morphdom from 'morphdom';
 import {htmlLanguage} from '@codemirror/lang-html';
 import type {HTMLSource} from './sourceEditor.js';
 import {reactLocation,rewriteJSX} from './jsxMarkup.js';
-import {instanceKey,patchValues,type ValueChange} from './valueTrace.js';
+import {instanceKey,patchRecord,patchValues,type ValueChange} from './valueTrace.js';
 
 const hidden='[data-design-ide],script,style,input[type=hidden],nextjs-portal';
 export function markup(el:HTMLElement){
@@ -72,7 +72,8 @@ export function exactSource(el:HTMLElement,match?:HTMLSource,before?:string){
   }catch{ /* A dynamic element is not a safe source replacement. */ }
 }
 
-export function jsxDraft(el:HTMLElement,source?:HTMLSource,draft?:Draft):{source?:HTMLSource;code?:string;issue?:string;label?:string}|undefined{
+type JSXDraft={source?:HTMLSource;code?:string;issue?:string;label?:string;record?:{save:()=>Promise<void>;changes:Record<string,string|number>}};
+export function jsxDraft(el:HTMLElement,source?:HTMLSource,draft?:Draft):JSXDraft|undefined{
   if(!source || !draft || draft.issue || !/\.[jt]sx$/.test(source.file))return;
   const {file,before,from,to}=source;
   try{
@@ -80,6 +81,13 @@ export function jsxDraft(el:HTMLElement,source?:HTMLSource,draft?:Draft):{source
     const code=rewriteJSX(file,before.slice(from,to),parse(el,draft.before),parse(el,draft.text),changes);
     if(changes.length){
       if(source.key!==instanceKey(el))throw Error('The selected record changed. Select it again.');
+      const binding=source.binding;
+      if(binding){
+        if('error' in binding)throw Error(binding.error);
+        const patch=patchRecord(source.trace,binding.record,changes);
+        const {name,id}=binding.record;
+        return {label:name+'['+id+']',record:{changes:patch,save:()=>binding.save(patch)}};
+      }
       return patchValues(source.trace,changes);
     }
     return {code,source:undefined,label:undefined};
@@ -173,14 +181,15 @@ export class MarkupSession {
     }catch(e){draft.issue=(e as Error).message;}
   }
 
-  async save(key:string,source:HTMLSource|undefined,write:(source:HTMLSource,text:string)=>Promise<void>,jsx?:string){
+  async save(key:string,source:HTMLSource|undefined,write:(source:HTMLSource,text:string)=>Promise<void>,jsx?:JSXDraft){
     const draft=this.drafts.get(key);
     if(!draft || draft.busy || draft.issue)return;
     draft.busy=true;
     try{
-      if(source){
-        if(/\.[jt]sx$/.test(source.file) && !jsx)throw Error('No matching JSX draft. Review the source.');
-        await write(source,jsx??draft.text);
+      if(jsx?.record)await jsx.record.save();
+      else if(source){
+        if(/\.[jt]sx$/.test(source.file) && !jsx?.code)throw Error('No matching JSX draft. Review the source.');
+        await write(source,jsx?.code??draft.text);
       }
       else{
         const patches=new Map(this.saved);

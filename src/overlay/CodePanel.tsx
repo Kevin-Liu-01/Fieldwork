@@ -238,17 +238,21 @@ export function CodePanel({source,el,page,selector,original,compare,session,refr
   const blocked=busy || !!draft?.busy || !!draft?.issue || !!warning || source.finding || !!(dirty && jsx?.source?.file===buffer?.file);
   const saveHTML=async()=>{
     if(!draft || blocked || (file && dirty && buffer?.file===file.file))return;
-    const pending=session.save(key,destination,source.saveHTML,jsx?.code);
+    const pending=session.save(key,destination,source.saveHTML,jsx);
     refreshHTML();
-    if(await pending)setSavedHTML(key);
+    if(await pending){
+      setSavedHTML(key);
+      if(jsx?.record)source.refreshTrace();
+    }
     refreshHTML();
   };
   const sameFile=!!file && file.file===buffer?.file;
-  const showJSX=!!file && (sameFile || !!jsx?.source && !dirty) && !!draft && /\.[jt]sx$/.test(file.file);
+  const showJSX=!!file && !jsx?.record && (sameFile || !!jsx?.source && !dirty) && !!draft && /\.[jt]sx$/.test(file.file);
   const snippet=showJSX ? jsx?.code??file.before.slice(file.from,file.to):'';
   const markup=inspecting && target && !(dirty && (sameFile || buffer?.file.endsWith('.html'))) &&
     <RenderedHTML el={target} colors={colors} session={session} target={key} file={file}
-      warning={warning} destination={source.finding?'Locating…':component?'Preview only':jsx?.source?.file.split('/').at(-1)}
+      changes={jsx?.record?.changes}
+      warning={warning} destination={source.finding?'Locating…':component?'Preview only':jsx?.record?jsx.label:jsx?.source?.file.split('/').at(-1)}
       refresh={()=>{setSavedHTML('');refreshHTML();}} save={saveHTML} saved={savedHTML===key} disabled={blocked}/>;
   if(!buffer)return <>{markup}<div role="status" className="dide-code-message">{error || 'Opening source…'}{error&&<button onClick={()=>open()}>Retry</button>}</div></>;
   const issue=error || buffer.issue || formatError;
@@ -338,8 +342,8 @@ export function CodePanel({source,el,page,selector,original,compare,session,refr
       {css && dirty && <button title="Compare with original" aria-label="Compare with original" aria-pressed={original} onClick={()=>compare(!original)}><Eye size={16}/></button>}
       <button disabled={busy} aria-label="Reload file" title="Reload file" onClick={()=>dirty?setConfirm(buffer.file):reset(buffer.file)}><RotateCcw size={15}/></button>
       {(files.length>0 || draft)&&<button className="dide-btn" disabled={busy || (!dirty && !draft) || !!(dirty && buffer.issue) || !!(draft && blocked)}
-        title={draft && dirty?'Save HTML and source':draft?'Save HTML':'Save file (⌘/Ctrl S)'} onClick={saveChanges}>
-        <Save size={15}/>{draft && dirty?'Save both':'Save'}</button>}
+        title={draft && dirty?'Save both changes':jsx?.record?'Save '+jsx.label:draft?'Save HTML':'Save file (⌘/Ctrl S)'} onClick={saveChanges}>
+        <Save size={15}/>{draft && dirty?'Save both':jsx?.record?'Save record':'Save'}</button>}
     </div>}
     {!files.length && <small>CSS preview only. Enable liveSources in the Vite plugin to edit project files.</small>}
     {!css && !showJSX && <label className="dide-auto-save"><input type="checkbox" checked={source.auto}
