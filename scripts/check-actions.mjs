@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict';
+import {join} from 'node:path';
+import {readFile} from 'node:fs/promises';
+
+export async function checkActions({page,panel,button,edit,names,db,read,original,root,fixture}){
+  const writes=[];
+  page.on('request',r=>{if(r.method()==='POST' && r.url().startsWith(page.url()))writes.push(r.url());});
+  const target=panel.getByText('rows[second]',{exact:true});
+  const version=n=>page.locator('article').first().locator('input[name=version][value="'+n+'"]').waitFor({state:'attached'});
+  await target.waitFor();
+  await panel.getByText('Server Action · renameTrail').waitFor();
+  await page.locator('article p').first().click();
+  await edit('<p>8 miles</p>');
+  await panel.getByRole('alert').waitFor();
+  assert.ok(await button('Save HTML').isDisabled());
+  await button('Discard HTML changes').click();
+  await names.first().click();
+  await target.waitFor();
+  await edit('<h3 class="other">High pass</h3>');
+  await panel.getByRole('alert').filter({hasText:'Edit only the text'}).waitFor();
+  assert.equal(writes.length,0);
+  await button('Discard HTML changes').click();
+  await edit('<h3>High pass</h3>');
+  await panel.getByText('rows[second].name',{exact:true}).waitFor();
+  assert.deepEqual(await names.allTextContents(),['High pass','Same trail']);
+  assert.deepEqual(read(),original);
+  assert.equal(writes.length,0);
+  await button('Save record').click();
+  await panel.getByText('Saved',{exact:true}).waitFor();
+  await version(2);
+  assert.deepEqual(read(),[original[0],{id:'second',name:'High pass',revision:2},original[2]]);
+  console.log('Saved via server action:',read());
+  await target.waitFor();
+  await edit('<h3>North pass</h3>');
+  await page.keyboard.press('ControlOrMeta+s');
+  await version(3);
+  await panel.getByText('Saved',{exact:true}).waitFor();
+  assert.equal(read()[1].name,'North pass');
+  await target.waitFor();
+  await edit('<h3>'+('x'.repeat(81))+'</h3>');
+  await button('Save record').click();
+  await panel.getByRole('alert').filter({hasText:'not confirmed'}).waitFor();
+  assert.equal(read()[1].name,'North pass');
+  assert.equal(writes.length,3);
+  await button('Discard HTML changes').click();
+  await edit('<h3>Stale draft</h3>');
+  db.exec("UPDATE trails SET revision=revision+1,miles=8 WHERE id='second'");
+  await button('Save record').click();
+  await panel.getByRole('alert').filter({hasText:'Record changed'}).waitFor();
+  assert.deepEqual(read(),[original[0],{id:'second',name:'North pass',revision:4},original[2]]);
+  assert.equal(writes.length,3);
+  assert.equal(await names.first().textContent(),'Stale draft');
+  await button('Discard HTML changes').click();
+  for(const file of ['page.tsx','db.ts','actions.ts'])
+    assert.deepEqual(await readFile(join(root,'app',file)),await readFile(join(fixture,'server',file)));
+}
