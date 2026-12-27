@@ -94,6 +94,7 @@ export function RenderedHTML(props:Props){
     </div>
     {expanded && <div ref={host} className="dide-code-host" onKeyDown={e=>e.stopPropagation()}/>}
     {record && (!draft || props.changes) && <div className="dide-record" aria-label="Data source">
+      {file?.binding && 'endpoint' in file.binding && <div>PATCH {file.binding.endpoint}</div>}
       {props.changes?Object.entries(props.changes).map(([field,value])=>
         <div key={field}><code>{destination}.{field}</code> → {JSON.stringify(value)}</div>
       ):<>Record · <code>{record.name}[{record.id}]</code></>}

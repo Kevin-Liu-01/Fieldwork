@@ -3,6 +3,7 @@ import type {SyntaxNode as Node} from '@lezer/common';
 import JSON5 from 'json5';
 import type {HTMLSource} from './sourceEditor.js';
 import type {RecordTarget} from '../records.js';
+import type {ListPlan} from '../recordPlans.js';
 
 type Module={file:string;text:string;root:Node};
 type Value={mod:Module;node:Node;record:Node;path:string;instance?:boolean};
@@ -98,7 +99,7 @@ function scalar(m:Module,node:Node){
 
 // Walk lexical definitions and explicit prop edges, not matching strings in
 // arbitrary files. Never evaluate the project or serialize React props.
-export function traceValues(files:Map<string,string>,host:HTMLSource,key?:string,remote?:RecordTarget){
+export function traceValues(files:Map<string,string>,host:HTMLSource,key?:string,remote?:RecordTarget,plans?:Map<string,ListPlan[]>){
   const mods:Module[]=[];
   for(const [file,text] of files){
     if(!/\.[jt]sx?$/.test(file))continue;
@@ -111,7 +112,7 @@ export function traceValues(files:Map<string,string>,host:HTMLSource,key?:string
   if(!element)return;
   const seen=new Set<string>();
 
-  type Target=Value|{instance:true;field:string};
+  type Target=Value|{instance:true;field:string;api?:ListPlan};
   function resolve(m:Module,at:Node,path:Path,depth=0):Target|undefined{
     if(depth>12 || !path.length || seen.size>128)return;
     const request=m.file+':'+at.from+':'+path.join('.');
@@ -148,6 +149,9 @@ export function traceValues(files:Map<string,string>,host:HTMLSource,key?:string
             return {instance:true,field:rest[0]};
           return;
         }
+        const api=plans?.get(m.file)?.find(p=>p.from===method.from && p.to===method.to);
+        if(api && id.length===1 && id[0]===api.key && rest.length===1)
+          return {instance:true,field:rest[0],api};
         const array=resolve(m,scope,source,depth+1);
         if(!array || !('node' in array) || array.node.name!=='ArrayExpression' || array.node.getChild('Spread'))return;
         const rows=array.node.getChildren('ObjectExpression');
@@ -210,13 +214,23 @@ export function traceValues(files:Map<string,string>,host:HTMLSource,key?:string
     }
     return resolve(mod,mod.root,[exported,...path.slice(1)],depth+1);
   }
-  return (expression:string)=>{
+  const trace=(expression:string)=>{
     seen.clear();
     if(!/^[\w$]+(?:\s*\??\.\s*[\w$]+)*$/.test(expression))return;
     const result=resolve(start,element,expression.split(/\s*\??\.\s*/));
     if(key!==undefined && !result?.instance)return;
     return result;
   };
+  const endpoints=new Set<ListPlan>();
+  if(plans?.size && key!==undefined){
+    const fragment=read(start,element);
+    element.toTree().iterate({enter(n){
+      if(n.name!=='JSXEscape')return;
+      const result=trace(fragment.slice(n.from+1,n.to-1).trim());
+      if(result && 'api' in result && result.api)endpoints.add(result.api);
+    }});
+  }
+  return Object.assign(trace,{api:only([...endpoints])});
 }
 
 export type ValueChange={expression:string;before:string;after:string};
@@ -231,6 +245,7 @@ export function patchRecord(trace:ReturnType<typeof traceValues>,record:RecordTa
   for(const {expression,before,after} of changes){
     const result=trace?.(expression);
     if(!result || !('field' in result))throw Error('No direct field for this expression. Check the list key and props.');
+    if(result.api!==trace?.api)throw Error('Edit one list at a time.');
     const {field}=result;
     const value=record.values[field];
     if(value===undefined)throw Error(field+' is not editable in '+record.name+'.');
