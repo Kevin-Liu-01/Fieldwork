@@ -6,6 +6,7 @@ import { jsxLocations, jsxPreview, reactLocation } from './jsxMarkup.js';
 import { instanceKey, traceValues } from './valueTrace.js';
 import { recordEdit } from './recordEdit.js';
 import { automaticEdit } from './automaticEdit.js';
+import { actionSource } from './actionSource.js';
 import { markup, preview as previewElement } from './markup.js';
 async function projectRequest(base, payload, signal) {
     const res = await fetch(base + '/api/inspect', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal });
@@ -316,7 +317,8 @@ export function useSourceEditor(base, page, enabled, compare, selected, running,
         const controller = new AbortController();
         const { signal } = controller;
         void (async () => {
-            const { files } = await request(base, { action: 'list' }, signal);
+            const list = { action: 'list', page: request === projectRequest && page.forms.length ? page.location?.pathname : undefined };
+            const { files, actions } = await request(base, list, signal);
             const modules = new Map();
             const routes = new Map();
             const result = await Promise.all(files.slice(0, 32).map(async (file) => {
@@ -359,7 +361,9 @@ export function useSourceEditor(base, page, enabled, compare, selected, running,
                     });
                 }
             }
-            setResult({ element: selected, files: found.map(m => m.file), html });
+            const server = !html && request === projectRequest && actions?.length ?
+                actionSource(selected, actions, async () => JSON.stringify((await request(base, list)).actions) === JSON.stringify(actions)) : undefined;
+            setResult({ element: selected, files: found.map(m => m.file), html: server ?? html });
         })().catch(() => { if (!signal.aborted)
             setResult({ element: selected, files: [] }); });
         return () => controller.abort();

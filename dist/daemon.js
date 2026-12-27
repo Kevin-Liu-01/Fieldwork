@@ -297,8 +297,15 @@ export async function startDaemon(options = {}) {
             return context.json({ error: 'Edit is too large.' }, 413);
         context.header('Cache-Control', 'no-store');
         try {
-            const { action, file, before, text } = await context.req.json();
+            const { action, file, before, text, page } = await context.req.json();
             const files = editableFiles();
+            if (action === 'list' && discover && typeof page === 'string') {
+                try {
+                    const { actionPlans } = await import('./actionPlans.js');
+                    return context.json({ files, actions: actionPlans(projectRoot, page) });
+                }
+                catch { /* No confirmed server action. Keep the client-only editor. */ }
+            }
             if (action === 'list')
                 return context.json({ files });
             if (typeof file !== 'string' || !files.includes(file) || !['read', 'save', 'format'].includes(action))

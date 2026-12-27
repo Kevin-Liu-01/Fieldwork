@@ -4,6 +4,8 @@ export type RecordEdit = {
 } | {
     record: RecordTarget;
     endpoint?: string;
+    action?: string;
+    field?: string;
     save: (changes: RecordTarget['values']) => Promise<void>;
 };
 export declare function recordEdit(el: HTMLElement): RecordEdit | undefined;

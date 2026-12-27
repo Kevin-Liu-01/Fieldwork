@@ -69,6 +69,8 @@ function parse(el, text) {
 export function exactSource(el, match, before) {
     if (!match)
         return;
+    if (match.binding && 'action' in match.binding)
+        return match;
     if (/\.[jt]sx$/.test(match.file))
         return match;
     try {
@@ -79,10 +81,22 @@ export function exactSource(el, match, before) {
     catch { /* A dynamic element is not a safe source replacement. */ }
 }
 export function jsxDraft(el, source, draft) {
-    if (!source || !draft || draft.issue || !/\.[jt]sx$/.test(source.file))
+    if (!source || !draft || draft.issue)
         return;
     const { file, before, from, to } = source;
     try {
+        const action = source.binding;
+        if (action && 'action' in action && action.field) {
+            const left = parse(el, draft.before), right = parse(el, draft.text);
+            const { name, id, values } = action.record;
+            if (!left.cloneNode(false).isEqualNode(right.cloneNode(false)) || left.childElementCount || right.childElementCount ||
+                left.textContent !== values[action.field])
+                throw Error('Edit only the text for ' + action.field + '.');
+            const changes = { [action.field]: right.textContent ?? '' };
+            return { label: name + '[' + id + ']', record: { changes, save: () => action.save(changes) } };
+        }
+        if (!/\.[jt]sx$/.test(file))
+            return;
         const changes = [];
         const code = rewriteJSX(file, before.slice(from, to), parse(el, draft.before), parse(el, draft.text), changes);
         if (changes.length) {
@@ -213,6 +227,8 @@ export class MarkupSession {
             if (jsx?.record)
                 await jsx.record.save();
             else if (source) {
+                if (source.binding && 'action' in source.binding)
+                    throw Error('No verified Server Action change.');
                 if (/\.[jt]sx$/.test(source.file) && !jsx?.code)
                     throw Error('No matching JSX draft. Review the source.');
                 await write(source, jsx?.code ?? draft.text);

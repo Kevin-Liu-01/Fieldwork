@@ -4,7 +4,7 @@ import ts from 'typescript';
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 const one = (xs) => xs.length === 1 ? xs[0] : undefined;
-function nodes(root, test) {
+export function nodes(root, test) {
     const out = [];
     function walk(n) { if (test(n))
         out.push(n); ts.forEachChild(n, walk); }
@@ -147,13 +147,15 @@ function orm(get, calls) {
     data.delete(revision);
     return { key, revision, fields: [...data.keys()], values: [...data.values(), where.get(key), where.get(revision)] };
 }
-function sqlite(get, calls) {
+function sqlite(get, calls, action) {
     const simple = (e) => ts.isStringLiteralLike(e) ? e.text.trim().replace(/\s+/g, ' ') : '';
     const sql = one(calls.filter(c => c.arguments[0] && /^UPDATE /i.test(simple(c.arguments[0]))));
     if (!sql)
         return;
     const statement = simple(sql.arguments[0]);
-    const match = /^UPDATE (\w+) SET (.+),\s*(\w+)\s*=\s*\3\s*\+\s*1 WHERE (\w+)\s*=\s*\? AND \3\s*=\s*\? RETURNING \*;?$/i.exec(statement);
+    if (!action && !/ RETURNING \*;?$/i.test(statement))
+        return;
+    const match = /^UPDATE (\w+) SET (.+),\s*(\w+)\s*=\s*\3\s*\+\s*1 WHERE (\w+)\s*=\s*\? AND \3\s*=\s*\?(?: RETURNING \*)?;?$/i.exec(statement);
     if (!match)
         return;
     const [, table, assignments, revision, key] = match;
@@ -162,7 +164,7 @@ function sqlite(get, calls) {
         return;
     function args(c) {
         const parent = c.parent;
-        if (ts.isPropertyAccessExpression(parent) && /^(get|all)$/.test(parent.name.text) && ts.isCallExpression(parent.parent))
+        if (ts.isPropertyAccessExpression(parent) && (/^(get|all)$/.test(parent.name.text) || action && parent.name.text === 'run') && ts.isCallExpression(parent.parent))
             return [...parent.parent.arguments];
         return c.arguments.slice(1);
     }
@@ -171,6 +173,17 @@ function sqlite(get, calls) {
     if (!read || read.expression.getText() !== sql.expression.getText())
         return;
     return { key, revision, fields, values: args(sql) };
+}
+export function recordMutation(read, write, action = false) {
+    const calls = nodes(write, ts.isCallExpression);
+    const target = one([sqlite(read, calls, action), orm(read, calls)].flatMap(x => x ? [x] : []));
+    if (!target)
+        return;
+    const { fields, key, revision, values } = target;
+    if (fields.length !== 1 || [key, revision, ...fields].some(k => ['__proto__', 'prototype', 'constructor'].includes(k)) ||
+        new Set([key, revision, ...fields]).size !== fields.length + 2 || values.length !== fields.length + 2)
+        return;
+    return target;
 }
 // Extract the actual columns, request fields and version predicate, not
 // names guessed from the URL. Each accepted binding must be a direct read.
@@ -186,16 +199,10 @@ export function routePlan(path, text) {
     const body = ts.isIdentifier(json.name) ? json.name.text : '';
     const keys = ts.isObjectBindingPattern(json.name) ? json.name.elements.map(e => e.getText()) : [];
     const parse = (expr) => input(expr, body, keys);
-    const calls = nodes(patch, ts.isCallExpression);
-    const target = one([sqlite(get, calls), orm(get, calls)].flatMap(x => x ? [x] : []));
+    const target = recordMutation(get, patch);
     if (!target)
         return;
     const { fields, key, revision, values } = target;
-    if (fields.length !== 1 || [key, revision, ...fields].some(k => ['__proto__', 'prototype', 'constructor'].includes(k)) ||
-        new Set([key, revision, ...fields]).size !== fields.length + 2)
-        return;
-    if (values.length !== fields.length + 2)
-        return;
     const id = parse(values[fields.length]), version = parse(values[fields.length + 1]);
     if (!id || !version || id.length !== 1 || version.length !== 1 || id[0] === version[0])
         return;
