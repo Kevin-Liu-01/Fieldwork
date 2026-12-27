@@ -260,17 +260,20 @@ export function CodePanel({ source, el, page, selector, original, compare, sessi
     const saveHTML = async () => {
         if (!draft || blocked || (file && dirty && buffer?.file === file.file))
             return;
-        const pending = session.save(key, destination, source.saveHTML, jsx?.code);
+        const pending = session.save(key, destination, source.saveHTML, jsx);
         refreshHTML();
-        if (await pending)
+        if (await pending) {
             setSavedHTML(key);
+            if (jsx?.record)
+                source.refreshTrace();
+        }
         refreshHTML();
     };
     const sameFile = !!file && file.file === buffer?.file;
-    const showJSX = !!file && (sameFile || !!jsx?.source && !dirty) && !!draft && /\.[jt]sx$/.test(file.file);
+    const showJSX = !!file && !jsx?.record && (sameFile || !!jsx?.source && !dirty) && !!draft && /\.[jt]sx$/.test(file.file);
     const snippet = showJSX ? jsx?.code ?? file.before.slice(file.from, file.to) : '';
     const markup = inspecting && target && !(dirty && (sameFile || buffer?.file.endsWith('.html'))) &&
-        _jsx(RenderedHTML, { el: target, colors: colors, session: session, target: key, file: file, warning: warning, destination: source.finding ? 'Locating…' : component ? 'Preview only' : jsx?.source?.file.split('/').at(-1), refresh: () => { setSavedHTML(''); refreshHTML(); }, save: saveHTML, saved: savedHTML === key, disabled: blocked });
+        _jsx(RenderedHTML, { el: target, colors: colors, session: session, target: key, file: file, changes: jsx?.record?.changes, warning: warning, destination: source.finding ? 'Locating…' : component ? 'Preview only' : jsx?.record ? jsx.label : jsx?.source?.file.split('/').at(-1), refresh: () => { setSavedHTML(''); refreshHTML(); }, save: saveHTML, saved: savedHTML === key, disabled: blocked });
     if (!buffer)
         return _jsxs(_Fragment, { children: [markup, _jsxs("div", { role: "status", className: "dide-code-message", children: [error || 'Opening source…', error && _jsx("button", { onClick: () => open(), children: "Retry" })] })] });
     const issue = error || buffer.issue || formatError;
@@ -322,6 +325,6 @@ export function CodePanel({ source, el, page, selector, original, compare, sessi
                                     setFull(true);
                                     setFragment(undefined);
                                     pendingRule.current = true;
-                                }, children: [_jsx(Pencil, { size: 13 }), "Add rule"] })] })] }), issue && _jsx("p", { className: "dide-code-message", role: "alert", children: issue }), confirm !== undefined ? _jsxs("div", { className: "dide-code-confirm", children: [_jsx("span", { children: "Discard changes?" }), _jsx("button", { onClick: () => setConfirm(undefined), children: "Keep" }), _jsx("button", { onClick: () => reset(confirm), children: "Discard" })] }) : _jsxs("div", { className: "dide-code-tools", children: [_jsx("span", { role: "status", "data-live": label === 'Live preview' && !issue, children: label }), css && dirty && _jsx("button", { title: "Compare with original", "aria-label": "Compare with original", "aria-pressed": original, onClick: () => compare(!original), children: _jsx(Eye, { size: 16 }) }), _jsx("button", { disabled: busy, "aria-label": "Reload file", title: "Reload file", onClick: () => dirty ? setConfirm(buffer.file) : reset(buffer.file), children: _jsx(RotateCcw, { size: 15 }) }), (files.length > 0 || draft) && _jsxs("button", { className: "dide-btn", disabled: busy || (!dirty && !draft) || !!(dirty && buffer.issue) || !!(draft && blocked), title: draft && dirty ? 'Save HTML and source' : draft ? 'Save HTML' : 'Save file (⌘/Ctrl S)', onClick: saveChanges, children: [_jsx(Save, { size: 15 }), draft && dirty ? 'Save both' : 'Save'] })] }), !files.length && _jsx("small", { children: "CSS preview only. Enable liveSources in the Vite plugin to edit project files." }), !css && !showJSX && _jsxs("label", { className: "dide-auto-save", children: [_jsx("input", { type: "checkbox", checked: source.auto, onChange: e => source.setAuto(e.target.checked) }), " Auto-save to project after typing"] })] });
+                                }, children: [_jsx(Pencil, { size: 13 }), "Add rule"] })] })] }), issue && _jsx("p", { className: "dide-code-message", role: "alert", children: issue }), confirm !== undefined ? _jsxs("div", { className: "dide-code-confirm", children: [_jsx("span", { children: "Discard changes?" }), _jsx("button", { onClick: () => setConfirm(undefined), children: "Keep" }), _jsx("button", { onClick: () => reset(confirm), children: "Discard" })] }) : _jsxs("div", { className: "dide-code-tools", children: [_jsx("span", { role: "status", "data-live": label === 'Live preview' && !issue, children: label }), css && dirty && _jsx("button", { title: "Compare with original", "aria-label": "Compare with original", "aria-pressed": original, onClick: () => compare(!original), children: _jsx(Eye, { size: 16 }) }), _jsx("button", { disabled: busy, "aria-label": "Reload file", title: "Reload file", onClick: () => dirty ? setConfirm(buffer.file) : reset(buffer.file), children: _jsx(RotateCcw, { size: 15 }) }), (files.length > 0 || draft) && _jsxs("button", { className: "dide-btn", disabled: busy || (!dirty && !draft) || !!(dirty && buffer.issue) || !!(draft && blocked), title: draft && dirty ? 'Save both changes' : jsx?.record ? 'Save ' + jsx.label : draft ? 'Save HTML' : 'Save file (⌘/Ctrl S)', onClick: saveChanges, children: [_jsx(Save, { size: 15 }), draft && dirty ? 'Save both' : jsx?.record ? 'Save record' : 'Save'] })] }), !files.length && _jsx("small", { children: "CSS preview only. Enable liveSources in the Vite plugin to edit project files." }), !css && !showJSX && _jsxs("label", { className: "dide-auto-save", children: [_jsx("input", { type: "checkbox", checked: source.auto, onChange: e => source.setAuto(e.target.checked) }), " Auto-save to project after typing"] })] });
 }
 //# sourceMappingURL=CodePanel.js.map

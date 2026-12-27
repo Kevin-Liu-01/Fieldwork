@@ -1,11 +1,14 @@
 import { tsxLanguage, typescriptLanguage } from '@codemirror/lang-javascript';
 import JSON5 from 'json5';
-export function instanceKey(el) {
+export function instanceKey(el, list) {
     const k = Object.keys(el).find(k => k.startsWith('__reactFiber$'));
     let fiber = k ? el[k] : undefined;
     while (fiber) {
-        if (fiber.key != null)
+        if (fiber.key != null) {
+            if (list && fiber.return?.stateNode !== list)
+                return;
             return String(fiber.key);
+        }
         fiber = fiber.return;
     }
 }
@@ -100,7 +103,7 @@ function scalar(m, node) {
 }
 // Walk lexical definitions and explicit prop edges, not matching strings in
 // arbitrary files. Never evaluate the project or serialize React props.
-export function traceValues(files, host, key) {
+export function traceValues(files, host, key, remote) {
     const mods = [];
     for (const [file, text] of files) {
         if (!/\.[jt]sx?$/.test(file))
@@ -151,10 +154,16 @@ export function traceValues(files, host, key) {
             if (method) {
                 const list = arraySource(m, method);
                 const source = member(m, list);
-                const array = source && resolve(m, scope, source, depth + 1);
                 const id = keyFor(m, scope);
-                if (!array || array.node.name !== 'ArrayExpression' || key === undefined || !id?.length ||
-                    id.join('.') === rest.join('.') || array.node.getChild('Spread'))
+                if (!source || key === undefined || !id?.length || id.join('.') === rest.join('.'))
+                    return;
+                if (remote) {
+                    if (String(remote.id) === key && id.length === 1 && id[0] === remote.key && rest.length === 1)
+                        return { instance: true, field: rest[0] };
+                    return;
+                }
+                const array = resolve(m, scope, source, depth + 1);
+                if (!array || !('node' in array) || array.node.name !== 'ArrayExpression' || array.node.getChild('Spread'))
                     return;
                 const rows = array.node.getChildren('ObjectExpression');
                 const ids = rows.map(row => field(array.mod, row, id)).map(n => n && scalar(array.mod, n));
@@ -243,12 +252,36 @@ export function traceValues(files, host, key) {
         return result;
     };
 }
+function numeric(after) {
+    if (!/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(after) || !Number.isFinite(Number(after)))
+        throw Error('This field needs a number.');
+    return Number(after);
+}
+export function patchRecord(trace, record, changes) {
+    const patch = Object.create(null);
+    for (const { expression, before, after } of changes) {
+        const result = trace?.(expression);
+        if (!result || !('field' in result))
+            throw Error('No direct field for this expression. Check the list key and props.');
+        const { field } = result;
+        const value = record.values[field];
+        if (value === undefined)
+            throw Error(field + ' is not editable in ' + record.name + '.');
+        if (String(value) !== before)
+            throw Error('This record changed. Reload before editing.');
+        const next = typeof value === 'number' ? numeric(after) : after;
+        if (field in patch && patch[field] !== next)
+            throw Error('Two edits conflict on the same field.');
+        patch[field] = next;
+    }
+    return patch;
+}
 export function patchValues(trace, changes) {
     let source;
     const fields = new Map();
     for (const { expression, before, after } of changes) {
         const value = trace?.(expression);
-        if (!value)
+        if (!value || !('node' in value))
             throw Error('This content is computed. No unique writable value found.');
         const { mod, node, record, path } = value;
         if (source && (source.file !== mod.file || source.from !== record.from))
@@ -259,8 +292,7 @@ export function patchValues(trace, changes) {
             throw Error('The computed value does not match a local literal.');
         let insert;
         if (typeof original === 'number') {
-            if (!/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(after) || !Number.isFinite(Number(after)))
-                throw Error('This field needs a number.');
+            numeric(after);
             insert = after;
         }
         else if (node.name === 'JSXAttributeValue') {

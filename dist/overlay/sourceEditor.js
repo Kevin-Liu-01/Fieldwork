@@ -4,6 +4,7 @@ import { cssLanguage } from '@codemirror/lang-css';
 import { sourceLocation } from './sourceLocation.js';
 import { jsxLocations, jsxPreview, reactLocation } from './jsxMarkup.js';
 import { instanceKey, traceValues } from './valueTrace.js';
+import { recordEdit } from './recordEdit.js';
 import { markup, preview as previewElement } from './markup.js';
 async function projectRequest(base, payload, signal) {
     const res = await fetch(base + '/api/inspect', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal });
@@ -340,7 +341,9 @@ export function useSourceEditor(base, page, enabled, compare, selected, running,
             const html = unique ? sources[0]?.html : undefined;
             if (html && react) {
                 html.key = instanceKey(selected);
-                html.trace = traceValues(modules, html, html.key);
+                if (request === projectRequest)
+                    html.binding = recordEdit(selected);
+                html.trace = traceValues(modules, html, html.key, html.binding && 'record' in html.binding ? html.binding.record : undefined);
             }
             setResult({ element: selected, files: found.map(m => m.file), html });
         })().catch(() => { if (!signal.aborted)
@@ -497,7 +500,7 @@ export function useSourceEditor(base, page, enabled, compare, selected, running,
             { ...prev, html: { file, before: text, from, to: from + fragment.length } } : prev);
     };
     return { files, buffer, selection, open, busy, error, dirty, change, save, format, revision, generation, saved, css, live, auto, setAuto, loadCSS,
-        htmlMatch, saveHTML, jsxLive,
+        htmlMatch, saveHTML, jsxLive, refreshTrace: () => retrace(n => n + 1),
         follow, begin, resume, pause, paused, highlight, latest, running, touched, write, append, clearStream, pending, matches, finding,
         incoming: !paused && !dirty && pending?.file === buffer?.file ? pending : undefined };
 }

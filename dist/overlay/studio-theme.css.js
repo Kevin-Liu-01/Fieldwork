@@ -600,6 +600,8 @@ ${REPLAY_CSS}
   & .dide-markup small { flex:1; min-width:0; color:var(--quiet); font-weight:450; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   & .dide-markup .dide-save-html:enabled { color:var(--tint); background:#163556; padding-inline:8px; }
   & .dide-markup .dide-code-message { margin:0; padding:7px 10px; }
+  & .dide-record { padding:7px 10px; font-size:12px; background:#193451; color:#e4f3ff; overflow-wrap:anywhere; max-height:80px; overflow:auto; user-select:text; }
+  & .dide-record code { font:12px ui-monospace,monospace; color:var(--tint); }
   & .dide-markup .dide-code-host { min-height:0; }
   & .dide-markup .cm-editor { height:clamp(88px,19dvh,216px); }
   & .dide-markup .cm-foldPlaceholder { background:var(--tile); border:0; padding:0 4px; color:var(--tint); }

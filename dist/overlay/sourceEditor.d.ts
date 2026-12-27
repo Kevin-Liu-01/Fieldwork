@@ -1,4 +1,5 @@
 import { traceValues } from './valueTrace.js';
+import { type RecordEdit } from './recordEdit.js';
 import type { AgentEdit, Writing } from '../protocol.js';
 type Buffer = {
     file: string;
@@ -15,6 +16,7 @@ export type HTMLSource = {
     to: number;
     key?: string;
     trace?: ReturnType<typeof traceValues>;
+    binding?: RecordEdit;
 };
 export type Payload = {
     action: 'list' | 'read' | 'save' | 'format';
@@ -77,6 +79,7 @@ export declare function useSourceEditor(base: string, page: Document, enabled: b
     htmlMatch: HTMLSource | undefined;
     saveHTML: ({ file, before, from, to }: HTMLSource, fragment: string) => Promise<void>;
     jsxLive: boolean;
+    refreshTrace: () => void;
     follow: (edit: AgentEdit) => boolean;
     begin: () => void;
     resume: () => void;

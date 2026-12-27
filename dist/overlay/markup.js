@@ -2,7 +2,7 @@ import DOMPurify from 'dompurify';
 import morphdom from 'morphdom';
 import { htmlLanguage } from '@codemirror/lang-html';
 import { reactLocation, rewriteJSX } from './jsxMarkup.js';
-import { instanceKey, patchValues } from './valueTrace.js';
+import { instanceKey, patchRecord, patchValues } from './valueTrace.js';
 const hidden = '[data-design-ide],script,style,input[type=hidden],nextjs-portal';
 export function markup(el) {
     const doc = document.implementation.createHTMLDocument('');
@@ -88,6 +88,14 @@ export function jsxDraft(el, source, draft) {
         if (changes.length) {
             if (source.key !== instanceKey(el))
                 throw Error('The selected record changed. Select it again.');
+            const binding = source.binding;
+            if (binding) {
+                if ('error' in binding)
+                    throw Error(binding.error);
+                const patch = patchRecord(source.trace, binding.record, changes);
+                const { name, id } = binding.record;
+                return { label: name + '[' + id + ']', record: { changes: patch, save: () => binding.save(patch) } };
+            }
             return patchValues(source.trace, changes);
         }
         return { code, source: undefined, label: undefined };
@@ -202,10 +210,12 @@ export class MarkupSession {
             return;
         draft.busy = true;
         try {
-            if (source) {
-                if (/\.[jt]sx$/.test(source.file) && !jsx)
+            if (jsx?.record)
+                await jsx.record.save();
+            else if (source) {
+                if (/\.[jt]sx$/.test(source.file) && !jsx?.code)
                     throw Error('No matching JSX draft. Review the source.');
-                await write(source, jsx ?? draft.text);
+                await write(source, jsx?.code ?? draft.text);
             }
             else {
                 const patches = new Map(this.saved);

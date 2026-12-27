@@ -1,0 +1,9 @@
+import { type RecordTarget } from '../records.js';
+export type RecordEdit = {
+    error: string;
+} | {
+    record: RecordTarget;
+    save: (changes: RecordTarget['values']) => Promise<void>;
+};
+export declare function recordEdit(el: HTMLElement): RecordEdit | undefined;
+//# sourceMappingURL=recordEdit.d.ts.map

@@ -16,6 +16,8 @@ export async function compileReplay(entries, sources, components = false) {
             target: 'es2020', define: { 'import.meta.hot': 'false', 'import.meta.url': 'document.baseURI' },
             plugins: [{ name: 'recording', setup(ctx) {
                         ctx.onResolve({ filter: /.*/ }, args => {
+                            if (args.path === '@kevinliu/fieldwork/records')
+                                return { path: args.path, namespace: 'records' };
                             if (['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime'].includes(args.path))
                                 return { path: args.path, namespace: 'runtime' };
                             if (!/^\.{1,2}\//.test(args.path))
@@ -29,6 +31,8 @@ export async function compileReplay(entries, sources, components = false) {
                             return { path: file, namespace: 'archive' };
                         });
                         ctx.onLoad({ filter: /.*/, namespace: 'style' }, () => ({ contents: '' }));
+                        // Archived components keep rendering but never register a live writer.
+                        ctx.onLoad({ filter: /.*/, namespace: 'records' }, () => ({ contents: 'export const recordSource = () => null;' }));
                         ctx.onLoad({ filter: /.*/, namespace: 'runtime' }, ({ path }) => ({
                             contents: 'module.exports=window.__fieldworkReact.modules[' + JSON.stringify(path) + '];'
                         }));
