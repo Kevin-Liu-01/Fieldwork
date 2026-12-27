@@ -90,6 +90,11 @@ export default function Button(){const [n,set]=useState(1);return <button onClic
   const client=await compileReplay(['src/Button/index.tsx'],files,true);
   expect(client).toContain('window.__fieldworkReact.mount');
   expect(client).not.toContain('getElementById');
+  files.set('src/Button/index.tsx',`import {recordSource} from '@kevinliu/fieldwork/records';
+    export default ()=> <div ref={recordSource({update:()=>{throw Error('No writes')}})}/>`);
+  const inert=await compileReplay(['src/Button/index.tsx'],files,true);
+  expect(inert).toContain('window.__fieldworkReact.mount');
+  expect(inert).toContain('recordSource = () => null');
   files.set('src/Button/index.tsx',"import 'server-only'; export default ()=>null");
   expect(await compileReplay(['src/main.tsx'],files)).toBe('');
 });
