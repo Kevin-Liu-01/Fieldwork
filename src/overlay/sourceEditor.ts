@@ -7,18 +7,20 @@ import {instanceKey,traceValues} from './valueTrace.js';
 import {recordEdit,type RecordEdit} from './recordEdit.js';
 import {automaticEdit} from './automaticEdit.js';
 import type {ListPlan} from '../recordPlans.js';
+import type {ActionPlan} from '../actionPlans.js';
+import {actionSource} from './actionSource.js';
 import {markup,preview as previewElement} from './markup.js';
 import type {AgentEdit,Writing} from '../protocol.js';
 
 type Buffer = {file:string; before:string; text:string; preview:string; issue?:string};
 export type EditorBuffer = Buffer;
 export type HTMLSource={file:string;before:string;from:number;to:number;key?:string;trace?:ReturnType<typeof traceValues>;binding?:RecordEdit};
-export type Payload = {action:'list'|'read'|'save'|'format'; file?:string; before?:string; text?:string};
+export type Payload = {action:'list'|'read'|'save'|'format'; file?:string; before?:string; text?:string;page?:string};
 async function projectRequest(base:string, payload:Payload,signal?:AbortSignal) {
   const res=await fetch(base+'/api/inspect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal});
   const data=await res.json();
   if (!res.ok) throw Error(data.error || 'Source unavailable.');
-  return data as {files:string[]; text:string; plans?:ListPlan[]};
+  return data as {files:string[]; text:string; plans?:ListPlan[];actions?:ActionPlan[]};
 }
 
 export function checkCSS(text:string) {
@@ -273,7 +275,8 @@ export function useSourceEditor(base:string,page:Document,enabled:boolean,compar
     const controller=new AbortController();
     const {signal}=controller;
     void (async()=>{
-      const {files}=await request(base,{action:'list'},signal);
+      const list:Payload={action:'list',page:request===projectRequest && page.forms.length?page.location?.pathname:undefined};
+      const {files,actions}=await request(base,list,signal);
       const modules=new Map<string,string>();
       const routes=new Map<string,ListPlan[]>();
       const result=await Promise.all(files.slice(0,32).map(async file=>{
@@ -312,7 +315,9 @@ export function useSourceEditor(base:string,page:Document,enabled:boolean,compar
           });
         }
       }
-      setResult({element:selected,files:found.map(m=>m.file),html});
+      const server=!html && request===projectRequest && actions?.length ?
+        actionSource(selected,actions,async()=>JSON.stringify((await request(base,list)).actions)===JSON.stringify(actions)):undefined;
+      setResult({element:selected,files:found.map(m=>m.file),html:server??html});
     })().catch(()=>{if(!signal.aborted)setResult({element:selected,files:[]});});
     return ()=>controller.abort();
   },[enabled || styles,selected,base,running,paused,traceRevision]);

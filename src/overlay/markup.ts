@@ -65,6 +65,7 @@ function parse(el:HTMLElement,text:string){
 
 export function exactSource(el:HTMLElement,match?:HTMLSource,before?:string){
   if(!match)return;
+  if(match.binding && 'action' in match.binding)return match;
   if(/\.[jt]sx$/.test(match.file))return match;
   try{
     const original=before===undefined?el:parse(el,before);
@@ -74,9 +75,19 @@ export function exactSource(el:HTMLElement,match?:HTMLSource,before?:string){
 
 type JSXDraft={source?:HTMLSource;code?:string;issue?:string;label?:string;record?:{save:()=>Promise<void>;changes:Record<string,string|number>}};
 export function jsxDraft(el:HTMLElement,source?:HTMLSource,draft?:Draft):JSXDraft|undefined{
-  if(!source || !draft || draft.issue || !/\.[jt]sx$/.test(source.file))return;
+  if(!source || !draft || draft.issue)return;
   const {file,before,from,to}=source;
   try{
+    const action=source.binding;
+    if(action && 'action' in action && action.field){
+      const left=parse(el,draft.before),right=parse(el,draft.text);
+      const {name,id,values}=action.record;
+      if(!left.cloneNode(false).isEqualNode(right.cloneNode(false)) || left.childElementCount || right.childElementCount ||
+        left.textContent!==values[action.field])throw Error('Edit only the text for '+action.field+'.');
+      const changes={[action.field]:right.textContent??''};
+      return {label:name+'['+id+']',record:{changes,save:()=>action.save(changes)}};
+    }
+    if(!/\.[jt]sx$/.test(file))return;
     const changes:ValueChange[]=[];
     const code=rewriteJSX(file,before.slice(from,to),parse(el,draft.before),parse(el,draft.text),changes);
     if(changes.length){
@@ -188,6 +199,7 @@ export class MarkupSession {
     try{
       if(jsx?.record)await jsx.record.save();
       else if(source){
+        if(source.binding && 'action' in source.binding)throw Error('No verified Server Action change.');
         if(/\.[jt]sx$/.test(source.file) && !jsx?.code)throw Error('No matching JSX draft. Review the source.');
         await write(source,jsx?.code??draft.text);
       }

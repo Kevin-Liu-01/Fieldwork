@@ -4,6 +4,8 @@ import {instanceKey} from './valueTrace.js';
 export type RecordEdit={error:string}|{
   record:RecordTarget;
   endpoint?:string;
+  action?:string;
+  field?:string;
   save:(changes:RecordTarget['values'])=>Promise<void>;
 };
 
