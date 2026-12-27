@@ -9,7 +9,7 @@ export type ApiPlan={
   idParam:string;versionParam:string;envelope?:string;
 };
 const one=<T,>(xs:T[])=>xs.length===1?xs[0]:undefined;
-function nodes<T extends ts.Node>(root:ts.Node,test:(node:ts.Node)=>node is T){
+export function nodes<T extends ts.Node>(root:ts.Node,test:(node:ts.Node)=>node is T){
   const out:T[]=[];
   function walk(n:ts.Node){if(test(n))out.push(n);ts.forEachChild(n,walk);}
   walk(root);
@@ -119,7 +119,7 @@ function properties(n?:ts.Expression){
   return entries;
 }
 
-function orm(get:ts.Block,calls:ts.CallExpression[]){
+function orm(get:ts.Node,calls:ts.CallExpression[]){
   const write=one(calls.filter(c=>/^\w+\.\w+\.update$/.test(c.expression.getText())));
   if(!write)return;
   const model=write.expression.getText().slice(0,-7);
@@ -134,19 +134,20 @@ function orm(get:ts.Block,calls:ts.CallExpression[]){
   return {key,revision,fields:[...data.keys()],values:[...data.values(),where.get(key)!,where.get(revision)!]};
 }
 
-function sqlite(get:ts.Block,calls:ts.CallExpression[]){
+function sqlite(get:ts.Node,calls:ts.CallExpression[],action:boolean){
   const simple=(e:ts.Expression)=>ts.isStringLiteralLike(e)?e.text.trim().replace(/\s+/g,' '):'';
   const sql=one(calls.filter(c=>c.arguments[0] && /^UPDATE /i.test(simple(c.arguments[0]))));
   if(!sql)return;
   const statement=simple(sql.arguments[0]);
-  const match=/^UPDATE (\w+) SET (.+),\s*(\w+)\s*=\s*\3\s*\+\s*1 WHERE (\w+)\s*=\s*\? AND \3\s*=\s*\? RETURNING \*;?$/i.exec(statement);
+  if(!action && !/ RETURNING \*;?$/i.test(statement))return;
+  const match=/^UPDATE (\w+) SET (.+),\s*(\w+)\s*=\s*\3\s*\+\s*1 WHERE (\w+)\s*=\s*\? AND \3\s*=\s*\?(?: RETURNING \*)?;?$/i.exec(statement);
   if(!match)return;
   const [,table,assignments,revision,key]=match;
   const fields=assignments.split(',').map(s=>/^\s*(\w+)\s*=\s*\?\s*$/.exec(s)?.[1]??'');
   if(fields.some(f=>!f))return;
   function args(c:ts.CallExpression){
     const parent=c.parent;
-    if(ts.isPropertyAccessExpression(parent) && /^(get|all)$/.test(parent.name.text) && ts.isCallExpression(parent.parent))
+    if(ts.isPropertyAccessExpression(parent) && (/^(get|all)$/.test(parent.name.text) || action && parent.name.text==='run') && ts.isCallExpression(parent.parent))
       return [...parent.parent.arguments];
     return c.arguments.slice(1);
   }
@@ -154,6 +155,16 @@ function sqlite(get:ts.Block,calls:ts.CallExpression[]){
     /^SELECT \* FROM (\w+)(?: ORDER BY [\w ,]+)?;?$/i.exec(simple(c.arguments[0]))?.[1]===table));
   if(!read || read.expression.getText()!==sql.expression.getText())return;
   return {key,revision,fields,values:args(sql)};
+}
+
+export function recordMutation(read:ts.Node,write:ts.Block,action=false){
+  const calls=nodes(write,ts.isCallExpression);
+  const target=one([sqlite(read,calls,action),orm(read,calls)].flatMap(x=>x?[x]:[]));
+  if(!target)return;
+  const {fields,key,revision,values}=target;
+  if(fields.length!==1 || [key,revision,...fields].some(k=>['__proto__','prototype','constructor'].includes(k)) ||
+     new Set([key,revision,...fields]).size!==fields.length+2 || values.length!==fields.length+2)return;
+  return target;
 }
 
 // Extract the actual columns, request fields and version predicate, not
@@ -168,13 +179,9 @@ export function routePlan(path:string,text:string):ApiPlan|undefined{
   const body=ts.isIdentifier(json.name)?json.name.text:'';
   const keys=ts.isObjectBindingPattern(json.name)?json.name.elements.map(e=>e.getText()):[];
   const parse=(expr:ts.Expression)=>input(expr,body,keys);
-  const calls=nodes(patch,ts.isCallExpression);
-  const target=one([sqlite(get,calls),orm(get,calls)].flatMap(x=>x?[x]:[]));
+  const target=recordMutation(get,patch);
   if(!target)return;
   const {fields,key,revision,values}=target;
-  if(fields.length!==1 || [key,revision,...fields].some(k=>['__proto__','prototype','constructor'].includes(k)) ||
-     new Set([key,revision,...fields]).size!==fields.length+2)return;
-  if(values.length!==fields.length+2)return;
   const id=parse(values[fields.length]),version=parse(values[fields.length+1]);
   if(!id || !version || id.length!==1 || version.length!==1 || id[0]===version[0])return;
   const inputs=fields.map((f,i)=>parse(values[i]));
