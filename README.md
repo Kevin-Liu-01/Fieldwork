@@ -109,9 +109,38 @@ Discovery depends on Next’s development manifests and React metadata. Ambiguou
 - **Save HTML** or **⌘/Ctrl-S** in the HTML pane saves the selected block. A filename in the header means Fieldwork can write that source. **Browser** means a local override (including the public demo). **Preview only** means no safe source match; edit the corresponding file directly.
 - **React and Next.js:** Select an element in a development app with enabled `.jsx` or `.tsx` files. Change static text, nested markup, classes, literal styles or attributes in **HTML**. The canvas previews immediately. Open the matching component below to see the pending JSX. Save writes that element, preserving event handlers and unchanged expressions. The selected JSX source also previews literal markup changes while you type. Code and logic run through the development server after Save.
 - **Edit one card:** For a list such as `trails.map(t => <Card key={t.id} title={t.name} />)`, select the card’s heading and change its text in **HTML**. The canvas previews just that heading. Check the record path (for example, `trails[ridge].name`) and filename before saving. Fieldwork follows direct props, destructuring, aliases and relative imports to a local string or number. It uses the stable key, not the displayed order or title.
-- **Shared vs. computed:** Editing static JSX changes the shared component on save. Keep record changes separate from template edits. Unknown or ambiguous bindings, index keys, arbitrary computations, live state and remote data need direct source editing. Next.js auto-discovery covers Client Components and their enabled client imports, not arbitrary server files.
+- **Shared vs. computed:** Editing static JSX changes the shared component on save. Keep record changes separate from template edits. For remote data, [connect the list](#edit-an-api-backed-card). Unknown or ambiguous bindings, index keys and arbitrary computations do not get a record writer. Next.js auto-discovery covers Client Components and their enabled client imports, not arbitrary server files.
 - The bottom **Save both** button saves pending source and HTML edits. Full project files still update through Vite on save; optional script/markup auto-save waits 400 ms. Apps without a hot boundary may reload.
 - With no writable stylesheet, local CSS is preview-only. If another editor changes a file before you save, copy your draft and review the on-disk version before retrying.
+
+### Edit an API-backed card
+
+Select a heading in a connected list and open **Code → HTML**. Edit its text and check the destination, e.g. `trails[second].name → "North pass"`. The canvas previews locally. **Save record** or **⌘/Ctrl-S** in the HTML pane calls your app's writer once, with just the changed fields, original ID and revision. The shared component stays untouched. A rejected save leaves the draft open. After a conflict, copy the draft and reload before retrying.
+
+In a trusted development app, attach one ref to the **direct parent** of the keyed cards. Pass the rows that back the list, including any filters or sorting. This works with fetched rows or server data passed into a React Client Component. Use your existing API client or server action in `update`:
+
+```tsx
+import {recordSource} from '@kevinliu/fieldwork/records';
+
+// Inside a client component with rows and setRows:
+const bind = recordSource({
+  name: 'trails', rows, key: 'id', version: 'revision', fields: ['name'],
+  async update({id, version, changes}) {
+    const saved = await api.updateTrail(id, changes, {ifVersion: version});
+    setRows(list => list.map(row => row.id === id ? saved : row));
+    return saved;
+  }
+});
+return <section ref={process.env.NODE_ENV === 'development' ? bind : null}>
+  {rows.map(row => <Card key={row.id} title={row.name} />)}
+</section>;
+```
+
+Use a unique string or numeric key and a revision that changes on every write. Only direct string/number fields in `fields` can be patched. Return the committed row and refresh the app's state or query cache. Fieldwork verifies the response ID, new revision and edited values. It never infers a write URL from a read request. Unbound remote values, nested keys, formatted expressions and server-only components are not writable this way.
+
+**The ref is not authorization.** Authenticate on the server, check access to the row, validate the allowed fields and compare the revision atomically with the write. Reject stale requests (e.g. 409). Keep database credentials server-side. Use a development database; saving a record is a real mutation outside Git and version replay. Neither replay nor the public playground connects to this writer.
+
+See the [client](scripts/fixtures/records/app/page.tsx) and [test-only SQLite route](scripts/fixtures/records/app/api/trails/route.js) for the complete flow. Run `npm run test:records` after building to try it in a disposable Next.js app.
 
 ### Canvas and shortcuts
 
@@ -177,6 +206,7 @@ The configuration filename and state directory retain their original Design IDE 
 | `npm run test:recording` | Opt-in test with **two real Codex requests** (uses your CLI login and quota). After building, run against an isolated Vite fixture with Chrome on ports 15894 and 19078. |
 | `npm run test:live-replay` | Opt-in **real Codex** multi-file replay test on ports 15897 and 19081. Checks archived JS via a TypeScript entry, HTML, CSS, isolated interactions after changing the checkout, and rewind. |
 | `npm run test:jsx` | Real React/Vite JSX and Next.js App Router TSX in Chrome. Checks live preview, exact saves, stateful interactions, stale writes, isolated keyed card edits and fresh loads. Use `TURBO=1 npm run test:jsx -- next` for Turbopack. No agent needed. |
+| `npm run test:records` | Next.js App Router + SQLite in Chrome (Node 22.13+ with built-in SQLite, ports 15904 and 19087). Verifies the changed row on disk, conflict handling, reload and a fresh browser context after restarting Next. |
 | `npm run test:frameworks` | Opt-in **two real Codex requests** after building. Runs React/Vite and Next.js App Router (Webpack, no manual registration) in Chrome on ports 15902–15903 and 19085–19086. Tests pre-save clicks, rewind and changed working copies. |
 | `TURBO=1 node scripts/test-framework-replay.mjs next` | One real Codex request using Next.js with Turbopack. Reports time to first draft, disk write, visible change and completion. |
 | `npm run build:demo` | Build the browser-only playground in `demo-dist/`. Serve this directory over HTTP. |
