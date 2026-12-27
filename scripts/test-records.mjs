@@ -14,6 +14,7 @@ const root=join(temp,'app-test');
 const url='http://127.0.0.1:15904';
 const dbPath=join(temp,'trails.sqlite');
 const db=new DatabaseSync(dbPath);
+const automatic=!process.argv.includes('--manual');
 const read=()=>db.prepare('SELECT id,name,revision FROM trails ORDER BY id').all().map(row=>({...row}));
 const launch=(file,args)=>spawn(process.execPath,[resolve(file),...args],{cwd:root,stdio:'inherit',
   env:{...process.env,NEXT_TELEMETRY_DISABLED:'1',TEST_TRAILS_DB:dbPath}});
@@ -40,9 +41,14 @@ try{
   const original=read();
   await cp('scripts/fixtures/records',root,{recursive:true});
   await symlink(resolve('node_modules'),join(temp,'node_modules'),'dir');
-  const scope=join(root,'node_modules','@kevinliu');
-  await mkdir(scope,{recursive:true});
-  await symlink(process.cwd(),join(scope,'fieldwork'),'dir');
+  if(automatic){
+    await cp(join(root,'automatic.tsx'),join(root,'app/page.tsx'));
+    assert.doesNotMatch(await readFile(join(root,'app/page.tsx'),'utf8'),/fieldwork|recordSource/i);
+  }else{
+    const scope=join(root,'node_modules','@kevinliu');
+    await mkdir(scope,{recursive:true});
+    await symlink(process.cwd(),join(scope,'fieldwork'),'dir');
+  }
   const compiler=launch('node_modules/typescript/bin/tsc',['--noEmit','--moduleResolution','bundler',
     '--module','esnext','--target','es2020','--jsx','react-jsx','--skipLibCheck','--strict','app/page.tsx']);
   assert.equal((await once(compiler,'exit'))[0],0,'The client must type-check against the built package');
@@ -67,12 +73,27 @@ try{
   await names.first().click();
   await page.locator('.dide-view-switcher').getByRole('button',{name:'Code'}).click();
   await panel.getByText('trails[second]',{exact:true}).waitFor();
+  if(automatic)await panel.getByText('PATCH /api/trails',{exact:true}).waitFor();
   assert.deepEqual(await names.allTextContents(),['Same trail','Same trail']);
   await edit('<h3>High pass</h3>');
   assert.deepEqual(await names.allTextContents(),['High pass','Same trail']);
   await panel.getByText('trails[second].name',{exact:true}).waitFor();
   assert.deepEqual(read(),original);
   assert.deepEqual(patches,[]);
+  if(automatic){
+    // A successful status with an echoed edit is not proof of persistence.
+    await page.route('**/api/trails',async route=>{
+      if(route.request().method()==='PATCH'){
+        await route.fulfill({json:{id:'second',revision:2,name:'High pass'}});
+      }else await route.continue();
+    });
+    await button('Save record').click();
+    await panel.getByRole('alert').filter({hasText:'Update not confirmed'}).waitFor();
+    assert.deepEqual(read(),original);
+    assert.equal(patches.length,1);
+    patches.length=0;
+    await page.unroute('**/api/trails');
+  }
   await button('Save record').click();
   await panel.getByText('Saved',{exact:true}).waitFor();
   await page.locator('article[data-id=second][data-version="2"]').waitFor();
@@ -93,12 +114,27 @@ try{
   await names.first().click();
   await panel.getByText('trails[second]',{exact:true}).waitFor();
   await edit('<h3>Stale draft</h3>');
-  db.exec("UPDATE trails SET revision=revision+1,miles=8 WHERE id='second'");
+  const concurrentEdit=()=>db.exec("UPDATE trails SET revision=revision+1,miles=8 WHERE id='second'");
+  if(automatic){
+    await page.route('**/api/trails',async route=>{
+      if(route.request().method()==='PATCH')concurrentEdit();
+      await route.continue();
+    });
+  }else concurrentEdit();
+  const conflict=page.waitForResponse(r=>r.request().method()==='PATCH' && r.status()===409);
   await button('Save record').click();
+  await conflict;
   await panel.getByRole('alert').filter({hasText:'Record changed'}).waitFor();
   assert.equal(patches.length,3);
+  if(automatic){
+    await page.unroute('**/api/trails');
+    await edit('<h3>Retry after conflict</h3>');
+    await button('Save record').click();
+    await panel.getByRole('alert').filter({hasText:'Record changed'}).waitFor();
+    assert.equal(patches.length,3,'Preflight must block a stale retry before PATCH');
+  }
   assert.deepEqual(read(),[original[0],{id:'second',name:'North pass',revision:4},original[2]]);
-  assert.equal(await names.first().textContent(),'Stale draft');
+  assert.equal(await names.first().textContent(),automatic?'Retry after conflict':'Stale draft');
   await button('Discard HTML changes').click();
   await page.reload();
   await names.first().filter({hasText:'North pass'}).waitFor();
@@ -112,7 +148,7 @@ try{
   assert.deepEqual(await fresh.locator('article h3').allTextContents(),['North pass','Same trail']);
   assert.deepEqual(await fresh.locator('article p').allTextContents(),['8 miles','4 miles']);
   for(const file of ['app/Trail.tsx','app/page.tsx','app/api/trails/route.js'])
-    assert.deepEqual(await readFile(join(root,file)),await readFile(join('scripts/fixtures/records',file)));
+    assert.deepEqual(await readFile(join(root,file)),await readFile(join('scripts/fixtures/records',automatic && file==='app/page.tsx'?'automatic.tsx':file)));
   assert.deepEqual(errors,[]);
   console.log('Next.js + SQLite: isolated preview, two saves, blocked field, stale edit, reload and restart passed.');
 }finally{
